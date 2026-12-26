@@ -269,17 +269,19 @@ async function translateSubtitle(work, before, again) {
   work.cues.forEach((cue, i) => { if (!letters(cue.text)) work.done[i] ??= cue.text; });
   if (stored) publish(work);
   let failure = null, saved = lineCount(work);
-  const worker = async () => {
-    for (let list; !failure && (list = pick(work)).length;) {
-      list.forEach((i) => work.busy.add(i));
-      try {
-        await translate(work, list);
-        redraw();
-        if (lineCount(work) - saved >= 100) { saved = lineCount(work); await save(work); }
-      } catch (error) { failure ??= error; } finally { list.forEach((i) => work.busy.delete(i)); }
-    }
+  const step = async () => {
+    const list = failure ? [] : pick(work);
+    list.forEach((i) => work.busy.add(i));
+    try {
+      if (list.length) await translate(work, list);
+      redraw();
+      if (lineCount(work) - saved >= 100) { saved = lineCount(work); await save(work); }
+    } catch (error) { failure ??= error; } finally { list.forEach((i) => work.busy.delete(i)); }
+    return list.length > 0;
   };
-  await Promise.all(Array.from({ length: WORKERS }, worker));
+  // 第一批短，先等它定下人名。几批一起开始的话，同一个人会有几种译名。
+  if (!Object.keys(work.names).length) await step();
+  await Promise.all(Array.from({ length: WORKERS }, async () => { while (await step()); }));
   if (work.old) Object.assign(work, { done: { ...work.old, ...work.done }, old: null });
   work.finished = lineCount(work) === work.cues.length;
   if (work.finished) publish(work);

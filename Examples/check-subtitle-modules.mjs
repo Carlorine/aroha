@@ -390,15 +390,17 @@ const checks = {
   },
 
   async "names stay the same between batches"() {
-    const p = new Player(translate), source = cues(80);
-    source[2].text = "Maomao is here"; source[70].text = "Where is Maomao";
+    const p = new Player(translate), source = cues(120);
+    source[2].text = "Maomao is here"; source[14].text = "Maomao, wait"; source[70].text = "Where is Maomao";
     p.subtitle(source);
     const good = p.answer;
     p.answer = (lines) => ({ ...good(lines), names: lines["3"] ? { Maomao: "猫猫" } : { Maomao: "毛毛" } });
     p.tap("翻译");
     await p.finish();
-    assert.deepEqual(p.chats.find((chat) => chat.lines["71"]).names, { Maomao: "猫猫" });
-    assert(p.chats.every((chat) => !chat.lines["40"] || !chat.names.Maomao), "only names that occur");
+    // Also those that are asked for right after the first.
+    for (const line of ["15", "71"]) assert.deepEqual(p.chats.find((chat) => chat.lines[line]).names, { Maomao: "猫猫" });
+    const other = p.chats.filter((chat) => chat.lines["115"]);
+    assert(other.length && other.every((chat) => !chat.names.Maomao), "only names that occur");
   },
 
   async "pictures are refused, and it says where to fill in the service"() {
