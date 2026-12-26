@@ -40,7 +40,7 @@ public struct LibraryGroup: Identifiable, Hashable, Sendable {
         case kept
         case unmatched(Reason)
     }
-    public enum Reason: String, Hashable, Sendable {
+    public enum Reason: String, Codable, Hashable, Sendable {
         /// Not looked up yet, or Bangumi couldn't be reached.
         case waiting
         /// Bangumi has nothing of that name and season.

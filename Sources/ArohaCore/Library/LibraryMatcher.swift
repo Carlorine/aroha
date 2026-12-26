@@ -65,6 +65,9 @@ struct LibraryMatch: Codable, Hashable, Sendable {
     var parts: [Part] = []
     var candidates: [LibrarySubject] = []
     var numbers: [Int] = []
+    /// The highest number that is certain. A later one is looked up again. nil: any.
+    var reach: Int?
+    var reason: LibraryGroup.Reason?
     var date = Date()
 }
 
@@ -82,7 +85,9 @@ struct LibraryMatcher: Sendable {
         }
         // Closest names first, for the user to choose from.
         let near = known.filter { !$0.said.titles.isDisjoint(with: keys) }
-        return LibraryMatch(candidates: Array((near + known.filter { !near.contains($0) }).prefix(6)), numbers: query.numbers)
+        let fits = near.filter { (query.isFilm ? $0.isFilm : $0.isShow && $0.said.part == query.part ?? 1) && $0.said.season == query.season ?? 1 }
+        return LibraryMatch(candidates: Array((near + known.filter { !near.contains($0) }).prefix(6)), numbers: query.numbers,
+                            reason: fits.isEmpty ? .nothing : fits.count > 1 ? .several : .mismatch)
     }
 
     /// What a subject the user picked means for these episodes.
@@ -120,7 +125,8 @@ struct LibraryMatcher: Sendable {
     }
 
     private func found(_ query: LibraryQuery, _ subject: LibrarySubject) -> LibraryMatch {
-        LibraryMatch(subject: subject.id, title: subject.title, year: subject.year, numbers: query.numbers)
+        LibraryMatch(subject: subject.id, title: subject.title, year: subject.year, numbers: query.numbers,
+                     reach: query.isFilm || subject.eps == 0 ? nil : subject.eps)
     }
 
     /// Which chapter every number is. nil when one of them could be two, or none. `halves`: the subjects of this season.
@@ -138,6 +144,7 @@ struct LibraryMatcher: Sendable {
             if low <= first.eps { return high <= subject.eps ? match : nil }
             guard high > subject.eps, high <= first.eps + subject.eps else { return nil }
             match.parts = [.init(subject: subject.id, first: first.eps + 1, last: first.eps + subject.eps, offset: first.eps)]
+            match.reach = first.eps + subject.eps
             return match
         }
         if part > 2 { return low == 1 && high <= subject.eps ? match : nil }
@@ -148,6 +155,7 @@ struct LibraryMatcher: Sendable {
             if let run = BangumiChapters.continuation(number: high, in: chapters), low >= run.episodes.lowerBound {
                 guard high > subject.eps else { return nil }
                 match.parts = [.init(subject: subject.id, first: run.episodes.lowerBound, last: run.episodes.upperBound, offset: run.offset)]
+                match.reach = run.episodes.upperBound
                 return match
             }
         }
@@ -157,6 +165,7 @@ struct LibraryMatcher: Sendable {
         if let second = Self.only(halves.filter { $0.said.part == 2 }), second.eps > 0, (subject.date ?? "9") < (second.date ?? ""),
            high <= subject.eps + second.eps {
             match.parts = [.init(subject: second.id, first: subject.eps + 1, last: subject.eps + second.eps, offset: subject.eps)]
+            match.reach = subject.eps + second.eps
             return match
         }
         guard (query.season ?? 1) == 1 else { return nil }
@@ -175,6 +184,7 @@ struct LibraryMatcher: Sendable {
             match.parts.append(.init(subject: next.id, first: next.run.episodes.lowerBound, last: next.run.episodes.upperBound,
                                      offset: next.run.offset))
             (last, reach) = (next.id, next.run.episodes.upperBound)
+            match.reach = reach
         }
         return high <= reach ? match : nil
     }

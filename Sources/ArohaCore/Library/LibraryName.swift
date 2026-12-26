@@ -407,7 +407,7 @@ struct LibraryName: Codable, Hashable, Sendable {
     private static let specialFolder = Pattern(#"^(?:Specials?|SPs?|OVAs?|OADs?|Season\s*0+|S0+|特别篇|特別篇|番外篇?)$"#)
     private static let extraFolder = Pattern(#"^(?:Extras?|Featurettes?|Trailers?|Behind the Scenes|Deleted Scenes|Interviews?|Samples?|Scans?|CDs?|Fonts?|Menus?|Bonus|NCOP.*|NCED.*|PVs?|CMs?|特典映像|映像特典)$"#)
     private static let extraFile = Pattern(#"\bNC(?:OP|ED)|[\[【](?:Menu|PV|CM|Trailer|Teaser|Preview)\s?\d*[\]】]|(?:^|[-._ ])(?:sample|trailer|teaser)\d*$|\s-\s(?:PV|CM)\s?\d*$"#)
-    private static let animeFolder = Pattern(#"番|动漫|動漫|动画|動畫|\banim[eé]s?\b"#)
+    static let animeFolder = Pattern(#"番|动漫|動漫|动画|動畫|\banim[eé]s?\b"#)
     /// Folders that sort, and name no work.
     private static let category = Pattern(#"^(?:downloads?|下载|videos?|视频|影视|anim[eé]s?|番剧|新番|动漫|动画|动画片|TV|TV ?Shows?|series|剧集|电视剧|美剧|日剧|韩剧|movies?|films?|电影|media|媒体|complete[d]?|\d{4})$"#)
 }
