@@ -127,6 +127,27 @@ import Testing
         #expect(web.requests.count == 1)
     }
 
+    /// The real player opens a film whose clock doesn't begin at 0, and says so itself.
+    @Test(.enabled(if: ToneFilms.ffmpeg != nil)) func goesByThePlayersClock() async throws {
+        let web = try await LocalWeb { _ in .json(["text": "", "segments": [Any]()]) }
+        defer { web.stop() }
+        TestFilms.rehearse()
+        let player = PlayerModel.shared
+        player.load(PlaybackRequest(url: try ToneFilms.film("ts"), title: "x"))
+        defer { player.stop() }
+        #expect(await TestRoom.until(20) { player.session.started && player.duration > 0 && !player.tracks.isEmpty })
+        let start = await player.property("demuxer-start-time").flatMap(Double.init)
+        #expect((start ?? 0) > 1, "\(start ?? -1)")
+        let module = try await Module(AIServiceTests.service(web.address))
+        defer { module.close() }
+        let found = try await module.object("aroha.ai.transcribe({ from: 10, length: 20 })")
+        #expect(found["silent"] as? Bool == false)
+        let body = try #require(web.requests.first?.body), riff = try #require(body.range(of: Data("RIFF".utf8)))
+        let sound = Data(body[(riff.lowerBound + 44)...])
+        let loud = sound.withUnsafeBytes { bytes in (0..<(bytes.count / 2)).first { abs(Int(bytes.loadUnaligned(fromByteOffset: $0 * 2, as: Int16.self))) > 3000 } }
+        #expect(abs(10 + Double(loud ?? 0) / Double(WaveFile.rate) - 13) < 0.06)
+    }
+
     @Test func nothingPlays() async throws {
         stop()
         let module = try await Module(AIServiceTests.service("https://a.example"))
