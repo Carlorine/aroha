@@ -50,7 +50,7 @@ class Player {
       subtitles: {
         panel: (_, open) => { player.open = open; },
         list: () => plain(player.tracks),
-        read: async (id) => { player.reads += 1; return { cues: plain(player.tracks.find((t) => t.id === id).cues) }; },
+        read: async (id) => { player.reads += 1; await player.reading; return { cues: plain(player.tracks.find((t) => t.id === id).cues) }; },
         add: (track) => {
           player.added.push(plain(track));
           const known = player.tracks.find((t) => t.own === track.id);
@@ -150,7 +150,7 @@ const checks = {
     p.tap("翻译");
     await p.finish();
     assert.deepEqual(p.last.cues.flatMap((cue, i) => cue.text.startsWith("译") ? [] : [i]), [11]);
-    assert.match(p.words(), /有 1 句没有译好/);
+    assert.match(p.words(), /1 句未译/);
   },
 
   async "a model that can't do it is given up soon"() {
@@ -403,12 +403,111 @@ const checks = {
     assert(other.length && other.every((chat) => !chat.names.Maomao), "only names that occur");
   },
 
+  async "the source stays the one that was translated"() {
+    const make = (kept) => {
+      const p = new Player(translate, kept);
+      p.subtitle(cues(20), { title: "Signs", selected: false });
+      p.subtitle(cues(200, 1), { title: "Dialogue", selected: true });
+      return p;
+    };
+    const p = make();
+    p.tap("翻译");
+    await until(() => p.added.length > 0);
+    assert.equal(p.part("字幕").selected, "2");
+    p.tap("取消");
+    await p.finish();
+    assert.equal(p.part("字幕").selected, "2");
+    p.tap("继续翻译");
+    await p.finish();
+    assert.deepEqual(p.last.cues.map((cue) => cue.start), cues(200, 1).map((cue) => cue.start));
+
+    const next = make(p.kept);
+    await next.event("started");
+    assert.equal(next.part("字幕").selected, "2");
+    next.part("重新翻译");
+    // The viewer's own choice counts more.
+    next.part("字幕").onChange("1");
+    assert.equal(next.part("字幕").selected, "1");
+    next.part("翻译");
+  },
+
+  async "a cancel doesn't wait for a subtitle that is still being read"() {
+    const p = new Player(translate);
+    let arrive;
+    p.reading = new Promise((ok) => { arrive = ok; });
+    p.subtitle(cues(20));
+    p.tap("翻译");
+    await settle();
+    p.tap("取消");
+    await settle();
+    assert(!p.running, "free at once");
+    p.part("翻译");
+    arrive();
+    await settle();
+    assert.equal(p.chats.length + p.added.length, 0, "what arrives late is ignored");
+  },
+
+  async "what is paid for is kept while it goes on"() {
+    const p = new Player(translate);
+    p.subtitle(cues(100));
+    p.comments = Array.from({ length: 150 }, (_, i) => ({ text: `すごい${i}`, count: 200 - i }));
+    p.part("同时翻译弹幕").onChange(true);
+    const answer = (lines) => ({ lines: Object.fromEntries(Object.entries(lines).map(([n, text]) => [n, "译" + text.replace(/\D/g, "")])) });
+    let subtitles = 0, comments = 0;
+    // The app is quit in the middle: these never answer.
+    p.answer = (lines, asked) => (asked.before ? ++subtitles > 2 : ++comments > 1) ? new Promise(() => {}) : answer(lines);
+    p.tap("翻译");
+    await until(() => subtitles > 2 && comments > 1);
+    await settle();
+
+    const next = new Player(translate, p.kept);
+    next.subtitle(cues(100));
+    next.comments = p.comments;
+    next.answer = answer;
+    await next.event("started");
+    next.tap("翻译");
+    await next.finish();
+    const asked = (line) => next.chats.filter((chat) => Boolean(chat.before) === line).reduce((sum, chat) => sum + Object.keys(chat.lines).length, 0);
+    assert.equal(asked(false), 90);
+    assert(asked(true) < 70, `${asked(true)} of 100 again, two batches were done`);
+  },
+
+  async "words and longer lines that come back are worded the same"() {
+    const p = new Player(translate), source = cues(80);
+    source[1].text = "The reactor is overloading again, Captain"; source[60].text = "The reactor is overloading again, Captain!";
+    source[3].text = "I know."; source[61].text = "I know."; source[62].text = "Is the Captain here?";
+    p.subtitle(source);
+    p.answer = (lines) => ({ lines: Object.fromEntries(Object.entries(lines).map(([n]) => [n, `第${n}句的译文。`])), names: lines["2"] ? { Captain: "舰长" } : {} });
+    p.tap("翻译");
+    await p.finish();
+    const texts = p.last.cues.map((cue) => cue.text);
+    assert.equal(texts[1], "第2句的译文。");
+    assert.equal(texts[60], "第2句的译文！", "the mark at the end is its own");
+    assert.notEqual(texts[3], texts[61], "short lines mean something else each time");
+    assert("Captain" in p.chats[0].terms, "not crowded out by everyday words");
+    assert.equal(p.chats.find((chat) => chat.lines["63"]).names.Captain, "舰长");
+    assert(p.chats.slice(1).every((chat) => !chat.terms?.Captain), "asked once");
+  },
+
+  async "lines break only where they must, and at a mark"() {
+    const p = new Player(translate);
+    p.subtitle(cues(5));
+    const given = ["你为什么不承认\n你害怕了？", "这句话实在太长了，\n一行无论如何也放不下，\n所以要换行。", "- 你好\n- 再见", "这一句没有任何标点\n而且实在太长了所以只好让播放器自己换行", "我爱 New\nYork"];
+    p.answer = (lines) => ({ lines: Object.fromEntries(Object.keys(lines).map((n) => [n, given[n - 1]])) });
+    p.tap("翻译");
+    await p.finish();
+    assert.deepEqual(p.last.cues.map((cue) => cue.text), ["你为什么不承认你害怕了？", "这句话实在太长了，\n一行无论如何也放不下，所以要换行。", "- 你好\n- 再见",
+      "这一句没有任何标点而且实在太长了所以只好让播放器自己换行", "我爱 New York"]);
+  },
+
   async "pictures are refused, and it says where to fill in the service"() {
     const p = new Player(translate);
     p.subtitle([], { text: false, title: "PGS" });
-    assert.match(p.words(), /图片字幕/);
+    assert.match(p.words(), /只有图片字幕，无法翻译/);
     assert(p.part("翻译").disabled);
     assert(p.part("字幕").options[0].disabled);
+    p.subtitle(cues(2));
+    assert.doesNotMatch(p.words(), /图片字幕/);
     p.status = { chat: false, transcribe: false };
     assert.match(p.words(), /设置 → AI 服务/);
   },
@@ -427,6 +526,19 @@ const checks = {
     assert(!("だめ" in p.replaced) && !("好看" in p.replaced));
     p.part("同时翻译弹幕").onChange(false);
     assert.equal(p.replaced, null);
+  },
+
+  async "comments are judged one by one"() {
+    const p = new Player(translate);
+    p.subtitle(cues(3));
+    const given = { かわいすぎる: "实在太可爱了", 可愛すぎる: "实在太可爱了", なにこれ: "", ここ好き: "喜欢这里", 神回だった: "神回", やばいよ: "不得了" };
+    p.comments = Object.keys(given).map((text, i) => ({ text, count: 9 - i }));
+    p.part("同时翻译弹幕").onChange(true);
+    p.answer = (lines) => ({ lines: Object.fromEntries(Object.entries(lines).map(([n, text]) => [n, given[text] ?? "译" + text])) });
+    p.tap("翻译");
+    await p.finish();
+    const { なにこれ: _, ...rest } = given;
+    assert.deepEqual(p.replaced, rest);
   },
 
   async "speech: from the viewer to the end, then the beginning, all of it once"() {
@@ -526,6 +638,20 @@ const checks = {
     assert(out.find((cue) => cue.text === "うん").end <= 34);
     assert(all.every((text) => text.length <= 60) && all.filter((text) => /[台字分読]/.test(text)).length >= 2);
     out.forEach((cue, i) => { assert(cue.end > cue.start); if (i) assert(cue.start >= out[i - 1].end - 1e-9); });
+  },
+
+  async "speech: a film without a length is not taken for heard"() {
+    const p = new Player(speech);
+    p.duration = 0;
+    p.tap("识别");
+    await settle();
+    assert.match(p.words(), /影片长度未知/);
+    assert.equal(p.kept.cache.size, 0);
+    p.duration = 100;
+    p.hear = ({ from }) => ({ segments: [{ start: from + 1, end: from + 3, text: `line at ${from}`, noSpeech: 0, quiet: false }] });
+    p.tap("识别");
+    await p.finish();
+    assert(p.last.cues.length > 0);
   },
 
   async "speech: a host that doesn't move on is not asked forever"() {

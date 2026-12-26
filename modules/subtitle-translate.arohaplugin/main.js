@@ -1,8 +1,10 @@
 // 字幕翻译。时间永远取自原字幕，AI 只按编号交回文字，对不上的重新问，还不行就留原文。
 const TRACK = "translated";
 /** 改了提示词或分批办法就加一，旧的结果不再使用。 */
-const VERSION = 1;
-const WORKERS = 3, FIRST = 10, BATCH = 30, BATCH_CHARS = 2400, BEFORE = 6, AFTER = 2;
+const VERSION = 2;
+const WORKERS = 3, FIRST = 6, BATCH = 30, SPARE = 5, BATCH_CHARS = 2400, BEFORE = 6, AFTER = 3;
+/** 中文和日文一行放得下的字数，和一次最多问几个反复出现的词。 */
+const LINE = 20, TERMS = 6;
 const COMMENTS = 1500, COMMENT_BATCH = 60;
 /** 连续这么多次回答一行都用不上，就是模型不合适，不再花钱。 */
 const USELESS = 6;
@@ -20,19 +22,29 @@ const RULES = (target) => `You translate film and series subtitles into ${target
 The user sends a JSON object:
 - "title": what is being watched.
 - "names": names and terms with the translation already used. Always use the same one.
+- "terms": words that come back in this film, each with a line it is used in. May be missing.
+- "earlier": lines from elsewhere in the film that share words with these, with their translation. Where the words are the same, use the same wording. May be missing.
 - "before", "after": neighbouring lines, only for context. Never translate or return them.
 - "lines": the lines to translate, by number.
 
 Answer with one JSON object and nothing else:
 {"lines": {"12": "translation of line 12", "13": "…"}, "names": {"original name": "translation"}}
 
-Rules:
+Meaning:
+- Read "before", "lines" and "after" as one conversation first, and be clear about who speaks to whom. Then translate.
+- Many languages leave out who acts. Work it out from particles, verb forms and the lines around it. Whoever is marked as the object is acted on and never acts: 「君を待っていた」 is "I was waiting for you", not "you were waiting". When nobody else is named, feelings, intentions and possible deeds are the speaker's own.
+- Several lines are often one sentence, also when no "…" shows it. Translate them so that they read on as one sentence, but keep in each line only what that line says. A line that only leads into the next one must still do so.
+- Short replies and set phrases mean what fits this moment: agreeing, giving in, refusing and mocking are different things.
+- When a phrase has several meanings, decide from the scene which one is meant, and word the translation so that only this one is understood.
+- Where only the picture could tell, choose neutral wording. Add nothing that the original doesn't say. A number keeps its role.
+
+Form:
 - Return every number of "lines" exactly once, with the translation of that line only. Never merge, split, move or skip lines. When a sentence runs over several lines, spread its translation over the same lines.
 - Write as people talk, short enough to read at a glance, in the tone of the speaker. Keep forms of address, jokes and swearing at the same strength.
-- Keep "\\n" only where the translation needs a second line.
+- Keep "\\n" only where the translation needs a second line, and only between phrases.
 - Songs: translate the meaning. Sound effects and speaker labels in brackets: translate and keep the brackets.
 - No notes, explanations or romanisation.
-- "names": people, places and special terms that appear in these lines for the first time. Leave it empty when there are none.`;
+- "names": every one of "terms" with the one translation to use in the whole film, also when it isn't in these lines, except for everyday words. And people, places and special terms that appear in these lines for the first time. Leave it empty when there are none.`;
 
 const COMMENT_RULES = (target) => `You translate viewers' short comments on a video into ${target.name}.
 
@@ -94,20 +106,20 @@ function parse(text) {
 }
 
 /**
- * 核对一批回答。`source` 是 [[编号, 原文]]。
+ * 核对一批回答。`source` 是 [[编号, 原文]]。`alone` 是各不相干的，比如弹幕，不看旁边的。
  * 交回能用的，和要重新问的编号。少了一行时，它的意思多半并进了旁边的行，所以旁边的也重新问。
  */
-function check(source, answer, language) {
+function check(source, answer, language, alone = false) {
   const lines = answer?.lines && typeof answer.lines === "object" ? answer.lines : {};
   const texts = source.map(([number]) => typeof lines[number] === "string" ? lines[number].replace(/\\n/g, "\n").trim() : "");
   const bad = new Set();
   source.forEach(([, original], i) => {
     const text = texts[i];
     if (!text) {
-      for (const near of [i - 1, i, i + 1]) if (source[near]) bad.add(near);
+      for (const near of alone ? [i] : [i - 1, i, i + 1]) if (source[near]) bad.add(near);
       return;
     }
-    const twice = i > 0 && text === texts[i - 1] && original !== source[i - 1][1] && letters(text) > 3;
+    const twice = !alone && i > 0 && text === texts[i - 1] && original !== source[i - 1][1] && letters(text) > 3;
     if (twice) { bad.add(i - 1); bad.add(i); }
     const same = text === original && original.split(/\s+/).length >= 4 && !language.startsWith("zh");
     if (same || foreign(text, language) || text.length > original.length * 4 + 24) bad.add(i);
@@ -115,6 +127,76 @@ function check(source, answer, language) {
   const good = [], again = [];
   source.forEach(([number], i) => bad.has(i) ? again.push(number) : good.push([number, texts[i]]));
   return { good, again };
+}
+
+// MARK: 前后一致
+
+/** 出现两次以上、多半要固定译法的词，配一句用到它的原文。像名字的在前，不然会被常用词挤掉。 */
+function recurring(cues) {
+  const found = new Map();
+  for (const { text } of cues) {
+    // 片假名和连着它的汉字，三个字以上的汉字词。有空格的语言：句子中间大写的词，和连着的两个长词。
+    const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text);
+    const names = japanese ? [...text.match(/[\p{Script=Katakana}ー]{2,}/gu) ?? [], ...(text.match(/[\p{Script=Katakana}ー\p{Script=Han}]{4,}/gu) ?? []).filter((word) => count(word, KANA))]
+      : text.match(/(?<=\p{Ll},? )\p{Lu}\p{Ll}{2,}/gu) ?? [];
+    const others = japanese ? text.match(/\p{Script=Han}{3,}/gu) ?? []
+      : [...text.toLowerCase().matchAll(/(?=(?<!\p{L})(\p{L}{5,} \p{L}{5,})(?!\p{L}))/gu)].map((m) => m[1]);
+    for (const word of new Set([...names, ...others])) {
+      const known = found.get(word);
+      if (known) known.count += 1; else found.set(word, { count: 1, text, isName: names.includes(word) });
+    }
+  }
+  return [...found].filter(([, { count }]) => count > 1)
+    .sort((a, b) => b[1].isName - a[1].isName || b[1].count * b[0].length - a[1].count * a[0].length).map(([word, { text }]) => [word, text]);
+}
+
+/** 只比文字，不管标点。短句在不同场合意思不同，不要求一样，所以是空的。 */
+function wording(text) {
+  const bare = text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  return bare.length + count(bare, HAN) + count(bare, KANA) + count(bare, HANGUL) >= 14 ? bare : "";
+}
+const mark = (text) => text.trim().match(/(?:[?？]|…|\.{2,}|[!！]|[.。]|)$/u)[0].replace(/\.{2,}/, "…").replace("？", "?").replace("！", "!").replace("。", ".");
+
+/** 另一处同样的长句已经有译文就用它，只换句末的标点。没有就用 `fresh`。 */
+function echo(work, i, fresh) {
+  const mine = mark(work.cues[i].text);
+  for (const j of work.same.get(wording(work.cues[i].text)) ?? []) {
+    const text = work.done[j], other = mark(work.cues[j].text);
+    if (j === i || text === undefined || text === work.cues[j].text) continue;
+    if (other === mine) return text;
+    if (/[?…]/.test(mine + other)) continue;
+    const end = { "!": "！", ".": "。" }[mine] ?? "";
+    return text.replace(/[.。!！]+$/u, "") + (/^(zh|ja)/.test(work.target.value) ? end : mine);
+  }
+  return fresh;
+}
+
+/** 有相同字句的别处的译文。 */
+function earlier(work, list) {
+  const found = {};
+  for (const i of list) {
+    const mine = work.words[i];
+    if (!mine) continue;
+    for (let j = 0; j < work.cues.length && Object.keys(found).length < 8; j++) {
+      const other = work.words[j];
+      if (other && work.done[j] !== undefined && (mine.includes(other) || other.includes(mine))) found[work.cues[j].text] = work.done[j];
+    }
+  }
+  return Object.keys(found).length ? found : undefined;
+}
+
+/** 中文和日文一行放得下就不换行，放不下时在靠中间的标点后面换。各说各的两行不动。 */
+function fold(text, language) {
+  const parts = text.split(/\s*\n\s*/);
+  if (!/^(zh|ja)/.test(language) || parts.some((part) => /^[-–—・♪(（[【]/u.test(part))) return text;
+  const whole = parts.reduce((all, part) => all + (/[\x21-\x7E]$/.test(all) && /^[\x21-\x7E]/.test(part) ? " " : "") + part);
+  const width = (s) => s.length - count(s, /[\x00-\x7F]/g) / 2;
+  if (width(whole) <= LINE) return whole;
+  const ends = [...whole.matchAll(/[，。！？；、…,.!?;]+[”’」』）)]*/gu)].map((m) => m.index + m[0].length)
+    .filter((at) => width(whole.slice(0, at)) >= 5 && width(whole.slice(at)) >= 5);
+  if (!ends.length) return whole;
+  const at = ends.reduce((best, one) => Math.abs(one - whole.length / 2) < Math.abs(best - whole.length / 2) ? one : best);
+  return whole.slice(0, at) + "\n" + whole.slice(at).trim();
 }
 
 const canceled = (work) => work.stopped || work.film !== aroha.player.film;
@@ -145,7 +227,7 @@ function judge(work, good) {
 
 // MARK: 字幕
 
-/** 从正在看的地方往后找没译的，后面都译完了再回到开头。 */
+/** 从正在看的地方往后找没译的，后面都译完了再回到开头。在停顿久的地方断开，一句话就不会分到两批，只差几行就完的一起带上。 */
 function pick(work) {
   const free = (i) => work.done[i] === undefined && !work.busy.has(i);
   const at = aroha.player.position;
@@ -159,23 +241,42 @@ function pick(work) {
     if (room < 0 && list.length) break;
     list.push(i);
   }
-  return list;
+  const { cues } = work, tail = [];
+  for (let i = list[list.length - 1] + 1; i < cues.length && free(i) && tail.length <= SPARE; i++) tail.push(i);
+  if (tail.length <= SPARE) return [...list, ...tail];
+  const pause = (i) => cues[i + 1].start - cues[i].end;
+  const end = list.slice(-Math.ceil(list.length / 3)).reduce((best, i) => pause(i) >= pause(best) ? i : best);
+  return list.slice(0, list.indexOf(end) + 1);
 }
 
 async function translate(work, list, tries = 0) {
   const cues = work.cues, first = list[0], last = list[list.length - 1], lead = Math.min(BEFORE, first);
   const told = (i) => work.done[i] === undefined ? cues[i].text : `${cues[i].text} → ${work.done[i]}`;
-  const around = cues.slice(first - lead, last + AFTER + 1).map((cue) => cue.text).join("\n");
+  const around = cues.slice(first - lead, last + AFTER + 1).map((cue) => cue.text).join("\n").toLowerCase();
+  // 第一批把整部片子里最常见的一起定下来，以后只问这几行里还没问过的。
+  const open = work.terms.filter(([word]) => !Object.hasOwn(work.names, word) && (!work.asked || around.includes(word.toLowerCase()))).slice(0, TERMS);
+  // 不在这几行里又没得到译法的，等用到时再问一次。
+  work.terms = work.terms.filter((term) => !open.includes(term) || !around.includes(term[0].toLowerCase()));
+  work.asked = true;
   const content = {
     title: work.title,
-    names: Object.fromEntries(Object.entries(work.names).filter(([name]) => around.includes(name))),
+    names: Object.fromEntries(Object.entries(work.names).filter(([name]) => around.includes(name.toLowerCase()))),
+    terms: open.length ? Object.fromEntries(open) : undefined,
+    earlier: earlier(work, list),
     before: Array.from({ length: lead }, (_, i) => told(first - lead + i)),
     lines: Object.fromEntries(list.map((i) => [i + 1, cues[i].text])),
     after: cues.slice(last + 1, last + 1 + AFTER).map((cue) => cue.text),
   };
   const answer = await ask(work, RULES(work.target), content);
   const { good, again } = check(list.map((i) => [i + 1, cues[i].text]), answer, work.target.value);
-  for (const [number, text] of good) work.done[number - 1] = text;
+  for (const [number, text] of good) {
+    const i = number - 1;
+    work.done[i] = echo(work, i, fold(text, work.target.value));
+    for (const j of work.same.get(work.words[i]) ?? []) {
+      const same = work.done[j] === undefined && !work.busy.has(j) ? echo(work, j) : undefined;
+      if (same !== undefined) work.done[j] = same;
+    }
+  }
   for (const [name, text] of Object.entries(answer?.names ?? {})) {
     if (typeof text === "string" && text && name.length <= 40 && text.length <= 40 && !Object.hasOwn(work.names, name)
       && Object.keys(work.names).length < 200) work.names[name] = text;
@@ -219,7 +320,7 @@ function publish(work) {
   redraw();
 }
 
-const recordKey = (id) => "film:" + hash(id);
+const recordKey = (id) => `film:${VERSION}:` + hash(id);
 /** 影片只记最近一份译完的，和它显示在哪里。 */
 const remember = (work) => aroha.cache.set(recordKey(work.film), { result: resultKey(work), target: work.target.value, slot: work.slot });
 const resultKey = (work) => `text:${VERSION}:${hash(work.film)}:${work.print}:${work.target.value}`;
@@ -237,7 +338,7 @@ async function save(work) {
 const makeWork = (id, to) => ({
   film: id, target: to, title: aroha.player.title ?? "", cues: [], done: {}, old: null, names: {}, kept: 0, finished: false,
   busy: new Set(), useless: 0, refusal: "", begun: false, stopped: false, running: false, shown: false, source: null, origin: "", print: "",
-  slot: "off",
+  slot: "off", terms: [], words: [], same: new Map(), asked: false,
 });
 
 function fill(work, stored) {
@@ -248,7 +349,9 @@ function fill(work, stored) {
 
 /** `before` 是这部片子上一次的翻译。`again` 是用户要求重新翻译。 */
 async function translateSubtitle(work, before, again) {
-  const { cues } = await aroha.subtitles.read(work.source);
+  // 影片里的字幕要读几分钟，停不下来。取消了就不等它。
+  const canceling = new Promise((_, no) => { work.quit = () => no(new Stopped()); });
+  const { cues } = await Promise.race([aroha.subtitles.read(work.source), canceling]);
   if (canceled(work)) throw new Stopped();
   work.cues = cues.filter((cue) => cue.text.trim());
   if (!work.cues.length) throw new Error("这条字幕里没有文字");
@@ -267,15 +370,17 @@ async function translateSubtitle(work, before, again) {
   }
   // 只有符号的行不用问。
   work.cues.forEach((cue, i) => { if (!letters(cue.text)) work.done[i] ??= cue.text; });
+  work.terms = recurring(work.cues);
+  work.words = work.cues.map((cue) => wording(cue.text));
+  work.words.forEach((words, i) => { if (words) work.same.set(words, [...work.same.get(words) ?? [], i]); });
   if (stored) publish(work);
-  let failure = null, saved = lineCount(work);
+  let failure = null;
   const step = async () => {
     const list = failure ? [] : pick(work);
     list.forEach((i) => work.busy.add(i));
     try {
-      if (list.length) await translate(work, list);
+      if (list.length) { await translate(work, list); await save(work); }
       redraw();
-      if (lineCount(work) - saved >= 100) { saved = lineCount(work); await save(work); }
     } catch (error) { failure ??= error; } finally { list.forEach((i) => work.busy.delete(i)); }
     return list.length > 0;
   };
@@ -346,28 +451,25 @@ async function translateComments(work, again) {
   const list = wanted(work.target).filter((text) => again || !isDone(work, text)), batches = [];
   for (let from = 0; from < list.length; from += COMMENT_BATCH) batches.push(list.slice(from, from + COMMENT_BATCH));
   work.total = list.length;
-  try {
-    for (let texts; (texts = batches.shift());) {
-      const batch = texts.map((text, i) => [i + 1, text]);
-      const answer = await ask(work, COMMENT_RULES(work.target), { title: work.title, lines: Object.fromEntries(batch) });
-      const { good, again: bad } = check(batch, answer, work.target.value);
-      judge(work, good.length);
-      // 一条不合适会让整批被拒绝，分开再问。
-      if (!answer && texts.length > 8) {
-        const half = Math.ceil(texts.length / 2);
-        batches.unshift(texts.slice(0, half), texts.slice(half));
-        continue;
-      }
-      for (const [number, text] of good) work.done[texts[number - 1]] = text.replace(/\s*\n\s*/g, " ");
-      // 没译好的留原文，不再问。
-      work.failed.push(...bad.map((number) => texts[number - 1]).filter((text) => !isDone(work, text)));
-      work.count += texts.length;
-      showComments();
-      redraw();
+  for (let texts; (texts = batches.shift());) {
+    const batch = texts.map((text, i) => [i + 1, text]);
+    const answer = await ask(work, COMMENT_RULES(work.target), { title: work.title, lines: Object.fromEntries(batch) });
+    const { good, again: bad } = check(batch, answer, work.target.value, true);
+    judge(work, good.length);
+    // 一条不合适会让整批被拒绝，分开再问。
+    if (!answer && texts.length > 8) {
+      const half = Math.ceil(texts.length / 2);
+      batches.unshift(texts.slice(0, half), texts.slice(half));
+      continue;
     }
-  } finally {
-    const { done, failed } = work;
-    await aroha.cache.set(commentKey(work.film, work.target), { done, failed }).catch((error) => aroha.log("cache: " + error.message));
+    for (const [number, text] of good) work.done[texts[number - 1]] = text.replace(/\s*\n\s*/g, " ");
+    // 没译好的留原文，不再问。
+    work.failed.push(...bad.map((number) => texts[number - 1]).filter((text) => !isDone(work, text)));
+    work.count += texts.length;
+    showComments();
+    redraw();
+    await aroha.cache.set(commentKey(work.film, work.target), { done: work.done, failed: work.failed })
+      .catch((error) => aroha.log("cache: " + error.message));
   }
 }
 
@@ -385,6 +487,7 @@ async function start(source, again) {
   film = id;
   const own = ++round, tasks = [], works = [], before = job;
   if (source) {
+    chosen = source.id;
     job = Object.assign(makeWork(id, to), { source: source.id, origin: originOf(source), running: true, ...place() });
     works.push(job);
     tasks.push(translateSubtitle(job, before, again));
@@ -408,7 +511,7 @@ async function start(source, again) {
 
 function stop() {
   if (!isRunning()) return;
-  for (const work of [job, comments]) if (work) work.stopped = true;
+  for (const work of [job, comments]) if (work) { work.stopped = true; work.quit?.(); }
   aroha.ai.cancel();
 }
 
@@ -486,12 +589,13 @@ function progress() {
 }
 
 function view() {
-  if (!aroha.ai.status().chat) return note("请先在「设置 → AI 服务」填写翻译模型");
+  if (!aroha.ai.status().chat) return note("未填写翻译模型（设置 → AI 服务）");
   const list = aroha.subtitles.list().filter((track) => track.own !== TRACK), usable = list.filter((track) => track.text);
-  const source = usable.find((track) => track.id === chosen) ?? usable.find((track) => track.selected) ?? usable[0];
+  // 译文放上去以后，原来的字幕就不是选中的了，所以先找译文是从哪条来的。
+  const isSource = (track) => job.source === null ? job.origin === originOf(track) : job.source === track.id;
+  const source = usable.find((track) => track.id === chosen) ?? (job && usable.find(isSource)) ?? usable.find((track) => track.selected) ?? usable[0];
   const running = isRunning(), to = target();
-  const mine = !running && source && job?.cues.length > 0 && job.target.value === to.value
-    && (job.source === null ? job.origin === originOf(source) : job.source === source.id);
+  const mine = !running && source && job?.cues.length > 0 && job.target.value === to.value && isSource(source);
   const isFinished = mine && job.finished, onlyComments = !running && (!source || isFinished) && missing() > 0;
   const title = onlyComments ? "翻译弹幕" : isFinished ? "重新翻译" : mine && lineCount(job) ? "继续翻译" : "翻译";
   return { type: "column", gap: 12, children: [
@@ -503,15 +607,15 @@ function view() {
         if (track?.text) { chosen = track.id; problem = ""; }
         redraw();
       },
-    } : note("这部影片没有字幕可以翻译。"),
-    usable.length < list.length && note(source ? "图片字幕（PGS、VobSub）没有文字，不能翻译。" : "这部影片只有图片字幕，没有文字，不能翻译。"),
+    } : note("没有字幕"),
+    list.length > 0 && !source && note("只有图片字幕，无法翻译"),
     { type: "select", title: "翻译成", disabled: running, selected: to.value, options: TARGETS.map(({ value, label }) => ({ value, label })),
       onChange: (value) => { aroha.settings.set("target", value); problem = ""; left = null; recall(); redraw(); } },
-    { type: "switch", title: "双语", text: "原文用小字放在上面", on: bilingual(),
+    { type: "switch", title: "双语", text: "原文在上", on: bilingual(),
       onChange: (on) => { aroha.settings.set("bilingual", on); if (job?.shown) publish(job); redraw(); } },
     running ? progress() : { type: "button", title, symbol: "character.bubble", disabled: !source && !onlyComments,
       onTap: () => { start(onlyComments ? null : source, isFinished && !onlyComments); } },
-    problem ? note(problem) : isFinished && job.kept > 0 && note(`有 ${job.kept} 句没有译好，保留了原文。`),
+    problem ? note(problem) : isFinished && job.kept > 0 && note(`${job.kept} 句未译`),
     { type: "divider" },
     { type: "switch", title: "同时翻译弹幕", on: withComments(), disabled: running,
       onChange: (on) => {
