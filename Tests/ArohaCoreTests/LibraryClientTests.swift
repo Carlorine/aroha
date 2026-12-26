@@ -129,6 +129,22 @@ private extension LibraryClient {
         #expect(try await !client.matchNew())
     }
 
+    /// More files than its subject has episodes, and nothing that follows it.
+    @Test func aSeasonThatOutgrewItsSubjectIsAskedForOnce() async throws {
+        let lookup = FakeLookup([.show(1, "葬送的芙莉莲", 3, "2023-09-29")]), scratch = Scratch(), client = scratch.open(lookup)
+        for number in 1...3 { scratch.add("动漫/葬送的芙莉莲/[G] 葬送的芙莉莲 - 0\(number) [1080p].mkv") }
+        _ = try await client.scan()
+        #expect(try await client.matchNew())
+        scratch.add("动漫/葬送的芙莉莲/[G] 葬送的芙莉莲 - 04 [1080p].mkv")
+        _ = try await client.scan()
+        #expect(await client.hasNew())
+        #expect(try await !client.matchNew())
+        #expect(await !client.hasNew())
+        let show = try #require(try await client.all().first)
+        let list = try await client.episodes(seriesId: show.ref.itemId, seasonId: nil)
+        #expect(scratch.store.match(list[0])?.subject == 1)
+    }
+
     @Test func theDownloadFolderIsOneWithTheDownloads() async throws {
         let scratch = Scratch(), downloads = LocalShows(memory: scratch.home.appendingPathComponent("local.json"), store: scratch.store)
         downloads.root = scratch.root

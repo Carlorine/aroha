@@ -357,6 +357,8 @@ public final class PlaybackLauncher {
         guard let fresh = try? await signedIn(old.item.ref.serverId)?.playbackSource(for: old.item, startPosition: request.startPosition,
                                                                                   audioStream: nil, subtitleStream: nil) else { return nil }
         opened = fresh.url
+        // Nothing new: whatever else has something to say about this film may.
+        guard fresh.url != request.url || fresh.headers != request.headers || fresh.login != request.login else { return nil }
         var source = old, request = request
         (source.url, source.headers, source.login) = (fresh.url, fresh.headers, fresh.login)
         (request.url, request.headers, request.login, request.source) = (fresh.url, fresh.headers, fresh.login, source)

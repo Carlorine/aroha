@@ -595,7 +595,12 @@ extension LibraryClient {
             let new = fresh
             fresh = [:]
             let (index, shelf) = await book.change { index in
-                for (key, match) in new where match.subject != nil || index.matches[key]?.subject == nil { index.matches[key] = match }
+                for (key, match) in new {
+                    if match.subject != nil || index.matches[key]?.subject == nil { index.matches[key] = match } else {
+                        // What was certain stays, and isn't asked again until there are other numbers.
+                        index.matches[key]?.numbers = match.numbers
+                    }
+                }
             }
             link(index, shelf)
         }
