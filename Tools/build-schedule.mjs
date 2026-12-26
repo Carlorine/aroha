@@ -4,33 +4,15 @@
 //   node Tools/build-schedule.mjs <out.json> [<address of the published one>]
 //
 // A published file younger than 20 hours is kept, and so is an older one when Bangumi can't be read.
-import { mkdir, rename, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { json, publish, wait } from "./site-data.mjs";
 
-const agent = "asashiki/Aroha (https://github.com/asashiki/aroha)";
 const hour = 3600000, day = 24 * hour;
 // Wide enough to stay useful when a few daily runs fail.
 const from = Date.now() - 4 * day, to = Date.now() + 12 * day;
 
-const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 /** Midnight UTC of the date in Japan, which is how Bangumi's dates parse. */
 const japanDay = (at) => Math.floor((at + 9 * hour) / day) * day;
 const isoDay = (on) => new Date(on).toISOString().slice(0, 10);
-
-/** null for a 404: Bangumi hides some entries from visitors. */
-async function json(url) {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const r = await fetch(url, { headers: { "User-Agent": agent, Accept: "application/json" }, signal: AbortSignal.timeout(60000) });
-      if (r.status === 404) return null;
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return await r.json();
-    } catch (e) {
-      if (attempt === 3) throw new Error(`${url}: ${e.message}`);
-      await wait(attempt * 2000);
-    }
-  }
-}
 
 const entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 const plain = (text) => text.replace(/&(?:#(\d+)|(\w+));/g, (all, code, name) => (code ? String.fromCodePoint(code) : entities[name] ?? all)).trim();
@@ -141,25 +123,8 @@ async function build() {
   if (total < 30 || failed > total / 10) throw new Error(`${failed} of ${total} shows could not be read`);
   shows.sort((a, b) => a.id - b.id);
   console.log(`${shows.length} of ${total} shows, ${failed} failed`);
-  return { schema: 1, updated: new Date().toISOString(), source: "Bangumi, bangumi-data (CC BY 4.0)", shows };
+  return { source: "Bangumi, bangumi-data (CC BY 4.0)", shows };
 }
 
 const [out, published] = process.argv.slice(2);
-const previous = published ? await json(published).catch(() => null) : null;
-const age = previous?.schema === 1 ? Date.now() - Date.parse(previous.updated) : Infinity;
-// Renamed into place, so a run that is cut off never leaves half a file to publish.
-async function save(content) {
-  await mkdir(dirname(out), { recursive: true });
-  await writeFile(`${out}.tmp`, JSON.stringify(content));
-  await rename(`${out}.tmp`, out);
-}
-// Before building: a run that fails or runs out of time must not take the published file offline.
-if (previous) await save(previous);
-if (!(age < 20 * hour)) {
-  try {
-    await save(await build());
-  } catch (e) {
-    if (!(age < 8 * day)) throw e;
-    console.log(`::warning::kept the schedule from ${previous.updated}: ${e.message}`);
-  }
-}
+await publish(out, published, build);

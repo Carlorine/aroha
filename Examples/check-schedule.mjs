@@ -77,7 +77,7 @@ try {
       for (const copy of [recent, undefined]) {
         const r = await run({ published: recent }, copy);
         assert.deepEqual([r.code, r.file], [0, recent]);
-        assert.match(r.stdout, /::warning::kept the schedule/);
+        assert.match(r.stdout, /::warning::kept the file/);
       }
     },
     async "older fails the step but stays, also when the copy step failed"() {
