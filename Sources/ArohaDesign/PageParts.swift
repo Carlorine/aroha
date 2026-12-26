@@ -87,6 +87,9 @@ public struct PagePart: Decodable, Sendable {
     public var height: Double?
     public var hours: [Double]?
     public var caption: String?
+    // scale
+    public var min: Double?
+    public var max: Double?
 
     /// What a script handed to `page.show`. Throws in words meant for the module's author.
     public static func decode(_ json: String) throws -> [PagePart] {
@@ -137,6 +140,7 @@ public struct PagePart: Decodable, Sendable {
         // The product of two such numbers is still a size.
         let numbers: [(String, [Double?])] = [("width", [width]), ("gap", [gap]), ("height", [height]), ("minutes", [minutes]),
                                               ("value", [value]), ("values", values ?? []), ("hours", hours ?? []), ("lines", [lines.map(Double.init)]),
+                                              ("min", [min]), ("max", [max]),
                                               ("day", (days ?? []).map { Double($0.day) }), ("dots", (days ?? []).map { $0.dots.map(Double.init) })]
         for (name, list) in numbers where !list.allSatisfy({ abs($0 ?? 0) <= 1e9 }) { throw PageError("页面描述写错了：.\(name) 的数字太大") }
         for child in children ?? [] { try child.check(depth: depth + 1, left: &left) }
@@ -337,6 +341,7 @@ private struct PagePartView: View {
         case "bars": PageBars(values: part.values ?? [], labels: part.labels ?? [], height: (part.height ?? 132).within(40...320))
         case "clock": PageClock(hours: part.hours ?? [], text: part.text ?? "", caption: part.caption)
         case "progress": progress
+        case "scale": PageScale(values: (part.values ?? []).compactMap(\.self), labels: part.labels ?? [], from: part.min ?? 0, to: part.max ?? 1)
         case "empty":
             // What the user can do about it goes right under the words.
             VStack(spacing: 10) {
@@ -377,6 +382,7 @@ private struct PagePartView: View {
         let bold = part.bold == true
         let font: Font = switch part.style {
         case "number": .system(size: 40, weight: .semibold)
+        case "title": .system(size: 22, weight: .semibold)
         case "heading": .system(size: 15, weight: .semibold)
         case "label": .system(size: 12.5, weight: bold ? .semibold : .medium)
         case "small": .system(size: 11.5, weight: bold ? .semibold : .regular)
@@ -388,7 +394,7 @@ private struct PagePartView: View {
         default: Theme.onBackground
         }
         return Text(part.text ?? "")
-            .font(font).monospacedDigit().tracking(part.style == "number" ? -1 : 0)
+            .font(font).monospacedDigit().tracking(part.style == "number" ? -1 : part.style == "title" ? -0.4 : 0)
             .foregroundStyle(color)
             .lineLimit(part.lines.map { min(max($0, 1), 50) })
     }
@@ -639,6 +645,74 @@ private struct PageBars: View {
                 .frame(maxWidth: .infinity)
             }
         }
+    }
+}
+
+/// Values on a common line, and how far apart they are. The names of the lowest and the highest stand at its ends.
+private struct PageScale: View {
+    let values: [Double]
+    let labels: [String]
+    let from: Double
+    let to: Double
+
+    private static let dot: CGFloat = 9
+
+    var body: some View {
+        let order = values.indices.sorted { values[$0] < values[$1] }
+        VStack(spacing: 3) {
+            GeometryReader { space in
+                let room = max(space.size.width - Self.dot, 0)
+                let places = order.map { to > from ? ((values[$0] - from) / (to - from)).within(0...1) * room : 0 }
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Theme.surfaceHigh).frame(height: 2)
+                    if let low = places.first, let high = places.last {
+                        Capsule().fill(Theme.onBackground.opacity(0.8)).frame(width: high - low + Self.dot, height: 3).offset(x: low)
+                    }
+                    ForEach(places.indices, id: \.self) { index in
+                        let isEnd = index == 0 || index == places.count - 1
+                        Circle().fill(isEnd ? Theme.onBackground : Theme.background)
+                            .overlay { if !isEnd { Circle().strokeBorder(Theme.onBackground, lineWidth: 2) } }
+                            .frame(width: Self.dot, height: Self.dot)
+                            .offset(x: places[index])
+                    }
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 12)
+            if labels.count == values.count, let first = order.first, let last = order.last {
+                ScaleEnds(low: position(first), high: position(last)) {
+                    Text(labels[first]).lineLimit(1)
+                    if last != first { Text(labels[last]).lineLimit(1) }
+                }
+                .font(.system(size: 11)).foregroundStyle(Theme.tertiaryText)
+            }
+        }
+    }
+
+    private func position(_ index: Int) -> CGFloat { to > from ? ((values[index] - from) / (to - from)).within(0...1) : 0 }
+}
+
+/// Two names under their places on a line, pushed apart where they would touch.
+private struct ScaleEnds: Layout {
+    let low: CGFloat
+    let high: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let first = subviews.first else { return }
+        let gap: CGFloat = 8, width = bounds.width
+        let left = first.sizeThatFits(.unspecified).width, right = subviews.count > 1 ? subviews[1].sizeThatFits(.unspecified).width : 0
+        var a = min(max(low * width - left / 2, 0), max(width - left, 0)), b = min(max(high * width - right / 2, 0), max(width - right, 0))
+        if subviews.count > 1, a + left + gap > b {
+            // Around the middle of the two, as far as the ends allow.
+            a = min(max((a + left + b - gap) / 2 - left, 0), max(width - left - gap - right, 0))
+            b = a + left + gap
+        }
+        first.place(at: CGPoint(x: bounds.minX + a, y: bounds.minY), proposal: .unspecified)
+        if subviews.count > 1 { subviews[1].place(at: CGPoint(x: bounds.minX + b, y: bounds.minY), proposal: .unspecified) }
     }
 }
 
