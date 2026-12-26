@@ -280,13 +280,15 @@ final class BangumiLibraryIndex {
     /// Opening a card commits its resolved season. Merely rendering the grid must never
     /// write guessed bindings or turn an ambiguous subtitle into a season-one match.
     func season(for hit: Hit, subject: BangumiSubject) async -> (number: Int, id: String)? {
-        guard let client = ServerManager.shared.client(hit.serverId),
-              let seasons = try? await client.seasons(seriesId: hit.series), !Task.isCancelled else { return nil }
+        guard let client = ServerManager.shared.client(hit.serverId) else { return nil }
+        // Side by side: a slow server must answer both within the wait of whoever opens the card.
+        async let providerIds = hit.linked ? nil : client.seriesProviderIds(hit.series)
+        guard let seasons = try? await client.seasons(seriesId: hit.series), !Task.isCancelled else { return nil }
         if hit.linked {
             guard let season = seasons.first(where: { $0.index == hit.season }) else { return nil }
             return (hit.season, season.ref.itemId)
         }
-        let ids = await client.seriesProviderIds(hit.series)
+        let ids = await providerIds
         let name = entries.first { $0.id == hit.series && ($0.serverId ?? hit.serverId) == hit.serverId }?.name ?? subject.display
         func ref(_ number: Int) -> BangumiSeriesRef {
             BangumiSeriesRef(serverId: hit.serverId, seriesId: hit.series, series: name, original: nil, season: number,

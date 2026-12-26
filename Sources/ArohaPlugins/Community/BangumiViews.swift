@@ -124,7 +124,8 @@ struct BangumiSheet: View {
 
 @MainActor
 enum BangumiOpen {
-    /// Opens the library series of a subject on its season (asked of the server at most ~4 s).
+    /// Opens the library series of a subject on its season. A season not settled within ~4 s (unsure, blocked by an older
+    /// link, or the server slow or failing) is never guessed: the series opens, even for `play`, and the user picks.
     static func open(_ s: BangumiSubject, hit explicitHit: BangumiLibraryIndex.Hit? = nil, play: Bool = false) async -> String? {
         let index = BangumiLibraryIndex.shared
         if index.entries.isEmpty { await index.refresh() }
@@ -136,8 +137,7 @@ enum BangumiOpen {
             g.cancelAll()
             return first
         }
-        guard let seasonId else { return "无法确认对应季度，请在剧集详情的 bgm 菜单中校正匹配" }
-        if play { return await CommunityNav.playNext(serverId: hit.serverId, seriesId: hit.series, seasonId: seasonId) }
+        if play, let seasonId { return await CommunityNav.playNext(serverId: hit.serverId, seriesId: hit.series, seasonId: seasonId) }
         CommunityNav.open(serverId: hit.serverId, itemId: hit.series, seasonId: seasonId)
         return nil
     }
