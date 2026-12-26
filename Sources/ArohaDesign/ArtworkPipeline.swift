@@ -137,20 +137,22 @@ public enum ArtworkPipeline {
     }
 }
 
-/// Server artwork, downsampled to `size`, with a grey placeholder while it loads and a symbol when it fails.
+/// Server artwork, downsampled to `size`, with a grey placeholder while it loads. When there is none, `title` stands in
+/// its place, else a symbol.
 public struct ArtworkImage: View, Equatable {
     let url: URL?
     let size: CGSize?
     let symbol: String
+    let title: String?
     let contentMode: ContentMode
     let fadeIn: Bool
 
-    public init(_ url: URL?, size: CGSize?, symbol: String = "tv", contentMode: ContentMode = .fill, fadeIn: Bool = true) {
-        self.url = url; self.size = size; self.symbol = symbol; self.contentMode = contentMode; self.fadeIn = fadeIn
+    public init(_ url: URL?, size: CGSize?, symbol: String = "tv", title: String? = nil, contentMode: ContentMode = .fill, fadeIn: Bool = true) {
+        self.url = url; self.size = size; self.symbol = symbol; self.title = title; self.contentMode = contentMode; self.fadeIn = fadeIn
     }
 
     public nonisolated static func == (lhs: ArtworkImage, rhs: ArtworkImage) -> Bool {
-        lhs.url == rhs.url && lhs.size == rhs.size && lhs.symbol == rhs.symbol
+        lhs.url == rhs.url && lhs.size == rhs.size && lhs.symbol == rhs.symbol && lhs.title == rhs.title
             && lhs.contentMode == rhs.contentMode && lhs.fadeIn == rhs.fadeIn
     }
 
@@ -184,7 +186,15 @@ public struct ArtworkImage: View, Equatable {
     private func placeholder(showSymbol: Bool) -> some View {
         ZStack {
             Theme.surfaceHighest.opacity(0.55)
-            if showSymbol {
+            if showSymbol, let title, !title.isEmpty {
+                Text(title)
+                    .font(.system(size: min(16, max(11, (size?.width ?? 80) * 0.095)), weight: .semibold))
+                    .foregroundStyle(Theme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(4)
+                    .minimumScaleFactor(0.8)
+                    .padding(10)
+            } else if showSymbol {
                 Image(systemName: symbol)
                     .font(.system(size: min(36, max(14, (size?.width ?? 80) * 0.22)), weight: .regular))
                     .foregroundStyle(Theme.tertiaryText)

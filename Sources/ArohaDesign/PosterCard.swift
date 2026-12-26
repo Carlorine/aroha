@@ -86,7 +86,7 @@ public struct CardArtwork: View, Equatable {
     }
 
     public var body: some View {
-        let base = ArtworkImage(card.artwork, size: size, symbol: card.symbol)
+        let base = ArtworkImage(card.artwork, size: size, symbol: card.symbol, title: card.shape == .poster && !card.circular ? card.title : nil)
             .frame(width: size.width, height: size.height)
 
         if card.circular {
