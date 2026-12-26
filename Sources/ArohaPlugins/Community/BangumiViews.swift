@@ -171,7 +171,7 @@ struct BangumiWatchingPage: View {
             await bgm.loadFromDiskAsync()
             await index.loadFromDiskAsync()
             guard bgm.token != nil else { return }
-            async let a: Void = bgm.loadWatching(silent: !bgm.watching.isEmpty)
+            async let a: Void = bgm.loadWatching()
             async let b: Void = index.refresh()
             _ = await (a, b)
         }
@@ -244,7 +244,7 @@ struct BangumiWatchingPage: View {
                     .fixedSize()
                 }
 
-                if let e = bgm.watchingError {
+                if bgm.hasWatching, let e = bgm.watchingError {
                     Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
                 } else if index.failed {
                     Label("媒体库暂时连不上，稍后点刷新再试", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
@@ -257,7 +257,13 @@ struct BangumiWatchingPage: View {
                     Text(message).font(.callout).foregroundStyle(.orange)
                 }
 
-                if bgm.watching.isEmpty, !bgm.loadingWatching {
+                if !bgm.hasWatching, let e = bgm.watchingError {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
+                        Button("重试") { Task { await bgm.loadWatching(force: true) } }
+                    }
+                    .padding(.vertical, 40)
+                } else if bgm.hasWatching, bgm.watching.isEmpty, !bgm.loadingWatching {
                     Text("Bangumi 上还没有「在看」的动画")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.tertiaryText)

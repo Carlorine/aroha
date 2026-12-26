@@ -26,6 +26,8 @@ final class BangumiStore {
     var checking = false
     /// The 在看 list, from disk at once (`watching_cache.json`, fallback `bangumi_watching.json`) until a fresh one comes.
     var watching: [BangumiSubject] = []
+    /// `watching` is something Bangumi answered, now or earlier, so an empty one means nothing is being watched.
+    private(set) var hasWatching = false
     var loadingWatching = false
     var watchingError: String?
     var lastSync: String?
@@ -38,6 +40,8 @@ final class BangumiStore {
     /// Marks tried in the running flush; emptied by a correction so they get another try at once.
     @ObservationIgnored private var attempted = Set<String>()
     @ObservationIgnored private var watchingRequest = 0
+    /// The load under way. It belongs to no view, and everyone who asks meanwhile waits for it.
+    @ObservationIgnored private var watchingLoad: Task<Void, Never>?
     private(set) var detailRevision = 0
     /// v1 links that name no server ("<seriesId>#<season>", "<seriesId>"); `WorkStore` reads the others itself.
     @ObservationIgnored private var legacyMap: [String: Int] = [:]
@@ -63,7 +67,7 @@ final class BangumiStore {
         guard !loaded else { return }
         loaded = true
         restore(CommunityFiles.read(SavedUser.self, "bangumi_user.json"))
-        watching = Self.cachedWatching()
+        restoreWatching(Self.cachedWatching())
         loadPending(CommunityFiles.read([PendingMark].self, Self.pendingFile) ?? [])
         setLegacy(Self.readLegacyMap())
     }
@@ -71,7 +75,7 @@ final class BangumiStore {
     /// Reads disk caches off `@MainActor` so opening 追番 never stalls the UI thread.
     func loadFromDiskAsync() async {
         guard !loaded else { return }
-        let snap = await Task.detached(priority: .userInitiated) { () -> (String?, SavedUser?, [BangumiSubject], [PendingMark], [String: Int]) in
+        let snap = await Task.detached(priority: .userInitiated) { () -> (String?, SavedUser?, [BangumiSubject]?, [PendingMark], [String: Int]) in
             let tok = CommunityFiles.readSecret("bangumi_token")
             let u = CommunityFiles.read(SavedUser.self, "bangumi_user.json")
             let w = Self.cachedWatchingOffMain()
@@ -83,12 +87,14 @@ final class BangumiStore {
         loaded = true
         tokenCache = .some(snap.0)
         restore(snap.1)
-        watching = snap.2
+        restoreWatching(snap.2)
         loadPending(snap.3)
         setLegacy(snap.4)
     }
 
     // MARK: Account
+
+    private static let refusedToken = "令牌无效或已过期，请重新生成"
 
     func refreshUser() async {
         await loadFromDiskAsync()
@@ -108,7 +114,7 @@ final class BangumiStore {
             claimPending()
         case .unauthorized:
             user = nil
-            userError = "令牌无效或已过期，请重新生成"
+            userError = Self.refusedToken
             saveUser()
         case .http(let code):
             // 5xx (Cloudflare 502/520/522/523/524 when bgm.tv's own server is down): keep the account as it was.
@@ -163,7 +169,10 @@ final class BangumiStore {
 
     private func clearSession() {
         watchingRequest &+= 1
+        watchingLoad?.cancel()
+        watchingLoad = nil
         loadingWatching = false
+        hasWatching = false
         lastWatchingFetch = .distantPast
         detailRevision &+= 1
         noted = [:]
@@ -191,21 +200,30 @@ final class BangumiStore {
     private struct WatchingCacheEnvelope: Codable, Sendable { var updatedAt: Date; var subjects: [BangumiSubject] }
     private nonisolated static let maxCachedWatching = 500
 
-    private static func cachedWatching() -> [BangumiSubject] {
+    private func restoreWatching(_ cached: [BangumiSubject]?) {
+        watching = cached ?? []
+        hasWatching = cached != nil
+    }
+
+    private static func cachedWatching() -> [BangumiSubject]? {
         cachedWatchingOffMain()
     }
 
-    private nonisolated static func cachedWatchingOffMain() -> [BangumiSubject] {
+    /// nil: no list was ever answered.
+    private nonisolated static func cachedWatchingOffMain() -> [BangumiSubject]? {
         if let env = CommunityFiles.read(WatchingCacheEnvelope.self, "watching_cache.json") {
             return Array(env.subjects.prefix(maxCachedWatching))
         }
-        if let list = CommunityFiles.read([BangumiSubject].self, "watching_cache.json") { return Array(list.prefix(maxCachedWatching)) }
-        if let list = CommunityFiles.read([BangumiSubject].self, "bangumi_watching.json") {
+        // The older bare lists don't say whether an empty one was ever answered.
+        if let list = CommunityFiles.read([BangumiSubject].self, "watching_cache.json"), !list.isEmpty {
+            return Array(list.prefix(maxCachedWatching))
+        }
+        if let list = CommunityFiles.read([BangumiSubject].self, "bangumi_watching.json"), !list.isEmpty {
             let bounded = Array(list.prefix(maxCachedWatching))
             CommunityFiles.write(WatchingCacheEnvelope(updatedAt: Date(), subjects: bounded), "watching_cache.json")
             return bounded
         }
-        return []
+        return nil
     }
 
     private static func saveWatchingCache(_ subjects: [BangumiSubject]) {
@@ -215,35 +233,53 @@ final class BangumiStore {
         }
     }
 
-    /// 在看 (type 3) anime: three tries; a failure keeps the list shown and says why.
-    func loadWatching(silent: Bool = false, force: Bool = false) async {
-        guard !loadingWatching || force else { return }
-        if !force, !watching.isEmpty, Date().timeIntervalSince(lastWatchingFetch) < 300 { return }
+    /// 在看 (type 3) anime; a failure keeps the list shown and says why. `force` skips the five minutes a fresh list
+    /// stands, never the load already under way.
+    func loadWatching(force: Bool = false) async {
+        if let running = watchingLoad { return await running.value }
+        if !force, Date().timeIntervalSince(lastWatchingFetch) < 300 { return }
         watchingRequest &+= 1
         let request = watchingRequest
         loadingWatching = true
-        defer { if request == watchingRequest { loadingWatching = false } }
-        if user == nil { await refreshUser() }
-        guard request == watchingRequest, !Task.isCancelled else { return }
-        guard let u = user else {
-            if !silent || watching.isEmpty { watchingError = userError ?? "还没有连接 Bangumi" }
-            return
-        }
-        var list: [BangumiSubject]?
-        for attempt in 0..<3 {
-            guard request == watchingRequest, !Task.isCancelled else { return }
-            if let l = await api.watching(user: u) { list = l; break }
-            try? await Task.sleep(for: .seconds(attempt + 1))
-        }
-        guard request == watchingRequest, !Task.isCancelled else { return }
-        guard let list else {
-            if !silent || watching.isEmpty { watchingError = "Bangumi 暂时连不上，显示的是上次的列表" }
-            return
-        }
         watchingError = nil
-        watching = list
-        lastWatchingFetch = Date()
-        Self.saveWatchingCache(list)
+        let load = Task { await fetchWatching(request) }
+        watchingLoad = load
+        await load.value
+    }
+
+    /// After a mark reached Bangumi: a load already under way may have been asked before it, so that one is waited out
+    /// and the list is asked for again (or the caller joins a load someone else started since).
+    private func reloadWatching() async {
+        await watchingLoad?.value
+        await loadWatching(force: true)
+    }
+
+    private func fetchWatching(_ request: Int) async {
+        defer {
+            if request == watchingRequest {
+                loadingWatching = false
+                watchingLoad = nil
+            }
+        }
+        if user == nil { await refreshUser() }
+        guard request == watchingRequest else { return }
+        guard let u = user else {
+            watchingError = userError ?? "还没有连接 Bangumi"
+            return
+        }
+        let result = await api.watching(user: u)
+        guard request == watchingRequest else { return }
+        switch result {
+        case .ok(let list):
+            watching = list
+            hasWatching = true
+            lastWatchingFetch = Date()
+            Self.saveWatchingCache(list)
+        case .unauthorized:
+            watchingError = Self.refusedToken
+        case .http, .offline:
+            watchingError = hasWatching ? "Bangumi 暂时连不上，显示的是上次的列表" : "加载失败，Bangumi 暂时连不上"
+        }
     }
 
     /// On activation: account check, 在看 list, the library index and queued marks, quietly.
@@ -251,7 +287,7 @@ final class BangumiStore {
         guard token != nil else { return }
         if user == nil { await refreshUser() }
         guard connected else { return }
-        async let w: Void = loadWatching(silent: !watching.isEmpty)
+        async let w: Void = loadWatching()
         async let idx: Void = BangumiLibraryIndex.shared.refresh()
         _ = await (w, idx)
         await flushPending()
@@ -739,7 +775,7 @@ final class BangumiStore {
             if await send(batch, session: session) { changed = true }
         }
         flushing = false
-        if changed, session == token { await loadWatching(silent: true, force: true) }
+        if changed, session == token { await reloadWatching() }
     }
 
     /// `superseded`: decided the other way since; dropped without a word.
@@ -886,7 +922,7 @@ final class BangumiStore {
         detailRevision &+= 1
         await setOnServer(ref, subject: sid, chapter: episode.id, watched, at: now, Pass(session: session))
         await flushPending()
-        await loadWatching(silent: true, force: true)
+        await reloadWatching()
         return true
     }
 

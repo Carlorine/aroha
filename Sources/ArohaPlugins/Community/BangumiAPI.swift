@@ -106,13 +106,28 @@ struct BangumiAPI: Sendable {
         }
     }
 
-    /// 在看 (type 3) anime of `user`: nil when it couldn't be read.
-    func watching(user: String) async -> [BangumiSubject]? {
-        guard let j = await json("/v0/users/\(user)/collections?subject_type=2&type=3&limit=100"),
-              let list = j["data"] as? [[String: Any]] else { return nil }
-        return list.compactMap { c in
-            (c["subject"] as? [String: Any]).flatMap { BangumiSubject(json: $0, watched: c["ep_status"] as? Int ?? 0) }
+    /// 在看 (type 3) anime of `user`. Some networks need about 24 s for this one request, so it waits 30 s; it is sent
+    /// once more only when another try could be answered differently.
+    func watching(user: String) async -> BangumiResult<[BangumiSubject]> {
+        var failure = BangumiResult<[BangumiSubject]>.offline("", timedOut: false)
+        for attempt in 1...2 {
+            do {
+                let (d, code) = try await request("/v0/users/\(user)/collections?subject_type=2&type=3&limit=100", timeout: 30)
+                if code == 200, let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                   let list = j["data"] as? [[String: Any]] {
+                    return .ok(list.compactMap { c in
+                        (c["subject"] as? [String: Any]).flatMap { BangumiSubject(json: $0, watched: c["ep_status"] as? Int ?? 0) }
+                    })
+                }
+                failure = code == 401 ? .unauthorized : .http(code)
+                // 401, 403, 404, an unreadable answer and the like stay as they are however often they are asked.
+                guard code >= 500 || code == 408 || code == 429 else { break }
+            } catch {
+                failure = .offline(error.localizedDescription, timedOut: (error as? URLError)?.code == .timedOut)
+            }
+            guard attempt == 1, (try? await Task.sleep(for: .seconds(1))) != nil else { break }
         }
+        return failure
     }
 
     /// Anime only, like the 在看 list: a novel or live-action entry of the same title must not be linked to a season.
