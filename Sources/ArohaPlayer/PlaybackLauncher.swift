@@ -61,6 +61,8 @@ public final class PlaybackLauncher {
     @ObservationIgnored private var source: PlaybackSource?
     /// The source that met the watch rule in this playback.
     @ObservationIgnored private var watched: PlaybackSource?
+    /// The address loaded last, of a source that isn't a server.
+    @ObservationIgnored private var opened: URL?
     @ObservationIgnored private var lastProgressReport = Date.distantPast
     @ObservationIgnored private var observer: UUID?
     @ObservationIgnored private var queueIsExplicit = false
@@ -342,6 +344,26 @@ public final class PlaybackLauncher {
     private func installObserver() {
         guard observer == nil else { return }
         observer = PlayerModel.shared.addObserver { [weak self] event in self?.handle(event) }
+        PlayerModel.shared.addRequestRewriter { [weak self] request in await self?.renewed(request) }
+    }
+
+    /// A network drive's link runs out. Loading the same one again, as 重试 does, asks for another first.
+    func renewed(_ request: PlaybackRequest) async -> PlaybackRequest? {
+        guard let old = request.source, !old.item.ref.isOnServer, !request.url.isFileURL else { return nil }
+        guard opened == request.url else {
+            opened = request.url
+            return nil
+        }
+        guard let fresh = try? await signedIn(old.item.ref.serverId)?.playbackSource(for: old.item, startPosition: request.startPosition,
+                                                                                  audioStream: nil, subtitleStream: nil) else { return nil }
+        opened = fresh.url
+        var source = old, request = request
+        (source.url, source.headers, source.login) = (fresh.url, fresh.headers, fresh.login)
+        (request.url, request.headers, request.login, request.source) = (fresh.url, fresh.headers, fresh.login, source)
+        // Still the same playback, for the reports and for what follows it.
+        if self.source == old { self.source = source }
+        if watched == old { watched = source }
+        return request
     }
 
     private func handle(_ event: PlaybackEvent) {
