@@ -33,14 +33,12 @@ private final class Count: @unchecked Sendable {
         #expect(try await files.list("").map(\.path) == ["Show #1 100%?.mkv"])
         // Nothing is sent before the server has said how.
         #expect(web.requests.first?.headers["authorization"] == nil)
-        let (url, headers) = try await files.address("Show #1 100%?.mkv")
-        #expect(headers["Authorization"]?.hasPrefix(signIn == .basic ? "Basic " : "Digest ") == true)
-        #expect(!url.absoluteString.contains("mira") && url.user == nil && url.absoluteString.hasSuffix("/Show%20%231%20100%25%3F.mkv"))
-        // The player sends exactly this.
-        var request = URLRequest(url: url)
-        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        let (data, answer) = try await URLSession(configuration: .ephemeral).data(for: request)
-        #expect((answer as? HTTPURLResponse)?.statusCode == 200 && data.count == 9)
+        let found = try await files.address("Show #1 100%?.mkv")
+        #expect(found.login == StreamLogin(user: LibraryWeb.user, password: LibraryWeb.password))
+        // Both can end up on another server or in a log.
+        #expect(found.headers.keys.sorted() == ["User-Agent"])
+        #expect(found.url.user == nil && found.url.password == nil && found.url.absoluteString == web.address + "/Show%20%231%20100%25%3F.mkv")
+        #expect(web.requests.last?.headers["user-agent"] == found.headers["User-Agent"])
     }
 
     @Test func aWrongPasswordIsNotAnOfflineServer() async throws {
@@ -56,8 +54,8 @@ private final class Count: @unchecked Sendable {
         let web = try await LibraryWeb(signIn: .basic), drive = try await LibraryWeb()
         web.add("a.mkv")
         web.move("a.mkv", to: drive.address + "/raw/a.mkv?sign=1")
-        let (url, headers) = try await open(web).address("a.mkv")
-        #expect(url.absoluteString == drive.address + "/raw/a.mkv?sign=1" && headers.isEmpty)
+        let found = try await open(web).address("a.mkv")
+        #expect(found.url.absoluteString == drive.address + "/raw/a.mkv?sign=1" && found.login == nil && found.headers["Authorization"] == nil)
         #expect(drive.requests.isEmpty)
         await #expect(throws: LibraryFailure.gone) { try await open(web).address("b.mkv") }
     }

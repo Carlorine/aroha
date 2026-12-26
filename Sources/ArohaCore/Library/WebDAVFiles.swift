@@ -63,25 +63,25 @@ final class WebDAVFiles: LibraryFiles, @unchecked Sendable {
 
     /// Asks for the first byte. That finds out how to sign in, whether the file is there, and where a server that only
     /// points to a cloud drive sends its clients: the player then goes there directly, without the user's password.
-    func address(_ path: String) async throws -> (url: URL, headers: [String: String]) {
+    func address(_ path: String) async throws -> LibraryAddress {
         let url = url(path)
         var request = URLRequest(url: url)
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        // Some drives give a link only to the client that asked for it.
+        let headers = ["User-Agent": ArohaClientInfo.userAgent]
+        func own(_ url: URL) -> LibraryAddress {
+            let isAsked = lock.withLock { challenge != nil }
+            return LibraryAddress(url: url, headers: headers, login: isAsked ? StreamLogin(user: user, password: password) : nil)
+        }
         for _ in 0..<2 {
             sign(&request)
             let answer = try await head(request)
             switch answer.statusCode {
-            case 200, 206, 416:
-                sign(&request)
-                return (url, request.value(forHTTPHeaderField: "Authorization").map { ["Authorization": $0] } ?? [:])
+            case 200, 206, 416: return own(url)
             case 300..<400:
-                guard let target = answer.value(forHTTPHeaderField: "Location").flatMap({ URL(string: $0, relativeTo: url)?.absoluteURL }) else {
-                    throw LibraryFailure.answer(answer.statusCode)
-                }
-                guard Self.isSame(target, url) else { return (target, [:]) }
-                request.url = target
-                sign(&request)
-                return (target, request.value(forHTTPHeaderField: "Authorization").map { ["Authorization": $0] } ?? [:])
+                guard let target = answer.value(forHTTPHeaderField: "Location").flatMap({ URL(string: $0, relativeTo: url)?.absoluteURL }),
+                      ["http", "https"].contains(target.scheme?.lowercased()) else { throw LibraryFailure.answer(answer.statusCode) }
+                return Self.isSame(target, url) ? own(target) : LibraryAddress(url: target, headers: headers)
             case 401 where learn(answer): continue
             default: throw Self.failure(answer.statusCode)
             }

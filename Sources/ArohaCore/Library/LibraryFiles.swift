@@ -35,8 +35,14 @@ protocol LibraryFiles: Sendable {
     func list(_ folder: String) async throws -> [LibraryEntry]
     /// A small file as a whole.
     func data(_ path: String) async throws -> Data
-    /// What the player opens, and the headers it has to send.
-    func address(_ path: String) async throws -> (url: URL, headers: [String: String])
+    /// What the player opens. The login is apart from the address and the headers, which can end up on another server.
+    func address(_ path: String) async throws -> LibraryAddress
+}
+
+struct LibraryAddress: Sendable {
+    var url: URL
+    var headers: [String: String] = [:]
+    var login: StreamLogin?
 }
 
 /// A folder on this Mac, or a share once it is mounted. `root` may take a while: it mounts.
@@ -81,11 +87,11 @@ struct FolderFiles: LibraryFiles {
         return try await Self.onDisk { try Data(contentsOf: file) }
     }
 
-    func address(_ path: String) async throws -> (url: URL, headers: [String: String]) {
+    func address(_ path: String) async throws -> LibraryAddress {
         let root = try await root()
         return try await Self.onDisk {
             let file = root.appendingPathComponent(path)
-            if FileManager.default.isReadableFile(atPath: file.path) { return (file, [:]) }
+            if FileManager.default.isReadableFile(atPath: file.path) { return LibraryAddress(url: file) }
             throw FileManager.default.fileExists(atPath: root.path) ? LibraryFailure.gone : .offline
         }
     }
