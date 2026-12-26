@@ -1225,6 +1225,7 @@
           </div>
           <div class="filter-bar" role="group" aria-label="按分类筛选模块">
             <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">全部 10</button>
+            <button class="filter-btn" type="button" data-filter="弹幕" aria-pressed="false">弹幕</button>
             <button class="filter-btn" type="button" data-filter="字幕" aria-pressed="false">字幕</button>
             <button class="filter-btn" type="button" data-filter="追番" aria-pressed="false">追番</button>
             <button class="filter-btn" type="button" data-filter="工具" aria-pressed="false">工具</button>
@@ -1232,82 +1233,82 @@
         </div>
 
         <div class="roadmap-grid" id="roadmapGrid">
+          <div class="roadmap-item" data-cat="弹幕">
+            <div>
+              <h3 class="roadmap-name">N 站弹幕</h3>
+              <p class="roadmap-desc">看 niconico 上的原版弹幕</p>
+            </div>
+            <span class="tag roadmap-cat">弹幕</span>
+          </div>
+
           <div class="roadmap-item" data-cat="字幕">
             <div>
-              <h3 class="roadmap-name">Kitsunekko 日语字幕</h3>
-              <p class="roadmap-desc">专注匹配日语动画原文字幕，适合生肉与纯日语片源。</p>
+              <h3 class="roadmap-name">点字幕查词</h3>
+              <p class="roadmap-desc">点一下字幕里的词就能看释义，还能加进 Anki</p>
             </div>
             <span class="tag roadmap-cat">字幕</span>
           </div>
 
           <div class="roadmap-item" data-cat="字幕">
             <div>
-              <h3 class="roadmap-name">AI 实时双语字幕翻译</h3>
-              <p class="roadmap-desc">接入自定义模型接口，将日语或外语字幕实时翻译为目标语言。</p>
+              <h3 class="roadmap-name">边看边背单词</h3>
+              <p class="roadmap-desc">用刚看过的台词复习生词</p>
             </div>
             <span class="tag roadmap-cat">字幕</span>
           </div>
 
-          <div class="roadmap-item" data-cat="追番">
+          <div class="roadmap-item" data-cat="字幕">
             <div>
-              <h3 class="roadmap-name">全球评分聚合</h3>
-              <p class="roadmap-desc">聚合 Bangumi、MAL、AniList、Filmarks 与 TMDB 多平台评分，横向对比全球口碑。</p>
+              <h3 class="roadmap-name">字幕自动对轴</h3>
+              <p class="roadmap-desc">字幕和声音对不上时，自动调准时间</p>
             </div>
-            <span class="tag roadmap-cat">追番</span>
-          </div>
-
-          <div class="roadmap-item" data-cat="追番">
-            <div>
-              <h3 class="roadmap-name">一键追番洗版</h3>
-              <p class="roadmap-desc">一键订阅新番，自动多源检索去重、按偏好字幕组智能洗版并重命名入库。</p>
-            </div>
-            <span class="tag roadmap-cat">追番</span>
-          </div>
-
-          <div class="roadmap-item" data-cat="追番">
-            <div>
-              <h3 class="roadmap-name">名场面台词卡</h3>
-              <p class="roadmap-desc">把喜欢的画面和台词做成可以收藏、分享的卡片。</p>
-            </div>
-            <span class="tag roadmap-cat">追番</span>
-          </div>
-
-          <div class="roadmap-item" data-cat="追番">
-            <div>
-              <h3 class="roadmap-name">观影手记与评论</h3>
-              <p class="roadmap-desc">记录每部作品的观影笔记、短评与个人评分。</p>
-            </div>
-            <span class="tag roadmap-cat">追番</span>
-          </div>
-
-          <div class="roadmap-item" data-cat="追番">
-            <div>
-              <h3 class="roadmap-name">收藏与片单追踪</h3>
-              <p class="roadmap-desc">自定义片单、想看清单与跨服务器收藏追踪。</p>
-            </div>
-            <span class="tag roadmap-cat">追番</span>
+            <span class="tag roadmap-cat">字幕</span>
           </div>
 
           <div class="roadmap-item" data-cat="工具">
             <div>
-              <h3 class="roadmap-name">本地与网盘库</h3>
-              <p class="roadmap-desc">直连 SMB、WebDAV 与本地文件夹，自动刮削番剧元数据并生成海报墙，无需自建媒体服务器。</p>
+              <h3 class="roadmap-name">对白增强</h3>
+              <p class="roadmap-desc">压低爆炸和配乐，让说话声更清楚</p>
             </div>
             <span class="tag roadmap-cat">工具</span>
           </div>
 
-          <div class="roadmap-item" data-cat="字幕">
+          <div class="roadmap-item" data-cat="工具">
             <div>
-              <h3 class="roadmap-name">双字幕与查词</h3>
-              <p class="roadmap-desc">同时显示双语外挂字幕，暂停或悬停即可点词查词典并导出 Anki 生词卡。</p>
+              <h3 class="roadmap-name">睡眠定时</h3>
+              <p class="roadmap-desc">到点或看完这一集后自动停止播放</p>
             </div>
-            <span class="tag roadmap-cat">字幕</span>
+            <span class="tag roadmap-cat">工具</span>
           </div>
 
           <div class="roadmap-item" data-cat="工具">
             <div>
-              <h3 class="roadmap-name">CLI 与 MCP 控制面</h3>
-              <p class="roadmap-desc">通过命令行与外部自动化工具控制播放与检索媒体库。</p>
+              <h3 class="roadmap-name">听歌识曲</h3>
+              <p class="roadmap-desc">查出正在播放的插曲和配乐</p>
+            </div>
+            <span class="tag roadmap-cat">工具</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="工具">
+            <div>
+              <h3 class="roadmap-name">Trakt 同步</h3>
+              <p class="roadmap-desc">把看过的电影和剧集记到 Trakt</p>
+            </div>
+            <span class="tag roadmap-cat">工具</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="追番">
+            <div>
+              <h3 class="roadmap-name">更新提醒</h3>
+              <p class="roadmap-desc">在追的剧集出了新一集就通知你</p>
+            </div>
+            <span class="tag roadmap-cat">追番</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="工具">
+            <div>
+              <h3 class="roadmap-name">命令行与 AI 助手</h3>
+              <p class="roadmap-desc">用命令行或 AI 助手查找影片、控制播放</p>
             </div>
             <span class="tag roadmap-cat">工具</span>
           </div>
