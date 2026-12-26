@@ -43,8 +43,11 @@ final class LocalWeb: @unchecked Sendable {
     private let lock = NSLock()
     private var seen: [Request] = []
     private var open: [NWConnection] = []
+    private var taken = 0
 
     var requests: [Request] { lock.withLock { seen } }
+    /// Bytes of the answers that were really taken, give or take what fits between the two ends.
+    var sent: Int { lock.withLock { taken } }
     var address: String { "http://127.0.0.1:\(listener.port!.rawValue)" }
 
     init(_ answer: @escaping @Sendable (Request) -> Answer) async throws {
@@ -109,8 +112,15 @@ final class LocalWeb: @unchecked Sendable {
         var head = "HTTP/1.1 \(answer.status) X\r\nContent-Length: \(answer.body.count)\r\nConnection: close\r\n"
         for (name, value) in answer.headers { head += "\(name): \(value)\r\n" }
         let body = answer.stalls || answer.isCut ? answer.body.prefix(answer.body.count / 2) : answer.body
-        connection.send(content: Data((head + "\r\n").utf8) + body, completion: .contentProcessed { _ in
-            if !answer.stalls { connection.cancel() }
+        send(Data((head + "\r\n").utf8) + body, on: connection, stays: answer.stalls)
+    }
+
+    private func send(_ rest: Data, on connection: NWConnection, stays: Bool) {
+        let piece = rest.prefix(1 << 16)
+        connection.send(content: piece, completion: .contentProcessed { [self] error in
+            if error == nil { lock.withLock { taken += piece.count } }
+            if error == nil, piece.count < rest.count { return send(rest.dropFirst(piece.count), on: connection, stays: stays) }
+            if !stays { connection.cancel() }
         })
     }
 }

@@ -25,16 +25,29 @@ enum ToneFilms {
 
     static let ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].first(where: FileManager.default.isExecutableFile)
 
-    /// 40 s of picture; the sound begins at 3 s and has its tone at 13 s. `isStreamed`: written without an index.
-    static func film(_ format: String, isStreamed: Bool = false) throws -> URL {
-        let url = folder.appendingPathComponent("film-\(isStreamed).\(format)")
+    /// `seconds` of picture; the sound begins at 3 s and has its tone 27 s before the end, at 13 s. `isStreamed`: written
+    /// without an index.
+    static func film(_ format: String, isStreamed: Bool = false, seconds: Int = 40, more: [String] = []) throws -> URL {
+        try make("film-\(isStreamed)-\(seconds).\(format)", [
+            "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=\(seconds)", "-itsoffset", "3", "-f", "lavfi",
+            "-i", "aevalsrc='if(between(t,\(seconds - 30),\(seconds - 30)+0.5),0.5*sin(2*PI*1000*t),0)':s=48000:d=\(seconds - 10):c=5.1",
+            "-c:v", "mpeg4", "-g", "20", "-c:a", "aac",
+        ] + more, isStreamed: isStreamed)
+    }
+
+    /// Two sound tracks, the first with its tone at 5 s and the second at 20 s.
+    static func twoSounds() throws -> URL {
+        let sounds = [5, 20].flatMap { ["-f", "lavfi", "-i", "aevalsrc='if(between(t,\($0),\($0)+0.5),0.5*sin(2*PI*1000*t),0)':s=48000:d=30"] }
+        return try make("two.mkv", sounds + ["-map", "0", "-map", "1", "-c:a", "aac"])
+    }
+
+    private static func make(_ name: String, _ arguments: [String], isStreamed: Bool = false) throws -> URL {
+        let url = folder.appendingPathComponent(name)
         guard !FileManager.default.fileExists(atPath: url.path) else { return url }
         FileManager.default.createFile(atPath: url.path, contents: nil)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: try #require(ffmpeg))
-        process.arguments = ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=40", "-itsoffset", "3", "-f", "lavfi",
-                             "-i", "aevalsrc='if(between(t,10,10.5),0.5*sin(2*PI*1000*t),0)':s=48000:d=30:c=5.1", "-c:v", "mpeg4", "-g", "20", "-c:a", "aac"]
-            + (isStreamed ? ["-f", "matroska", "pipe:1"] : [url.path])
+        process.arguments = ["-v", "error", "-y"] + arguments + (isStreamed ? ["-f", "matroska", "pipe:1"] : [url.path])
         process.standardInput = FileHandle.nullDevice
         if isStreamed { process.standardOutput = try FileHandle(forWritingTo: url) }
         try process.run()
@@ -132,6 +145,16 @@ enum ToneFilms {
             #expect(request.target == "/videos/1/stream.wav?static=true&api_key=k%2B")
             #expect(request.headers["user-agent"] == "Aroha-Test" && request.headers["x-token"] == "t")
         }
+    }
+
+    /// A TS film has no index: the place is found by trying, not by reading everything.
+    @Test(.enabled(if: ToneFilms.ffmpeg != nil)) func aPlaceInALongRecordingIsFoundQuickly() async throws {
+        let data = try Data(contentsOf: ToneFilms.film("ts", seconds: 240, more: ["-muxrate", "1M"]))
+        let web = try await LocalWeb { .file(data, for: $0) }
+        defer { web.stop() }
+        let film = try audio(try #require(URL(string: web.address + "/a.ts")))
+        #expect(abs((onset(try await film.read(from: 205, length: 12)) ?? 0) - 213) < 0.06)
+        #expect(web.sent < data.count / 2, "\(web.sent) of \(data.count)")
     }
 
     @Test func aStalledReadCanBeCancelled() async throws {

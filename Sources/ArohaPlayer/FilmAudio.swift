@@ -305,6 +305,10 @@ private final class Reader: @unchecked Sendable {
         let target = place + origin - 1
         gate.allow(40)
         for index in guide == stream ? [stream] : [guide, stream] {
+            // Without an index the place is found by reading this very stream, and one that is left out can't be read.
+            let looked = film?.pointee.streams[Int(index)]
+            looked?.pointee.discard = AVDISCARD_DEFAULT
+            defer { if index != stream { looked?.pointee.discard = AVDISCARD_ALL } }
             let time = timestamp(target, index)
             if avformat_seek_file(film, index, .min, time, time, 0) >= 0 { return }
             if gate.mustStop { throw problem }
