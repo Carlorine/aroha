@@ -1,0 +1,81 @@
+import Foundation
+import Testing
+@testable import ArohaCore
+
+private typealias Case = (path: String, title: String, season: Int?, episode: Int?, more: String)
+
+/// `more`: the year, "part2", "anime", "film" or "special" and its label, where the path says so.
+private let cases: [Case] = [
+    ("葬送的芙莉莲 (2023)/Season 1/葬送的芙莉莲 S01E05.mkv", "葬送的芙莉莲", 1, 5, "2023"),
+    ("葬送的芙莉莲/[LoliHouse] Sousou no Frieren - 03 [WebRip 1080p HEVC-10bit AAC].mkv", "Sousou no Frieren", nil, 3, "anime"),
+    ("Show/Season 2/01.mkv", "Show", 2, 1, ""),
+    ("Show/Season 2/01v2.mkv", "Show", 2, 1, ""),
+    ("葬送的芙莉莲/第2季/01.mkv", "葬送的芙莉莲", 2, 1, ""),
+    ("葬送的芙莉莲/葬送的芙莉莲 第二季/03.mp4", "葬送的芙莉莲", 2, 3, ""),
+    ("Show S1-S3/Season 3/Show S03E04.mkv", "Show", 3, 4, ""),
+    ("[Group] Mob Psycho 100 II - 07 [1080p].mkv", "Mob Psycho 100", 2, 7, "anime"),
+    ("[Group] Mob Psycho 100 - 07 [1080p].mkv", "Mob Psycho 100", nil, 7, "anime"),
+    ("[Group] Spy x Family 2nd Season - 01 [1080p].mkv", "Spy x Family", 2, 1, "anime"),
+    ("[Group] Dr. Stone S3 Part 2 - 01 [1080p].mkv", "Dr. Stone", 3, 1, "anime part2"),
+    ("[Group] One Piece - 1090 [1080p].mkv", "One Piece", nil, 1090, "anime"),
+    ("[Group][Oshi no Ko][03][1080p][CHS].mp4", "Oshi no Ko", nil, 3, "anime"),
+    ("[Group] Show - 12.5 [1080p].mkv", "Show", nil, nil, "anime special 12.5"),
+    ("[Group] Show - 05v2 [1080p].mkv", "Show", nil, 5, "anime"),
+    ("[Group] Show OVA [1080p].mkv", "Show", nil, nil, "anime special OVA"),
+    ("[Group] Show OVA 2 [1080p].mkv", "Show", nil, 2, "anime special OVA 2"),
+    ("Show/Specials/Show S00E03.mkv", "Show", nil, 3, "special SP 3"),
+    ("Show/SPs/[Group] Show - 01 [1080p].mkv", "Show", nil, 1, "anime special SP 1"),
+    ("The.Last.of.Us.S01E02.1080p.WEB-DL.mkv", "The Last of Us", 1, 2, ""),
+    ("One.Piece.2023.S01E02.1080p.WEB-DL.mkv", "One Piece", 1, 2, "2023"),
+    ("1923/1923.S01E02.1080p.mkv", "1923", 1, 2, ""),
+    ("Dune.Part.Two.2024.2160p.BluRay.x265.mkv", "Dune Part Two", nil, nil, "film 2024"),
+    ("Dune (2021)/Dune (2021) 2160p.mkv", "Dune", nil, nil, "film 2021"),
+    ("Blade.Runner.2049.2017.1080p.BluRay.mkv", "Blade Runner 2049", nil, nil, "film 2017"),
+    ("Wonder Woman 1984.mkv", "Wonder Woman 1984", nil, nil, "film"),
+    ("Ocean's 11.mkv", "Ocean's 11", nil, nil, "film"),
+    ("Apollo 13 (1995).mkv", "Apollo 13", nil, nil, "film 1995"),
+    ("Movies/The Godfather Part II (1974).mkv", "The Godfather Part II", nil, nil, "film 1974"),
+    ("家庭录像/2024春节.mp4", "2024春节", nil, nil, "film"),
+    ("繁花/繁花 第12集.mp4", "繁花", nil, 12, ""),
+    ("SPY×FAMILY/SPY×FAMILY 第03话.mkv", "SPY×FAMILY", nil, 3, ""),
+    ("番剧/[Group] 药屋少女的呢喃 / Kusuriya no Hitorigoto [05][1080p].mkv".replacingOccurrences(of: " / ", with: "／"),
+     "药屋少女的呢喃", nil, 5, "anime"),
+    ("无职转生 第二季 Part 2 (2024)/01.mkv", "无职转生", 2, 1, "2024 part2"),
+]
+
+private func more(_ name: LibraryName) -> String {
+    [name.isAnime ? "anime" : nil, name.isEpisode ? nil : "film", name.isSpecial ? "special" : nil, name.year.map(String.init),
+     name.part.map { "part\($0)" }, name.label].compactMap { $0 }.joined(separator: " ")
+}
+
+@Suite struct LibraryNameTests {
+    @Test(arguments: cases.indices) func readsPath(_ index: Int) {
+        let want = cases[index], name = LibraryName.read(want.path)
+        #expect(name.title == want.title, "\(want.path)")
+        #expect(name.season == want.season, "\(want.path)")
+        #expect(name.episode == want.episode, "\(want.path)")
+        #expect(more(name) == want.more, "\(want.path)")
+    }
+
+    @Test func plainNumbersCountOnlyInAFolderThatCounts() {
+        let show = ["Show 01.mkv", "Show 02.mkv", "Show 11.mkv"]
+        let numbered = LibraryName.numberedTitles(show)
+        #expect(show.map { LibraryName.read("Show/" + $0, numbered: numbered).episode } == [1, 2, 11])
+        #expect(LibraryName.numberedTitles(["Ocean's 11.mkv", "Ocean's 12.mkv", "Ocean's 13.mkv"]).isEmpty)
+    }
+
+    @Test func extrasAreLeftOut() {
+        for path in ["Show/[G] Show NCOP [1080p].mkv", "Show/[G] Show [Menu01].mkv", "Film/sample.mkv", "Film/film-sample.mkv",
+                     "Film/Featurettes/Making of.mkv", "Show/[G] Show - PV 1.mkv"] {
+            #expect(LibraryName.isExtra(path), "\(path)")
+        }
+        for path in ["The Menu (2022).mkv", "Show/SPs/[G] Show - 01.mkv", "Trailer Park Boys S01E01.mkv", "Show/Show S01E01.mkv"] {
+            #expect(!LibraryName.isExtra(path), "\(path)")
+        }
+    }
+
+    @Test func oneNameInManyWritings() {
+        #expect(LibraryName.key("幼女戰記！") == LibraryName.key("幼女战记"))
+        #expect(LibraryName.key("Ｓｐｙ x Family") == LibraryName.key("SPY X FAMILY"))
+    }
+}
