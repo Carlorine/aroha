@@ -76,6 +76,11 @@ extension SharedPlayerTests {
             copy.url = TestFilms.file(1)
             for _ in 1...2 { #expect(await launcher.renewed(copy) == nil) }
             #expect(files.dav.requests.count == asked + 1)
+
+            // Nor does a download that was played as such, however often.
+            copy.source?.url = copy.url
+            for _ in 1...3 { #expect(await launcher.renewed(copy) == nil) }
+            #expect(files.dav.requests.count == asked + 1)
         }
     }
 }

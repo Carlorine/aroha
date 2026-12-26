@@ -348,13 +348,17 @@ public final class PlaybackLauncher {
     }
 
     /// A network drive's link runs out, and a share may have been unmounted. Loading the same address again, as 重试 does,
-    /// asks the library first. Not for a copy that another module has put in its place.
+    /// asks the library first. Not for a copy that another module has put in its place, nor for a file that is there, as a
+    /// download is.
     func renewed(_ request: PlaybackRequest) async -> PlaybackRequest? {
         guard let old = request.source, !old.item.ref.isOnServer, request.url == old.url else { return nil }
         guard opened == request.url else {
             opened = request.url
             return nil
         }
+        let url = request.url
+        // Off the main thread: a share that hangs answers late.
+        if url.isFileURL, await Task.detached(operation: { FileManager.default.isReadableFile(atPath: url.path) }).value { return nil }
         guard let fresh = try? await signedIn(old.item.ref.serverId)?.playbackSource(for: old.item, startPosition: request.startPosition,
                                                                                   audioStream: nil, subtitleStream: nil) else { return nil }
         opened = fresh.url
