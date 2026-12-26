@@ -39,7 +39,12 @@ protocol LibraryLookup: Sendable {
 
 /// One season, or a film, to be matched.
 struct LibraryQuery: Hashable, Sendable {
+    /// Each of them alone is the name of this work.
     var titles: [String]
+    /// Other names in the same files. Nothing is linked unless Bangumi has them for the same work.
+    var aliases: [String] = []
+    /// Only to find something the user may choose from.
+    var hints: [String] = []
     var season: Int?
     var part: Int?
     var year: Int?
@@ -76,15 +81,24 @@ struct LibraryMatch: Codable, Hashable, Sendable {
 struct LibraryMatcher: Sendable {
     let lookup: any LibraryLookup
 
+    /// Nobody can tell which chapters the numbers of the chosen subject are. With a first episode given it is clear.
+    struct UnclearStart: LocalizedError, Equatable {
+        var errorDescription: String? { "集数对不上，请填起始集" }
+    }
+
     func match(_ query: LibraryQuery) async throws -> LibraryMatch {
         var known: [LibrarySubject] = [], asked: Set<String> = []
-        let keys = Set(query.titles.map(LibraryName.key).filter { !$0.isEmpty })
-        for title in query.titles where asked.count < 2 && asked.insert(LibraryName.key(title)).inserted {
+        func ask(_ title: String) async throws {
+            guard asked.insert(LibraryName.key(title)).inserted else { return }
             for found in try await lookup.search(title) where !known.contains(where: { $0.id == found.id }) { known.append(found) }
-            if let match = try await decide(query, keys, known) { return match }
+        }
+        for title in query.titles + query.titles.flatMap({ LibraryName.Mark($0).halves }) where asked.count < 2 && !LibraryName.key(title).isEmpty {
+            try await ask(title)
+            if let match = try await decide(query, known) { return match }
         }
         // Closest names first, for the user to choose from.
-        let near = known.filter { !$0.said.titles.isDisjoint(with: keys) }
+        let keys = Self.names(query, known), near = known.filter { !$0.said.titles.isDisjoint(with: keys) }
+        if near.isEmpty, let hint = query.hints.first { try await ask(hint) }
         let fits = near.filter { (query.isFilm ? $0.isFilm : $0.isShow && $0.said.part == query.part ?? 1) && $0.said.season == query.season ?? 1 }
         return LibraryMatch(candidates: Array((near + known.filter { !near.contains($0) }).prefix(6)), numbers: query.numbers,
                             reason: fits.isEmpty ? .nothing : fits.count > 1 ? .several : .mismatch)
@@ -92,11 +106,38 @@ struct LibraryMatcher: Sendable {
 
     /// What a subject the user picked means for these episodes.
     func match(_ query: LibraryQuery, chosen: LibrarySubject) async throws -> LibraryMatch {
-        try await settle(query, chosen, []) ?? found(query, chosen)
+        guard !query.isFilm, let low = query.numbers.min(), let high = query.numbers.max() else { return found(query, chosen) }
+        if low == 1 || query.countsInSeason, chosen.eps == 0 || high <= chosen.eps { return found(query, chosen) }
+        if let run = Self.run(try await lookup.chapters(chosen.id)) {
+            // The last file of one count can be the first of the other. Two that begin just there are no accident.
+            if low >= run.episodes.lowerBound, high <= run.episodes.upperBound,
+               high > chosen.eps || (low == run.episodes.lowerBound && high > low) { return running(query, chosen, run) }
+            // Before the count of the whole show gets here, a number can only be the season's own.
+            if low < run.episodes.lowerBound, high <= chosen.eps { return found(query, chosen) }
+            throw UnclearStart()
+        }
+        let said = chosen.said
+        if max(query.season ?? 1, said.season) > 1 || max(query.part ?? 1, said.part) > 1 { throw UnclearStart() }
+        guard let match = try await settle(query, chosen, []) else { throw UnclearStart() }
+        return match
     }
 
-    private func decide(_ query: LibraryQuery, _ keys: Set<String>, _ known: [LibrarySubject]) async throws -> LibraryMatch? {
-        let season = query.season ?? 1, part = query.part ?? 1
+    /// What the files are called for certain. Of 「葬送的芙莉莲 Sousou no Frieren」 each half is a name too when Bangumi has both
+    /// for one work.
+    private static func names(_ query: LibraryQuery, _ known: [LibrarySubject]) -> Set<String> {
+        var keys = Set(query.titles.map(LibraryName.key).filter { !$0.isEmpty })
+        for title in query.titles {
+            let halves = Set(LibraryName.Mark(title).halves.map(LibraryName.key))
+            if !halves.isEmpty, known.contains(where: { halves.isSubset(of: $0.said.titles) }) { keys.formUnion(halves) }
+        }
+        return keys
+    }
+
+    private func decide(_ query: LibraryQuery, _ known: [LibrarySubject]) async throws -> LibraryMatch? {
+        let season = query.season ?? 1, part = query.part ?? 1, keys = Self.names(query, known)
+        guard query.aliases.map(LibraryName.key).allSatisfy({ alias in
+            keys.contains(alias) || known.contains { $0.said.titles.contains(alias) && !$0.said.titles.isDisjoint(with: keys) }
+        }) else { return nil }
         let same = known.filter { !$0.said.titles.isDisjoint(with: keys) && $0.said.isClear }
         if query.isFilm {
             let films = same.filter { $0.isFilm && $0.said.season == 1 && Self.agrees(query.year, $0.year, isLater: false) }
@@ -112,15 +153,16 @@ struct LibraryMatcher: Sendable {
         }
         fits = fits.filter { Self.agrees(query.year, $0.year, isLater: season > 1 || part > 1) }
         if fits.count > 1 {
-            // A remake has the same name. Only a number that the others don't reach tells them apart: a full count of
-            // one may be the first part of another.
+            // A remake has the same name. The count tells only when it is exactly that of one and more than the others have:
+            // a smaller one may be a part, and a larger one goes on with something else.
             let high = query.numbers.max() ?? 0
             fits = fits.filter { $0.eps == 0 || $0.eps >= high }
+            if fits.first?.eps != high { return nil }
         }
         guard fits.count == 1, let subject = fits.first else { return nil }
         // A live-action show may share the name and the count too. Without a sign of anime only the exact year tells.
         guard query.isAnime || (query.year != nil && query.year == subject.year) else { return nil }
-        return try await settle(query, subject, shows.filter { $0.said.season == season })
+        return try await settle(query, subject, shows)
     }
 
     private func found(_ query: LibraryQuery, _ subject: LibrarySubject) -> LibraryMatch {
@@ -128,9 +170,33 @@ struct LibraryMatcher: Sendable {
                      reach: query.isFilm || subject.eps == 0 ? nil : subject.eps)
     }
 
-    /// Which chapter every number is. nil when one of them could be two, or none. `halves`: the subjects of this season.
-    private func settle(_ query: LibraryQuery, _ subject: LibrarySubject, _ halves: [LibrarySubject]) async throws -> LibraryMatch? {
+    /// The chapters in the count of the whole show, when their numbers go on from an earlier subject.
+    private static func run(_ chapters: [BangumiChapter]) -> (episodes: ClosedRange<Int>, offset: Int)? {
+        chapters.compactMap(\.sort).min().flatMap { Int(exactly: $0) }.flatMap { BangumiChapters.continuation(number: $0, in: chapters) }
+    }
+
+    private func running(_ query: LibraryQuery, _ subject: LibrarySubject, _ run: (episodes: ClosedRange<Int>, offset: Int)) -> LibraryMatch {
         var match = found(query, subject)
+        match.parts = [.init(subject: subject.id, first: run.episodes.lowerBound, last: run.episodes.upperBound, offset: run.offset)]
+        match.reach = run.episodes.upperBound
+        return match
+    }
+
+    /// How many episodes all seasons before this one have. nil when one is missing or there are two of it.
+    private static func count(before season: Int, _ shows: [LibrarySubject]) -> Int? {
+        var count = 0
+        for number in 1..<season {
+            let parts = Dictionary(grouping: shows.filter { $0.said.season == number }, by: \.said.part)
+            guard parts[1] != nil, parts.values.allSatisfy({ $0.count == 1 && $0[0].eps > 0 }) else { return nil }
+            count += parts.values.reduce(0) { $0 + $1[0].eps }
+        }
+        return count
+    }
+
+    /// Which chapter every number is. nil when one of them could be two, or none. `shows`: all of this name.
+    private func settle(_ query: LibraryQuery, _ subject: LibrarySubject, _ shows: [LibrarySubject]) async throws -> LibraryMatch? {
+        var match = found(query, subject)
+        let halves = shows.filter { $0.said.season == query.season ?? 1 }
         guard !query.isFilm, let low = query.numbers.min(), let high = query.numbers.max() else { return match }
         let part = query.part ?? 1
 
@@ -148,14 +214,15 @@ struct LibraryMatcher: Sendable {
         }
         if part > 2 { return low == 1 && high <= subject.eps ? match : nil }
 
-        if (query.season ?? 1) > 1, !query.countsInSeason {
+        if low > 1, !query.countsInSeason {
             // The second season may go on counting from the first: 29 is its first episode.
-            let chapters = try await lookup.chapters(subject.id)
-            if let run = BangumiChapters.continuation(number: high, in: chapters), low >= run.episodes.lowerBound {
-                guard high > subject.eps else { return nil }
-                match.parts = [.init(subject: subject.id, first: run.episodes.lowerBound, last: run.episodes.upperBound, offset: run.offset)]
-                match.reach = run.episodes.upperBound
-                return match
+            if let run = Self.run(try await lookup.chapters(subject.id)) {
+                if low >= run.episodes.lowerBound {
+                    return high > subject.eps && high <= run.episodes.upperBound ? running(query, subject, run) : nil
+                }
+            } else if let season = query.season, season > 1 {
+                // Bangumi starts at 1 again, but the files needn't.
+                guard let before = Self.count(before: season, shows), low <= before else { return nil }
             }
         }
         if subject.eps == 0 || high <= subject.eps { return match }

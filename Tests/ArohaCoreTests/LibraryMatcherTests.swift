@@ -38,6 +38,52 @@ private func query(_ title: String, _ numbers: ClosedRange<Int>, season: Int? = 
     LibraryQuery(titles: [title], season: season, part: part, year: year, numbers: Array(numbers), isAnime: isAnime, countsInSeason: inSeason)
 }
 
+private let demon = [LibrarySubject.show(51, "鬼灭之刃", 26, "2019-04-06"), .show(52, "鬼灭之刃 游郭篇", 11, "2021-12-05")]
+private let gundam = [LibrarySubject.show(61, "机动战士高达", 43, "1979-04-07"), .show(62, "机动战士高达 水星的魔女", 12, "2022-10-02")]
+private let some = [LibrarySubject.show(71, "某番", 12, "2020-01-05"), .show(72, "某番 第二季", 13, "2022-01-05")]
+private let hunter = [LibrarySubject.show(81, "全职猎人", 62, "1999-10-16"), .show(82, "全职猎人", 148, "2011-10-02")]
+private let gourmet = [LibrarySubject.show(41, "孤独的美食家", 10, "2017-11-29")]
+
+/// A folder as it is on a disk, "#" for the number, and the subject its files must get.
+private let folders: [(path: String, numbers: ClosedRange<Int>, all: [LibrarySubject], subject: Int?)] = [
+    ("鬼灭之刃 (2019)/[G] 鬼灭之刃 游郭篇 - #.mkv", 1...11, demon, 52),
+    ("鬼灭之刃 (2019)/[G] 鬼灭之刃 游郭篇 - #.mkv", 1...11, [demon[0]], nil),
+    ("鬼灭之刃 (2019)/鬼灭之刃 - #.mkv", 1...26, demon, 51),
+    ("鬼灭之刃 游郭篇/[G] 鬼灭之刃 - #.mkv", 1...11, demon, 52),
+    ("[G] 鬼灭之刃 Hashira Training Arc - #.mkv", 1...8, demon, nil),
+    ("[G] 葬送的芙莉莲 Sousou no Frieren - #.mkv", 1...28, frieren, 1),
+    ("某番/[G] 某番 2 - #.mkv", 1...12, some, nil),
+    ("某番/[G] 某番 - #.mkv", 1...12, some, 71),
+    ("机动战士高达/[G] 水星的魔女 - #.mkv", 1...12, gundam, nil),
+    ("机动战士高达/Season 1/[G] 水星的魔女 - #.mkv", 1...12, gundam, nil),
+    ("机动战士高达/[G] 机动战士高达 水星的魔女 - #.mkv", 1...12, gundam, 62),
+    ("机动战士高达/[G] 机动战士高达 - #.mkv", 1...43, gundam, 61),
+    ("葬送的芙莉莲/[G] Sousou no Frieren - #.mkv", 1...28, frieren, 1),
+    ("葬送的芙莉莲/Season 1/[G] Sousou no Frieren - #.mkv", 1...28, frieren, 1),
+    ("葬送的芙莉莲/Season 2/[G] Sousou no Frieren - #.mkv", 1...3, frieren, 2),
+    ("名侦探柯南/剧场版/[G] 名侦探柯南 - #.mkv", 1...3, [.show(91, "名侦探柯南", 1100, "1996-01-08")], nil),
+    ("名侦探柯南/TV/[G] 名侦探柯南 - #.mkv", 1...3, [.show(91, "名侦探柯南", 1100, "1996-01-08")], 91),
+    ("7 Seeds/Season 1/[G] 7 Seeds - #.mkv", 1...12, [.show(92, "7 Seeds", 12, "2019-06-28")], 92),
+    ("[G] 全职猎人 - #.mkv", 1...92, hunter, nil),
+    ("[G] 全职猎人 - #.mkv", 1...148, hunter, 82),
+    ("全职猎人 (1999)/[G] 全职猎人 - #.mkv", 1...62, hunter, 81),
+    ("【高清剧集网】孤独的美食家 第#集.mkv", 1...10, gourmet, nil),
+    ("动漫/孤独的美食家/孤独的美食家 第#集.mkv", 1...10, gourmet, 41),
+    ("[ANi] 某番 第二季 - #.mp4", 13...13, some, nil),
+    ("[ANi] 某番 第二季 - #.mp4", 5...8, some, 72),
+    ("动漫/某番/某番 S02E#.mp4", 13...13, some, 72),
+    ("[ANi] 某番 第二季 - #.mp4", 5...8, [some[1]], nil),
+]
+
+private func shelf(_ paths: [String]) -> LibraryShelf {
+    var index = LibraryIndex()
+    index.take(Dictionary(grouping: paths) { ($0 as NSString).deletingLastPathComponent }.mapValues { paths in
+        let beside = LibraryName.Neighbours(paths.map { ($0 as NSString).lastPathComponent })
+        return LibraryIndex.Folder(files: paths.map { LibraryFile(path: $0, size: 1, date: Date(timeIntervalSince1970: 1_790_000_000), name: .read($0, beside: beside)) })
+    })
+    return LibraryShelf(index)
+}
+
 @Suite struct LibraryMatcherTests {
     private func match(_ query: LibraryQuery, _ lookup: FakeLookup) async throws -> LibraryMatch { try await LibraryMatcher(lookup: lookup).match(query) }
 
@@ -47,6 +93,31 @@ private func query(_ title: String, _ numbers: ClosedRange<Int>, season: Int? = 
         let second = try await match(query("葬送的芙莉莲", 1...3, season: 2), lookup)
         #expect(second.subject == 2 && second.parts.isEmpty)
         #expect(try await match(query("葬送的芙莉莲", 1...3, season: 3), lookup).subject == nil)
+    }
+
+    @Test(arguments: folders.indices) func aFolderGetsItsSubjectOrNone(_ index: Int) async throws {
+        let folder = folders[index], paths = folder.numbers.map { folder.path.replacingOccurrences(of: "#", with: String(format: "%02d", $0)) }
+        let shelf = shelf(paths), show = try #require(shelf.shows.first), season = show.seasons[0]
+        #expect(shelf.shows.count == 1 && show.episodes.count == paths.count, "\(folder.path)")
+        guard let query = shelf.query(show, season) else { return #expect(folder.subject == nil, "\(folder.path)") }
+        #expect(query.numbers.sorted() == Array(folder.numbers), "\(folder.path)")
+        let found = try await match(query, FakeLookup(folder.all))
+        #expect(found.subject == folder.subject && found.parts.isEmpty, "\(folder.path) \(folder.numbers): \(found)")
+    }
+
+    /// The franchise in the folder's name isn't the work, but it helps to choose.
+    @Test func aFolderOnlySuggests() async throws {
+        let shelf = shelf(["机动战士高达/[G] G no Reconguista - 01.mkv"]), show = try #require(shelf.shows.first)
+        let found = try await match(try #require(shelf.query(show, show.seasons[0])), FakeLookup(gundam))
+        #expect(found.subject == nil && Set(found.candidates.map(\.id)) == [61, 62])
+    }
+
+    @Test func worksDoNotShareAnId() {
+        let paths = ["鬼灭之刃/[G] 鬼灭之刃 - 01.mkv", "鬼灭之刃/[G] 鬼灭之刃 游郭篇 - 01.mkv", "Fate (2006)/[G] Fate Zero - 01.mkv", "Fate (2006)/[G] Fate stay night - 01.mkv",
+                     "A/TV/01.mkv", "B/TV/01.mkv", "C/正片/01.mkv", "D/正片/01.mkv", "E/剧场版/01.mkv", "F/剧场版/01.mkv", "G/1080p/01.mkv", "H/1080p/01.mkv",
+                     "TV/01.mkv", "动漫/TV/01.mkv", "I/Disc 1/01.mkv", "I/Disc 2/01.mkv", "J/TV/[G] J - 01.mkv", "J/剧场版/[G] J - 01.mkv"]
+        let episodes = shelf(paths).shows.flatMap(\.episodes)
+        #expect(Set(episodes.map(\.id)).count == paths.count && Set(episodes.map(\.file.path)) == Set(paths))
     }
 
     @Test func aRunningCountEndsInTheRightEpisode() async throws {
@@ -113,5 +184,30 @@ private func query(_ title: String, _ numbers: ClosedRange<Int>, season: Int? = 
         let matcher = LibraryMatcher(lookup: FakeLookup(frieren, starts: [2: 29]))
         let found = try await matcher.match(query("随便", 29...31, season: 2), chosen: frieren[1])
         #expect(found.subject == 2 && found.parts.first?.offset == 28)
+    }
+
+    @Test func aChoiceKeepsTheRunningCount() async throws {
+        let half = LibraryMatcher(lookup: FakeLookup(mushoku, starts: [12: 12]))
+        #expect(try await half.match(query("MT", 12...23, part: 2), chosen: mushoku[1]).parts == [.init(subject: 12, first: 12, last: 23, offset: 11)])
+        #expect(try await half.match(query("MT", 1...12, part: 2), chosen: mushoku[1]).parts.isEmpty)
+        #expect(try await half.match(query("MT", 5...8, part: 2), chosen: mushoku[1]).parts.isEmpty)
+        // The files don't say that it is the second season.
+        let second = LibrarySubject.show(95, "某番 第二季", 24, "2022-01-05"), matcher = LibraryMatcher(lookup: FakeLookup([second], starts: [95: 13]))
+        #expect(try await matcher.match(query("Bouban", 13...20), chosen: second).parts == [.init(subject: 95, first: 13, last: 36, offset: 12)])
+        #expect(try await matcher.match(query("Bouban", 1...24), chosen: second).parts.isEmpty)
+    }
+
+    /// Rather a question than a wrong episode.
+    @Test func anUnclearChoiceAsksForTheStart() async throws {
+        let half = LibraryMatcher(lookup: FakeLookup(mushoku, starts: [12: 12])), again = LibraryMatcher(lookup: FakeLookup(some))
+        let long = LibrarySubject.show(95, "某番 第二季", 24, "2022-01-05"), running = LibraryMatcher(lookup: FakeLookup([long], starts: [95: 13]))
+        await #expect(throws: LibraryMatcher.UnclearStart()) { try await half.match(query("MT", 12...12, part: 2), chosen: mushoku[1]) }
+        await #expect(throws: LibraryMatcher.UnclearStart()) { try await half.match(query("MT", 5...14, part: 2), chosen: mushoku[1]) }
+        await #expect(throws: LibraryMatcher.UnclearStart()) { try await again.match(query("某番", 13...13, season: 2), chosen: some[1]) }
+        await #expect(throws: LibraryMatcher.UnclearStart()) { try await running.match(query("某番", 15...20), chosen: long) }
+        await #expect(throws: LibraryMatcher.UnclearStart()) { try await again.match(query("某番", 1...13), chosen: some[0]) }
+        // Written as S02E13 it is clear, and so is a first season that lacks its beginning.
+        #expect(try await again.match(query("某番", 13...13, season: 2, inSeason: true), chosen: some[1]).parts.isEmpty)
+        #expect(try await again.match(query("某番", 5...8), chosen: some[0]).subject == 71)
     }
 }

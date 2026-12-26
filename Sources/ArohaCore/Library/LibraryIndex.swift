@@ -111,11 +111,6 @@ extension LibraryName {
         }
     }
 
-    /// Says what kind of thing it is, but not which work.
-    fileprivate var isNameless: Bool {
-        ["", "剧场版", "电影", "电影版", "映画", "正片", "本篇", "全集", "movie", "movies", "themovie", "film", "tv", "bd", "main"].contains(Self.key(title))
-    }
-
     /// `place`: tells works apart whose names say nothing.
     fileprivate func work(in place: String) -> Work {
         Work(title: Self.key(title) + (isNameless ? LibraryIndex.hash(place) : ""), part: part.flatMap { $0 > 1 ? "#p\($0)s\(season ?? 1)" : nil } ?? "", year: year)
@@ -349,13 +344,14 @@ struct LibraryShelf: Sendable {
                     isAnime: files.contains(where: \.name.isAnime), seasons: list,
                     image: folders.lazy.compactMap { folder in poster(in: index.folders[folder], folder) }.first,
                     added: files.map(\.date).max() ?? .distantPast,
-                    words: ([title, first.title] + others).map(LibraryName.key).joined(separator: "\n"))
+                    words: ([title, first.title] + others + files.flatMap { [$0.name.folder, $0.name.alias].compactMap { $0 } })
+                        .map(LibraryName.key).joined(separator: "\n"))
     }
 
     private static func film(_ file: LibraryFile, _ index: LibraryIndex) -> Film {
         let origin = index.kept.origins[file.path] ?? file.path
         let key = "film#" + LibraryName.key(file.name.title) + (file.name.year.map { "#\($0)" } ?? "")
-            + (file.name.isNameless || Int(file.name.title) != nil ? "@" + LibraryIndex.hash((origin as NSString).deletingLastPathComponent) : "")
+            + (file.name.isNameless ? "@" + LibraryIndex.hash((origin as NSString).deletingLastPathComponent) : "")
         let folder = (file.path as NSString).deletingLastPathComponent, holder = index.folders[folder]
         let stem = ((file.path as NSString).lastPathComponent as NSString).deletingPathExtension
         let own = holder?.images.first { image, _ in
@@ -364,7 +360,8 @@ struct LibraryShelf: Sendable {
         }.map { image, date in imageName(folder, image, date) }
         return Film(id: index.id(ofPath: file.path), key: key, file: file,
                     image: own ?? (holder?.files.count == 1 && !folder.isEmpty ? poster(in: holder, folder) : nil),
-                    words: ([file.name.title] + file.name.others + [index.match(key)?.title ?? ""]).map(LibraryName.key).joined(separator: "\n"))
+                    words: ([file.name.title] + file.name.others + LibraryName.Mark(file.name.title).halves + [index.match(key)?.title ?? ""])
+                        .map(LibraryName.key).joined(separator: "\n"))
     }
 
     // MARK: Pictures
@@ -395,9 +392,10 @@ struct LibraryShelf: Sendable {
 
     func query(_ show: Show, _ season: Season) -> LibraryQuery? {
         let sure = season.episodes.filter { $0.number != nil }, names = sure.map(\.file.name), numbers = sure.compactMap(\.number)
-        guard season.number > 0, !numbers.isEmpty else { return nil }
+        guard season.number > 0, !numbers.isEmpty, !names[0].title.isEmpty else { return nil }
         let said = names.compactMap(\.season).first
-        return LibraryQuery(titles: ([names[0].title] + show.others), season: said, part: show.part, year: names.compactMap(\.year).first,
+        return LibraryQuery(titles: ([names[0].title] + show.others), aliases: Array(Set(names.compactMap(\.alias))).sorted(),
+                            hints: Array(Set(names.compactMap(\.folder))).sorted(), season: said, part: show.part, year: names.compactMap(\.year).first,
                             numbers: numbers, isAnime: show.isAnime, countsInSeason: names.allSatisfy(\.countsInSeason))
     }
 
