@@ -33,6 +33,13 @@ actor LibraryBook {
         return found
     }
 
+    /// For what has to agree with the index as it is now: no change comes in between.
+    func withCurrent(_ work: @Sendable (LibraryIndex, LibraryShelf) -> Void) {
+        guard !isClosed else { return }
+        let (index, shelf) = read()
+        work(index, shelf)
+    }
+
     @discardableResult
     func change(_ work: @Sendable (inout LibraryIndex) -> Void) -> (index: LibraryIndex, shelf: LibraryShelf) {
         let old = read().index
@@ -464,11 +471,11 @@ extension LibraryClient {
         try await fetchPictures(index, shelf)
         let own = downloaded(index, shelf)
         guard !own.isEmpty else {
-            await link(index, shelf)
+            await link()
             return changed
         }
-        let (now, nowShelf) = await book.change { $0.matches.merge(own) { _, new in new } }
-        await link(now, nowShelf)
+        await book.change { $0.matches.merge(own) { _, new in new } }
+        await link()
         return true
     }
 
@@ -574,8 +581,12 @@ extension LibraryClient {
 
     /// Tells the store what each season and film is, so that it is one work with every other copy, and that it is nothing
     /// where there is no answer any more. Costs nothing when that is known. `key`: only this one, just decided.
-    private func link(_ index: LibraryIndex, _ shelf: LibraryShelf, only key: String? = nil) async {
-        guard await !book.isClosed else { return }
+    /// A scan or a search takes minutes, and the user may decide meanwhile: only the index of this moment counts.
+    private func link(only key: String? = nil) async {
+        await book.withCurrent { index, shelf in store.settle(settled(index, shelf, only: key)) }
+    }
+
+    private func settled(_ index: LibraryIndex, _ shelf: LibraryShelf, only key: String?) -> [SettledPlace] {
         var places: [SettledPlace] = []
         func add(_ own: String, _ place: WorkPlace, _ title: String, _ numbers: [Int], _ query: @autoclosure () -> LibraryQuery?) {
             guard key == nil || key == own else { return }
@@ -590,7 +601,7 @@ extension LibraryClient {
             }
         }
         for film in shelf.films { add(film.key, place(film), film.file.name.title, [], shelf.query(film)) }
-        store.settle(places)
+        return places
     }
 
     private static func links(_ match: LibraryMatch, _ numbers: [Int]) -> [SettledPlace.Link] {
@@ -633,7 +644,7 @@ extension LibraryClient {
         func keep() async {
             let new = fresh
             fresh = [:]
-            let (index, shelf) = await book.change { index in
+            await book.change { index in
                 for (key, match) in new {
                     if match.subject != nil || index.matches[key]?.subject == nil { index.matches[key] = match } else {
                         // What was certain stays, and isn't asked again until there are other numbers.
@@ -641,7 +652,7 @@ extension LibraryClient {
                     }
                 }
             }
-            await link(index, shelf)
+            await link()
         }
         for (number, group) in due.enumerated() {
             progress(number, all.count)
@@ -674,9 +685,9 @@ extension LibraryClient {
 
     /// The user's latest word, also over a correction made on a page before.
     private func decide(_ key: String, _ places: [WorkPlace], _ choice: LibraryIndex.Choice?) async {
-        let (index, shelf) = await book.change { $0.choices[key] = choice }
+        await book.change { $0.choices[key] = choice }
         for place in places { while store.undoCorrection(place) {} }
-        await link(index, shelf, only: key)
+        await link(only: key)
     }
 
     func assign(_ key: String, _ subject: LibrarySubject, start: Int?) async throws {

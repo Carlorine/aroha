@@ -37,7 +37,14 @@ private final class Shaky: LibraryFiles, @unchecked Sendable {
         if let failure = lock.withLock({ failures[folder] }) { throw failure }
         return try await disk.list(folder)
     }
-    func data(_ path: String) async throws -> Data { try await disk.data(path) }
+    /// Pictures wait until they are let go.
+    private var isHolding = false, isWaiting = false
+    func hold(_ isOn: Bool) { lock.withLock { isHolding = isOn } }
+    var hasOneWaiting: Bool { lock.withLock { isWaiting } }
+    func data(_ path: String) async throws -> Data {
+        while lock.withLock({ isWaiting = isHolding; return isHolding }) { try await Task.sleep(for: .milliseconds(5)) }
+        return try await disk.data(path)
+    }
     func address(_ path: String) async throws -> LibraryAddress { try await disk.address(path) }
 }
 
@@ -436,6 +443,33 @@ private extension LibraryClient {
     }
 
     /// The lookup is under way when the library is removed.
+    @Test(arguments: ["keep", "assign", "undo"]) func whatIsDecidedDuringAScanHolds(_ decision: String) async throws {
+        let scratch = Scratch(), disk = Shaky(scratch.root)
+        let client = scratch.open(FakeLookup(decision == "keep" ? frieren : []), files: disk)
+        for number in 1...3 { scratch.add("动漫/葬送的芙莉莲/[G] Sousou no Frieren - 0\(number) [1080p].mkv") }
+        _ = try await client.scan()
+        _ = try await client.matchNew()
+        let show = try #require(try await client.all().first)
+        let episode = try #require(try await client.episodes(seriesId: show.ref.itemId, seasonId: nil).first)
+        let group = try #require(await (client.groups(isOpen: true, words: "") + client.groups(isOpen: false, words: "")).first)
+        if decision == "undo" { try await client.assign(group.id, frieren[0], start: 1) }
+        #expect(scratch.store.match(episode)?.subject == (decision == "assign" ? nil : 1))
+
+        scratch.add("动漫/葬送的芙莉莲/poster.jpg")
+        disk.hold(true)
+        let scan = Task { try await client.scan() }
+        for _ in 1...400 where !disk.hasOneWaiting { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(disk.hasOneWaiting)
+        switch decision {
+        case "keep": await client.keep(group.id)
+        case "assign": try await client.assign(group.id, frieren[0], start: 1)
+        default: await client.undo(group.id)
+        }
+        disk.hold(false)
+        _ = try await scan.value
+        #expect(scratch.store.match(episode)?.subject == (decision == "assign" ? 1 : nil))
+    }
+
     @Test func aRemovedLibraryWritesNothing() async throws {
         let scratch = Scratch(), home = scratch.home.appendingPathComponent("library")
         let client = scratch.open(SlowLookup())
