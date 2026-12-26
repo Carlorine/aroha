@@ -692,7 +692,7 @@ aroha.subtitles.remove("zh");
 const list = aroha.danmaku.texts();   // [{ text: "草", count: 12 }]
 aroha.danmaku.replace({ "草": "哈哈" });
 aroha.danmaku.replace(null);          // 恢复原文
-aroha.danmaku.onChange(() => { });    // 载入了另一批弹幕
+aroha.danmaku.onChange(() => { });    // 载入了另一批弹幕，或者用户打开、关掉了弹幕
 ```
 
 - `texts()` 是载入时的原文，去掉重复，按第一次出现的先后排，`count` 是出现的次数。没有弹幕，或者用户关掉了弹幕时，是空数组。

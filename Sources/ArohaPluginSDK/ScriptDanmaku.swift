@@ -8,6 +8,8 @@ import Observation
 public protocol DanmakuText: AnyObject {
     /// Observable. Another one when other comments were loaded, not when their words were replaced.
     var loaded: Int { get }
+    /// Observable. Does the viewer have them on? There are no `texts` while they are off.
+    var enabled: Bool { get }
     /// The original words of what is loaded, in order of time, each once.
     func texts() -> [(text: String, count: Int)]
     /// Shows other words for these originals. nil: the originals again. Gone when other comments are loaded.
@@ -57,7 +59,10 @@ extension ScriptPlugin {
 
     private func watchDanmaku() {
         guard let host = context?.host else { return }
-        let state: @MainActor @Sendable () -> [Int] = { [weak host] in [host?.danmaku == nil ? 0 : 1, host?.danmaku?.loaded ?? 0] }
+        let state: @MainActor @Sendable () -> [Int] = { [weak host] in
+            guard let danmaku = host?.danmaku else { return [] }
+            return [danmaku.loaded, danmaku.enabled ? 1 : 0]
+        }
         let seen = state()
         withObservationTracking { _ = state() } onChange: { [weak self] in
             // This runs just before the change.

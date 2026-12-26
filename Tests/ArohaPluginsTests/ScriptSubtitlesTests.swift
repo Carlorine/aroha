@@ -251,4 +251,19 @@ import Testing
         module.host.deactivate(module.id)
         #expect(store.comments.map(\.text) == ["a", "a"])
     }
+
+    /// Hidden comments have no texts, so a module that counted them then has to count again.
+    @Test func showingAndHidingIsAChange() async throws {
+        let store = DanmakuStore.shared, wasShown = store.enabled
+        let module = try TestModule("globalThis.counts = []; aroha.danmaku.onChange(() => { counts.push(aroha.danmaku.texts().length); });")
+        module.host.danmaku = store
+        defer { module.end(); store.enabled = wasShown; store.stop() }
+        store.enabled = false
+        store.setComments([DanmakuComment(id: 1, time: 1, mode: 1, color: 0, text: "a")])
+        let script = try #require(await module.start())
+        store.enabled = true
+        #expect(await TestRoom.until(5) { script.jsContext?.evaluateScript("String(counts)").toString() == "1" })
+        store.enabled = false
+        #expect(await TestRoom.until(5) { script.jsContext?.evaluateScript("String(counts)").toString() == "1,0" })
+    }
 }
