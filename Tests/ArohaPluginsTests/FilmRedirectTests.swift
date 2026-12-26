@@ -182,6 +182,17 @@ extension SharedPlayerTests {
             #expect(dav.web.requests.count <= 8)
         }
 
+        /// As with a media server, whose key is in the address. mpv tells of a 401 only when the server asks for a login.
+        @Test func aRefusedFilmWithoutALogin() async throws {
+            let web = try await LocalWeb { _ in LocalWeb.Answer(status: 401, headers: ["WWW-Authenticate": "Basic realm=\"r\""]) }
+            let player = PlayerModel.shared
+            defer { player.stop(); web.stop() }
+            TestFilms.rehearse()
+            player.load(try Self.request(web.address + "/film?api_key=old", nil))
+            #expect(await TestRoom.until(20) { if case .failed = player.phase { true } else { false } })
+            #expect(player.phase == .failed("登录已失效，或者没有播放权限"))
+        }
+
         // MARK: Where the password could show
 
         @Test func nobodySeesThePassword() async throws {

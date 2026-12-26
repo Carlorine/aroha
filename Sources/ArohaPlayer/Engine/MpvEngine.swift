@@ -653,7 +653,9 @@ final class MpvEngine: @unchecked Sendable {
             }
             if end.reason == MPV_END_FILE_REASON_ERROR {
                 let reason = Self.localized(Self.errorString(end.error))
-                let message = isRefused ? "用户名或密码不对，或者没有权限" : lastErrorLine.map { "\(reason)（\($0)）" } ?? reason
+                // Without a login of its own the film's address carries the sign-in, which can end.
+                let refusal = access?.login == nil ? "登录已失效，或者没有播放权限" : "用户名或密码不对，或者没有权限"
+                let message = isRefused ? refusal : lastErrorLine.map { "\(reason)（\($0)）" } ?? reason
                 Log.error("mpv", "file ended with an error: \(message)")
                 gate = nil
                 flush()
