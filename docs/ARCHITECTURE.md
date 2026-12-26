@@ -29,15 +29,20 @@ flowchart TD
 
 | 模块 | 职责 |
 |---|---|
-| ArohaCore | 媒体模型、Emby / Jellyfin / Plex 客户端、账号、观看记录、缓存、设置、日志 |
+| ArohaCore | 媒体模型、Emby / Jellyfin / Plex 客户端、账号、观看记录、缓存、设置、AI 服务、日志 |
 | ArohaDesign | 颜色与尺寸、通用组件、图片加载 |
-| ArohaPlayer | libmpv 封装、视频画面、播放状态、进度回报。libmpv 只在自己的串行队列上调用，不占用主线程 |
+| CFFmpegSupport | 只有头文件，补上 FFmpeg 缺的声明，让 Swift 能直接调用它 |
+| ArohaPlayer | libmpv 封装、视频画面、播放状态、进度回报、读取字幕和对白。libmpv 只在自己的串行队列上调用，不占用主线程 |
 | ArohaPluginSDK | 模块协议、模块清单、扩展位置、脚本运行环境 |
 | ArohaUI | 主窗口、首页、媒体库、详情、搜索、设置、模块页、播放界面 |
 | ArohaPlugins | 内置模块：超分与补帧、弹幕、Bangumi 追番、离线预补帧、离线下载、一起看 |
 | App/ | 装配以上模块，接入应用内更新 |
 
 一起看在 Sources/ArohaPlugins/Together，房间在 Sources/ArohaCore/Watch，观众的操作经 Sources/ArohaPlayer 里的 `RoomPlayer` 传给房间。投屏的代码在 ArohaPlugins 里，还没有启用。
+
+读整条字幕和识别对白不经过 libmpv：ArohaPlayer 里的 `FilmSubtitles` 和 `FilmAudio` 用 FFmpeg 另开连接读影片。播放器缓冲不够时它们先停下，媒体服务器也不会多记一次播放。
+
+AI 服务是 ArohaCore 里的 `AIService`，支持 OpenAI 和接口相同的服务。模块通过它提问，拿不到地址和密钥。
 
 ## 跨平台
 
@@ -49,7 +54,7 @@ flowchart TD
 
 - 能放到「发现」里、可以热插拔的功能，就做成模块；只有必须内置的才内置，比如要用播放内核或系统原生接口的。
 - 关掉的模块不运行。界面入口、播放事件、轨道来源和后台任务都通过 `PluginContext` 注册，关闭时自动撤销。
-- 模块的设置只放在「模块」页，不进主设置。
+- 模块的设置只放在「模块」页，不进主设置，只有几个模块共用的 AI 服务例外。
 - 播放器底栏最多放 3 个模块按钮，多出的进入「更多」菜单。
 
 ## 发布

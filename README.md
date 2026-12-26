@@ -80,6 +80,8 @@ macOS 版下载文件名以 `-macOS-arm64.dmg` 结尾的安装包，打开后把
 | [番剧时间表](modules/schedule.arohaplugin) | 从今天往下列出每天更新的番 |
 | [观看统计](modules/stats.arohaplugin) | 按周、月、年看自己的观看记录，可以生成分享图 |
 | [自动追番](modules/anirss.arohaplugin) | 新一集出来就自动下载。下载时会同时上传给别人，退出 Aroha 就停 |
+| [字幕翻译](modules/subtitle-translate.arohaplugin) | 用你的 AI 服务把字幕翻译成别的语言，可以显示双语 |
+| [语音识别字幕](modules/speech-subtitles.arohaplugin) | 影片没有字幕时，用你的 AI 服务把对白识别成字幕 |
 | [AniSkip 片头片尾](modules/aniskip.arohaplugin) | 片源没有标记时，也能跳过片头片尾 |
 | [动漫滤镜](modules/filters.arohaplugin) | 赛璐璐和油画两种画风 |
 
@@ -103,7 +105,7 @@ macOS 版下载文件名以 `-macOS-arm64.dmg` 结尾的安装包，打开后把
 
 播放器保存片名（本地视频用文件名）、季集、题材、年份、观看时段、倍速、进度和是否看完。来自媒体库的影片还会保存服务器、条目和剧集的编号，以及 TMDB、Bangumi 等外部编号，重建媒体库或更换服务器后仍能认出同一部作品。记录里没有播放地址、完整文件路径和登录凭据。
 
-播放到 90% 后再正常播放几秒，或者播到片尾后跳过，就算看过，直接拖过去不算。断网时先存在本机，恢复后再同步。在线弹幕和 AniSkip 会访问各自的服务。
+播放到 90% 后再正常播放几秒，或者播到片尾后跳过，就算看过，直接拖过去不算。断网时先存在本机，恢复后再同步。在线弹幕和 AniSkip 会访问各自的服务。翻译和识别时，字幕、弹幕文字或影片的声音会发给你在设置里填的 AI 服务。
 
 macOS 上的记录在 `~/Library/Application Support/Aroha/viewing-history.sqlite`，作品和看过标记在同一文件夹的 `works.sqlite`。更换应用和清理缓存时会保留。
 

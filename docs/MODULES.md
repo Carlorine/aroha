@@ -126,7 +126,7 @@ node aroha/Tools/build-catalog.mjs --module 你的模块文件夹
 | `enabledByDefault` | 是 | 安装本地文件夹后是否直接启用。从「发现」安装总是启用 |
 | `category` | 是 | 分类，最多 32 个字符，如 `画质` `弹幕` `追番` `工具` |
 | `config` | 是 | 设置项，见下文。没有就写 `[]` |
-| `requires` | 否 | 缺了就不能运行的[能力](SCRIPT_API.md)。应用不支持时不让安装 |
+| `requires` | 否 | 缺了就不能运行的[能力](SCRIPT_API.md#版本与能力)。应用不支持时不让安装 |
 | `hosts` | 否 | 要访问的网站，见下文。不写就不能联网 |
 | `access` | 否 | 要读取的记录，见下文。不写就读不到 |
 | `service` | 否 | 要用到的程序，见下文。只给官方模块 `aroha.anirss` 用 |
@@ -165,6 +165,16 @@ node aroha/Tools/build-catalog.mjs --module 你的模块文件夹
 ### 页面
 
 要在侧边栏显示页面，在 `requires` 里写 `"pages"`。不支持的 Aroha 装不了这个模块：2.0.4 到 2.0.8 显示「版本不兼容」，以后的版本缺少某项能力时显示「需要更新 Aroha」。
+
+### 字幕、弹幕和缓存
+
+在 `requires` 里写上要用的，不用另外声明，非官方模块也能用：
+
+| 值 | 用途 |
+|---|---|
+| `subtitles` | [读取和添加字幕](SCRIPT_API.md#正在播放的字幕)，在播放器的字幕面板里加一栏 |
+| `danmaku` | [替换弹幕的文字](SCRIPT_API.md#弹幕)，如翻译 |
+| `cache` | [存下重新生成很费时间的内容](SCRIPT_API.md#缓存)，卸载模块时删除 |
 
 ### service
 
