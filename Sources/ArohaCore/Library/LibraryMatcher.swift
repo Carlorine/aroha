@@ -112,16 +112,15 @@ struct LibraryMatcher: Sendable {
         }
         fits = fits.filter { Self.agrees(query.year, $0.year, isLater: season > 1 || part > 1) }
         if fits.count > 1 {
-            // A remake has the same name. All of its episodes, and no other's, is proof enough.
-            fits = fits.filter { Self.isWhole(query.numbers, $0.eps) }
+            // A remake has the same name. Only a number that the others don't reach tells them apart: a full count of
+            // one may be the first part of another.
+            let high = query.numbers.max() ?? 0
+            fits = fits.filter { $0.eps == 0 || $0.eps >= high }
         }
         guard fits.count == 1, let subject = fits.first else { return nil }
-        // A live-action show may share the name too, so the name alone is not enough.
-        let isProven = query.isAnime || Self.isWhole(query.numbers, subject.eps) || (query.year != nil && query.year == subject.year)
-            || (query.year != nil && season == 1 && part == 1)
-        guard let match = try await settle(query, subject, shows.filter { $0.said.season == season }),
-              isProven || !match.parts.isEmpty else { return nil }
-        return match
+        // A live-action show may share the name and the count too. Without a sign of anime only the exact year tells.
+        guard query.isAnime || (query.year != nil && query.year == subject.year) else { return nil }
+        return try await settle(query, subject, shows.filter { $0.said.season == season })
     }
 
     private func found(_ query: LibraryQuery, _ subject: LibrarySubject) -> LibraryMatch {
@@ -214,7 +213,6 @@ struct LibraryMatcher: Sendable {
         return isLater ? other >= year : abs(other - year) <= 1
     }
 
-    private static func isWhole(_ numbers: [Int], _ count: Int) -> Bool { count > 1 && Set(numbers) == Set(1...count) }
     private static func only(_ list: [LibrarySubject]) -> LibrarySubject? { list.count == 1 ? list[0] : nil }
 }
 

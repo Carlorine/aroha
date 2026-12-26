@@ -82,6 +82,12 @@ private func query(_ title: String, _ numbers: ClosedRange<Int>, season: Int? = 
         #expect(open.subject == nil && open.reason == .several && Set(open.candidates.map(\.id)) == [21, 22])
         #expect(try await match(query("钢之炼金术师", 1...5, year: 2009), lookup).subject == 22)
         #expect(try await match(query("钢之炼金术师", 1...64), lookup).subject == 22)
+        // All of the first, or the second while it is still downloading.
+        let whole = try await match(query("钢之炼金术师", 1...51), lookup)
+        #expect(whole.subject == nil && whole.reason == .several)
+        // A count nobody knows could be any.
+        let vague = FakeLookup([.show(21, "钢之炼金术师", 0, "2003-10-04"), .show(22, "钢之炼金术师", 64, "2009-04-05")])
+        #expect(try await match(query("钢之炼金术师", 1...64), vague).subject == nil)
     }
 
     @Test func aSimilarNameIsNoMatch() async throws {
@@ -96,7 +102,11 @@ private func query(_ title: String, _ numbers: ClosedRange<Int>, season: Int? = 
     @Test func withoutASignOfAnimeTheNameIsNotEnough() async throws {
         let lookup = FakeLookup([.show(41, "孤独的美食家", 10, "2017-11-29")])
         #expect(try await match(query("孤独的美食家", 1...6, isAnime: false), lookup).subject == nil)
+        // Its length is that of half of all shows, and a year next to it is another one.
+        #expect(try await match(query("孤独的美食家", 1...10, isAnime: false), lookup).subject == nil)
+        #expect(try await match(query("孤独的美食家", 1...10, year: 2018, isAnime: false), lookup).subject == nil)
         #expect(try await match(query("孤独的美食家", 1...6, year: 2017, isAnime: false), lookup).subject == 41)
+        #expect(try await match(query("孤独的美食家", 1...12, year: 2017, isAnime: false), lookup).subject == nil)
     }
 
     @Test func aChoiceIsCountedTheSameWay() async throws {
