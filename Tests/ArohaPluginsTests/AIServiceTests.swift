@@ -82,6 +82,26 @@ import Testing
         #expect(AISettings.load().key == nil)
     }
 
+    /// What can't be told apart from a login is not stored, and what is left in its place never stands for another service.
+    @MainActor @Test(arguments: [
+        ("me:secret@ai.example.com/v1", "ai.example.com/v1"),
+        ("sk-key@ai.example.com/v1", "ai.example.com/v1"),
+        (" me:secret@localhost:11434", "localhost:11434"),
+        ("https://me:secret@ai.example.com/v1?key=1", "https://ai.example.com/v1"),
+        ("me:se/cret@ai.example.com/v1", "https://"),
+        ("sk/key@ai.example.com/v1", "https://"),
+        ("ai.example.com/v1", "ai.example.com/v1"),
+        ("", ""),
+    ])
+    func addressIsStoredWithoutItsLogin(typed: String, stored: String) {
+        var settings = AISettings()
+        (settings.address, settings.speechAddress) = (typed, typed)
+        settings.save()
+        defer { AISettings().save() }
+        let loaded = AISettings.load()
+        #expect(loaded.address == stored && loaded.speechAddress == stored)
+    }
+
     // MARK: Chat
 
     @Test func chat() async throws {

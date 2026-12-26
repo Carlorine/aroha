@@ -42,14 +42,19 @@ public struct AISettings: Sendable, Equatable {
         }
     }
 
-    /// Settings are exported as they are: a password or key typed into the address must not get there.
-    private static func withoutAccount(_ address: String) -> String {
-        guard address.contains(/[@?#]/), var parts = URLComponents(string: address) else { return address }
+    /// Settings are exported as they are: a password or key typed into the address must not get there. What can't be told
+    /// apart from one is not stored; "https://" takes its place, because nothing at all would mean `defaultAddress`.
+    private static func withoutAccount(_ typed: String) -> String {
+        guard typed.contains(/[@?#]/) else { return typed }
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), scheme = "https://"
+        let isWhole = text.prefixMatch(of: /[A-Za-z][A-Za-z0-9+.\-]*:\/\//) != nil
+        guard var parts = URLComponents(string: isWhole ? text : scheme + text) else { return scheme }
         parts.user = nil
         parts.password = nil
         parts.query = nil
         parts.fragment = nil
-        return parts.string ?? ""
+        guard let clean = parts.string, !clean.contains("@"), base(clean) != nil else { return scheme }
+        return isWhole ? clean : String(clean.dropFirst(scheme.count))
     }
 
     public func isFilledIn(_ use: AIService.Use) -> Bool { endpoint(use) != nil }
