@@ -17,15 +17,12 @@ struct LibraryIndex: Codable, Sendable {
     static let accountPrefix = "aroha-library-"
     /// Raised when names are read differently: the next scan reads and matches everything again. Until then the old files
     /// are shown, and they tell which work a new name was before, so fields of older versions have to stay readable.
-    static let version = 1
+    static let version = 2
 
     struct Folder: Codable, Hashable, Sendable {
         var files: [LibraryFile] = []
         /// A poster in this folder, with its date.
         var images: [String: Date] = [:]
-        /// Files with a number in front that were here before. "3 foo" is an episode because of 1 and 2, and stays one
-        /// without them.
-        var gone: Set<String> = []
     }
     /// What the user decided. Wins over every match and stays through every scan.
     struct Choice: Codable, Hashable, Sendable {
@@ -72,7 +69,7 @@ struct LibraryKept: Codable, Equatable, Sendable {
         fileprivate init(_ file: LibraryFile) {
             size = file.size
             date = file.date
-            name = file.name.work.text + "|" + (file.name.label ?? "") + "|" + [file.name.episode, file.name.last].compactMap { $0.map(String.init) }.joined(separator: "-")
+            name = file.work.text + "|" + (file.name.label ?? "") + "|" + [file.name.episode, file.name.last].compactMap { $0.map(String.init) }.joined(separator: "-")
         }
         /// A source that gives no dates says nothing with them.
         fileprivate func isSame(_ other: Trace) -> Bool {
@@ -86,6 +83,8 @@ struct LibraryKept: Codable, Equatable, Sendable {
     /// The path a file had when it got its id, where that isn't its path now.
     var origins: [String: String] = [:]
     var lost: [String: Trace] = [:]
+    /// Names that were in a folder before. "3 foo" is an episode because of 1 and 2, and stays one without them.
+    var gone: [String: Set<String>] = [:]
     var choices: [String: LibraryIndex.Choice] = [:]
     var favorites: Set<String> = []
 }
@@ -110,18 +109,34 @@ extension LibraryName {
         }
     }
 
-    var work: Work {
-        Work(title: Self.key(title), part: part.flatMap { $0 > 1 ? "#p\($0)s\(season ?? 1)" : nil } ?? "", year: year)
+    /// Says what kind of thing it is, but not which work.
+    fileprivate var isNameless: Bool {
+        ["", "剧场版", "电影", "电影版", "映画", "正片", "本篇", "全集", "movie", "movies", "themovie", "film", "tv", "bd", "main"].contains(Self.key(title))
+    }
+
+    /// `place`: tells works apart whose names say nothing.
+    fileprivate func work(in place: String) -> Work {
+        Work(title: Self.key(title) + (isNameless ? LibraryIndex.hash(place) : ""), part: part.flatMap { $0 > 1 ? "#p\($0)s\(season ?? 1)" : nil } ?? "", year: year)
     }
 }
 
 extension LibraryFile {
-    /// nil for a special and for a file with several episodes.
-    var number: Int? { name.isEpisode && !name.isSpecial && name.season != 0 && name.last == nil ? name.episode : nil }
+    /// nil for a special, for a file with several episodes, and where name and folder contradict each other.
+    var number: Int? { name.doubt == nil ? said : nil }
+    /// The same as it is written, right or wrong.
+    var said: Int? { name.isEpisode && !name.isSpecial && name.season != 0 && name.last == nil ? name.episode : nil }
+
+    var work: LibraryName.Work { name.work(in: name.isNameless ? place : "") }
+    /// The folder of the work, without those of its seasons.
+    var place: String {
+        var parts = path.split(separator: "/").dropLast()
+        while let last = parts.last, case let mark = LibraryName.Mark(String(last)), mark.title.isEmpty, mark.season != nil || mark.part != nil { parts.removeLast() }
+        return parts.joined(separator: "/")
+    }
 
     /// Every episode in it, with its season.
     fileprivate var slots: [[Int]] {
-        guard let first = name.episode else { return [] }
+        guard name.doubt == nil, let first = name.episode else { return [] }
         let season = name.isSpecial ? 0 : name.season ?? 1
         return (first...max(first, min(name.last ?? first, first + 200))).map { [season, $0] }
     }
@@ -134,13 +149,23 @@ extension LibraryIndex {
         let files = new.values.flatMap(\.files)
         giveHomes(files, before)
         giveOrigins(files, before)
+        for (path, folder) in folders {
+            let left = Self.teachers(folder.files, without: new[path]?.files.map(\.path) ?? [])
+            if !left.isEmpty { kept.gone[path, default: []].formUnion(left) }
+        }
         if version != Self.version { (version, matches) = (Self.version, [:]) }
         (folders, scanned) = (new, date)
     }
 
+    /// The names of files that are gone and were episodes only because of the others there. They still tell what those are.
+    static func teachers(_ files: [LibraryFile], without here: [String]) -> Set<String> {
+        let here = Set(here)
+        return Set(files.filter { !here.contains($0.path) && $0.name.isEpisode && !LibraryName.read($0.path).isEpisode }.map { ($0.path as NSString).lastPathComponent })
+    }
+
     private mutating func giveHomes(_ files: [LibraryFile], _ before: [String: LibraryFile]) {
         var works: [LibraryName.Work: [LibraryFile]] = [:]
-        for file in files where file.name.isEpisode { works[file.name.work, default: []].append(file) }
+        for file in files where file.name.isEpisode { works[file.work, default: []].append(file) }
         let open = works.keys.filter { kept.homes[$0.text] == nil }.sorted { ($0.year == nil ? 1 : 0, $0.text) < ($1.year == nil ? 1 : 0, $1.text) }
         guard !open.isEmpty else { return }
 
@@ -156,8 +181,9 @@ extension LibraryIndex {
             let files = works[work]!, own = Set(files.flatMap(\.slots)), near = relatives[work.base] ?? []
             var home = work.text
             // The same files under a name that is read differently now.
-            let past = Set(files.map { file in before[file.path].flatMap { $0.name.isEpisode ? kept.homes[$0.name.work.text] : nil } })
-            if past.count == 1, let one = past.first, let one {
+            let past = Set(files.map { file in before[file.path].flatMap { $0.name.isEpisode ? kept.homes[$0.work.text] : nil } })
+            // Only when that one has no other files now: two works that were taken for one must not stay one.
+            if past.count == 1, let one = past.first, let one, slots[one] == nil {
                 home = one
             } else {
                 let other = if work.year == nil {
@@ -198,7 +224,10 @@ extension LibraryIndex {
         }
     }
 
-    func home(_ name: LibraryName) -> String { kept.homes[name.work.text] ?? name.work.text }
+    func home(_ file: LibraryFile) -> String {
+        let work = file.work.text
+        return kept.homes[work] ?? work
+    }
     func id(ofPath path: String) -> String { "f" + Self.hash(kept.origins[path] ?? path) }
 }
 
@@ -207,8 +236,9 @@ struct LibraryShelf: Sendable {
     struct Episode: Sendable {
         let id: String
         let file: LibraryFile
-        /// nil for a special without a number, and for a file with several episodes: marking it must not mark just one.
-        let number: Int?
+        /// nil for a special without a number, for a file with several episodes, as marking it must not mark just one, and
+        /// where nobody knows whether the number is right.
+        fileprivate(set) var number: Int?
         let title: String
         fileprivate let order: Double
     }
@@ -216,6 +246,12 @@ struct LibraryShelf: Sendable {
         let key: String
         let number: Int
         var episodes: [Episode] = []
+
+        /// Those that count, or what the names say when none does.
+        var numbers: [Int] {
+            let sure = episodes.compactMap(\.number)
+            return sure.isEmpty ? episodes.compactMap(\.file.said) : sure
+        }
     }
     struct Show: Sendable {
         let id: String
@@ -255,14 +291,14 @@ struct LibraryShelf: Sendable {
     init(_ index: LibraryIndex) {
         var groups: [String: [LibraryFile]] = [:]
         for file in index.folders.values.lazy.flatMap(\.files) {
-            if file.name.isEpisode { groups[index.home(file.name), default: []].append(file) } else { films.append(Self.film(file, index)) }
+            if file.name.isEpisode { groups[index.home(file), default: []].append(file) } else { films.append(Self.film(file, index)) }
         }
         shows = groups.map { key, files in Self.show(key, files, index) }.sorted { $0.id < $1.id }
         films.sort { $0.id < $1.id }
         for (place, show) in shows.enumerated() {
             showPlaces[show.id] = place
             for (number, season) in show.seasons.enumerated() {
-                for episode in season.episodes where episode.number == nil { loose[episode.id] = (place, number) }
+                for episode in season.episodes where episode.id.hasPrefix("f") { loose[episode.id] = (place, number) }
             }
         }
         for (place, film) in films.enumerated() { filmPlaces[film.id] = place }
@@ -286,6 +322,11 @@ struct LibraryShelf: Sendable {
             // Of two files for one episode the newest counts.
             seasons[number, default: [:]][episode.id] = episode
         }
+        // All of a season contradict their folder: the user has said what it is, and so that the numbers are right.
+        for (number, episodes) in seasons where number > 0 && episodes.values.allSatisfy({ $0.file.name.doubt != nil })
+            && index.choices["\(key)#\(number)"]?.match.subject != nil {
+            for (id, episode) in episodes { seasons[number]?[id]?.number = episode.file.said }
+        }
         let list = seasons.map { number, episodes in
             Season(key: "\(key)#\(number)", number: number, episodes: episodes.values.sorted { ($0.order, $0.file.path) < ($1.order, $1.file.path) })
         }.sorted { ($0.number == 0 ? Int.max : $0.number) < ($1.number == 0 ? Int.max : $1.number) }
@@ -296,7 +337,8 @@ struct LibraryShelf: Sendable {
         let match = list.lazy.filter { $0.number > 0 }.compactMap { index.match($0.key) }.first { $0.subject != nil }
         let known = match?.title.map { LibraryName.Mark($0).title }.flatMap { $0.isEmpty ? nil : $0 }
         let part = first.part.flatMap { $0 > 1 ? $0 : nil }
-        let title = (known ?? first.title) + (part.map { " Part \($0)" } ?? "")
+        let own = first.title.isEmpty ? files[0].place.split(separator: "/").last.map(String.init) ?? ((files[0].path as NSString).lastPathComponent as NSString).deletingPathExtension : first.title
+        let title = (known ?? own) + (part.map { " Part \($0)" } ?? "")
         let folders = Set(files.flatMap { file in
             let folder = (file.path as NSString).deletingLastPathComponent
             return [(folder as NSString).deletingLastPathComponent, folder]
@@ -309,7 +351,9 @@ struct LibraryShelf: Sendable {
     }
 
     private static func film(_ file: LibraryFile, _ index: LibraryIndex) -> Film {
+        let origin = index.kept.origins[file.path] ?? file.path
         let key = "film#" + LibraryName.key(file.name.title) + (file.name.year.map { "#\($0)" } ?? "")
+            + (file.name.isNameless || Int(file.name.title) != nil ? "@" + LibraryIndex.hash((origin as NSString).deletingLastPathComponent) : "")
         let folder = (file.path as NSString).deletingLastPathComponent, holder = index.folders[folder]
         let stem = ((file.path as NSString).lastPathComponent as NSString).deletingPathExtension
         let own = holder?.images.first { image, _ in
@@ -348,10 +392,8 @@ struct LibraryShelf: Sendable {
     // MARK: Matching
 
     func query(_ show: Show, _ season: Season) -> LibraryQuery? {
-        let names = season.episodes.map(\.file.name)
-        guard season.number > 0, !names.contains(where: { $0.doubt != nil }) else { return nil }
-        let numbers = season.episodes.compactMap(\.number)
-        guard !numbers.isEmpty else { return nil }
+        let sure = season.episodes.filter { $0.number != nil }, names = sure.map(\.file.name), numbers = sure.compactMap(\.number)
+        guard season.number > 0, !numbers.isEmpty else { return nil }
         let said = names.compactMap(\.season).first
         return LibraryQuery(titles: ([names[0].title] + show.others), season: said, part: show.part, year: names.compactMap(\.year).first,
                             numbers: numbers, isAnime: show.isAnime, countsInSeason: names.allSatisfy(\.countsInSeason))

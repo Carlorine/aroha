@@ -121,10 +121,7 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
         item.parentId = show.id
         item.index = season.number
         item.childCount = season.episodes.count
-        if let subject = index.match(season.key)?.subject {
-            item.providerIds = ["bangumi": String(subject)]
-            item.images = Self.picture(nil, subject)
-        }
+        if let subject = index.match(season.key)?.subject { item.images = Self.picture(nil, subject) }
         item.imageFallbackItemId = show.id
         item.imageFallbackTags = self.item(show, index).images
         return item
@@ -151,7 +148,6 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
         var item = MediaItem(ref: ref(film.id), kind: .movie, title: match?.title ?? film.file.name.title)
         item.year = film.file.name.year ?? match?.year
         item.images = Self.picture(film.image, match?.subject)
-        if let subject = match?.subject { item.providerIds = ["bangumi": String(subject)] }
         item.dateAdded = film.file.date
         item.container = (film.file.path as NSString).pathExtension.lowercased()
         return item
@@ -442,7 +438,7 @@ extension LibraryClient {
                     if entries.contains(where: { $0.isFolder && $0.name.uppercased() == "BDMV" }) {
                         entries = try await disc(folder.path)
                     }
-                    let (own, inner) = Self.read(folder.path, entries, old[folder.path], isCurrent: isCurrent)
+                    let (own, inner) = Self.read(folder.path, entries, old[folder.path], before.kept.gone[folder.path] ?? [], isCurrent: isCurrent)
                     if !own.files.isEmpty || !own.images.isEmpty { folders[folder.path] = own }
                     count += own.files.count
                     if folder.depth < 12 { line += inner.map { ($0, folder.depth + 1) } }
@@ -488,7 +484,7 @@ extension LibraryClient {
     }
 
     private static func read(_ path: String, _ entries: [LibraryEntry], _ old: LibraryIndex.Folder?,
-                             isCurrent: Bool) -> (LibraryIndex.Folder, inner: [String]) {
+                             _ gone: Set<String>, isCurrent: Bool) -> (LibraryIndex.Folder, inner: [String]) {
         func kind(_ entry: LibraryEntry) -> String { (entry.name as NSString).pathExtension.lowercased() }
         func stem(_ entry: LibraryEntry) -> String { (entry.name as NSString).deletingPathExtension }
         // Downloaders keep a note next to what isn't finished.
@@ -501,9 +497,7 @@ extension LibraryClient {
         let past = Dictionary((old?.files ?? []).map { ($0.path, $0.name) }) { first, _ in first }, here = Set(videos.map(\.path))
         let isSame = isCurrent && Set(past.keys) == here
         var folder = LibraryIndex.Folder()
-        folder.gone = (old?.gone ?? []).union(past.keys.filter { !here.contains($0) }.map { ($0 as NSString).lastPathComponent }.filter { $0.first?.isNumber == true })
-            .subtracting(videos.map(\.name))
-        let beside = LibraryName.Neighbours(isSame ? [] : videos.map(\.name) + folder.gone)
+        let beside = LibraryName.Neighbours(isSame ? [] : Array(gone.union(LibraryIndex.teachers(old?.files ?? [], without: Array(here))).union(videos.map(\.name))))
         folder.files = videos.map { entry in
             let isDisc = entry.path.hasSuffix("/BDMV/STREAM/" + entry.name) || entry.path == "BDMV/STREAM/" + entry.name
             let title = (path as NSString).lastPathComponent
@@ -551,27 +545,35 @@ extension LibraryClient {
         WorkPlace(server: account.id, series: show.id, season: season.number)
     }
 
-    /// Ties what was found to its subject, so that it is one work with every other copy. Costs nothing once it is there.
-    private func link(_ index: LibraryIndex, _ shelf: LibraryShelf) {
-        var items: [MediaItem] = []
+    private func place(_ film: LibraryShelf.Film) -> WorkPlace { WorkPlace(server: account.id, series: film.id, season: nil) }
+
+    /// Tells the store what each season and film is, so that it is one work with every other copy, and that it is nothing
+    /// where there is no answer any more. Costs nothing when that is known. `key`: only this one, just decided.
+    private func link(_ index: LibraryIndex, _ shelf: LibraryShelf, only key: String? = nil) {
+        var places: [SettledPlace] = []
+        func add(_ own: String, _ place: WorkPlace, _ title: String, _ numbers: [Int], _ query: @autoclosure () -> LibraryQuery?) {
+            guard key == nil || key == own else { return }
+            let match = index.match(own)
+            // Not asked yet, or again since names are read differently: until there is an answer the last one counts.
+            guard match != nil || key != nil || query() == nil else { return }
+            places.append(SettledPlace(place: place, title: title, links: match.map { Self.links($0, numbers) } ?? []))
+        }
         for show in shelf.shows {
-            for season in show.seasons where index.choices[season.key] == nil && index.matches[season.key]?.subject != nil {
-                items.append(item(season, of: show, index))
+            for season in show.seasons where season.number > 0 {
+                add(season.key, place(show, season), show.title, season.episodes.compactMap(\.number), shelf.query(show, season))
             }
         }
-        for film in shelf.films where index.choices[film.key] == nil && index.matches[film.key]?.subject != nil { items.append(item(film, index)) }
-        store.ensure(items)
-        for show in shelf.shows {
-            for season in show.seasons where index.choices[season.key] == nil {
-                if let match = index.matches[season.key] { linkParts(match, place(show, season), show.title, .server) }
-            }
-        }
+        for film in shelf.films { add(film.key, place(film), film.file.name.title, [], shelf.query(film)) }
+        store.settle(places)
     }
 
-    private func linkParts(_ match: LibraryMatch, _ place: WorkPlace, _ title: String, _ origin: LinkOrigin) {
-        for part in match.parts where part.first <= part.last {
-            store.link(place, subject: part.subject, origin: origin, seriesTitle: title, episodes: part.first...part.last, offset: part.offset)
-        }
+    private static func links(_ match: LibraryMatch, _ numbers: [Int]) -> [SettledPlace.Link] {
+        guard let subject = match.subject else { return [] }
+        let parts = match.parts.filter { $0.first <= $0.last }
+        // The subject begins at a later number: what comes before that, or after its end, is something else.
+        let isAll = !parts.contains { $0.subject == subject } || numbers.allSatisfy { number in parts.contains { ($0.first...$0.last).contains(number) } }
+        return (isAll ? [.init(subject: subject, title: match.title)] : [])
+            + parts.map { .init(subject: $0.subject, title: $0.subject == subject ? match.title : nil, episodes: $0.first...$0.last, offset: $0.offset) }
     }
 
     private typealias Open = (key: String, query: LibraryQuery, added: Date)
@@ -630,23 +632,29 @@ extension LibraryClient {
 
     func search(works words: String) async throws -> [LibrarySubject] { try await matcher.lookup.search(words) }
 
-    private struct Target { var place: WorkPlace, title: String, query: LibraryQuery }
+    /// Of a season, or of all files of one film.
+    private struct Target { var places: [WorkPlace], query: LibraryQuery }
 
     private func target(_ key: String, _ shelf: LibraryShelf) -> Target? {
-        if let film = shelf.films.first(where: { $0.key == key }) {
-            return Target(place: WorkPlace(server: account.id, series: film.id, season: nil), title: film.file.name.title, query: shelf.query(film, always: true)!)
-        }
+        let films = shelf.films.filter { $0.key == key }
+        if let film = films.first { return Target(places: films.map(place), query: shelf.query(film, always: true)!) }
         for show in shelf.shows {
             guard let season = show.seasons.first(where: { $0.key == key }) else { continue }
-            let query = LibraryQuery(titles: [show.title], season: season.number, part: show.part, numbers: season.episodes.compactMap(\.number))
-            return Target(place: place(show, season), title: show.title, query: query)
+            return Target(places: [place(show, season)], query: LibraryQuery(titles: [show.title], season: season.number, part: show.part, numbers: season.numbers,
+                                                                                     countsInSeason: season.episodes.allSatisfy(\.file.name.countsInSeason)))
         }
         return nil
     }
 
+    /// The user's latest word, also over a correction made on a page before.
+    private func decide(_ key: String, _ places: [WorkPlace], _ choice: LibraryIndex.Choice?) async {
+        let (index, shelf) = await book.change { $0.choices[key] = choice }
+        for place in places { while store.undoCorrection(place) {} }
+        link(index, shelf, only: key)
+    }
+
     func assign(_ key: String, _ subject: LibrarySubject, start: Int?) async throws {
-        let (index, shelf) = await book.read()
-        guard let target = target(key, shelf) else { throw LibraryFailure.gone }
+        guard let target = target(key, await book.read().shelf) else { throw LibraryFailure.gone }
         var match: LibraryMatch
         if let start {
             match = LibraryMatch(subject: subject.id, title: subject.title, year: subject.year, numbers: target.query.numbers)
@@ -657,28 +665,18 @@ extension LibraryClient {
         } else {
             match = try await matcher.match(target.query, chosen: subject)
         }
-        if index.choices[key] != nil { store.undoCorrection(target.place) }
-        let chosen = match
-        let (new, newShelf) = await book.change { $0.choices[key] = .init(match: chosen) }
-        if target.query.isFilm { store.ensure(newShelf.films.filter { $0.key == key }.map { item($0, new) }) }
-        store.link(target.place, subject: subject.id, origin: .manual, title: subject.title, seriesTitle: target.title)
-        linkParts(chosen, target.place, target.title, .manual)
+        await decide(key, target.places, .init(match: match))
     }
 
     func keep(_ key: String) async {
-        let (index, shelf) = await book.read()
-        guard let target = target(key, shelf) else { return }
-        if index.choices[key] != nil { store.undoCorrection(target.place) }
-        await book.change { $0.choices[key] = .init(match: LibraryMatch()) }
-        if store.subject(at: target.place) != nil { store.split(target.place) }
+        guard let target = target(key, await book.read().shelf) else { return }
+        await decide(key, target.places, .init(match: LibraryMatch()))
     }
 
     func undo(_ key: String) async {
         let (index, shelf) = await book.read()
         guard index.choices[key] != nil else { return }
-        if let target = target(key, shelf) { store.undoCorrection(target.place) }
-        let (new, newShelf) = await book.change { $0.choices[key] = nil }
-        link(new, newShelf)
+        await decide(key, target(key, shelf)?.places ?? [], nil)
     }
 
     // MARK: Groups
@@ -686,7 +684,7 @@ extension LibraryClient {
     private func status(_ key: String, _ season: LibraryShelf.Season?, _ index: LibraryIndex) -> LibraryGroup.Status {
         if let choice = index.choices[key]?.match { return choice.subject.map { .assigned(subject: $0, title: choice.title ?? "") } ?? .kept }
         if let match = index.matches[key], let subject = match.subject { return .matched(subject: subject, title: match.title ?? "") }
-        if let doubt = season?.episodes.lazy.compactMap(\.file.name.doubt).first {
+        if let season, season.episodes.allSatisfy({ $0.number == nil }), let doubt = season.episodes.lazy.compactMap(\.file.name.doubt).first {
             return .unmatched(doubt == .contradiction ? .contradiction : .unreadable)
         }
         if let season, season.episodes.allSatisfy({ $0.number == nil }) { return .unmatched(.range) }
@@ -711,7 +709,7 @@ extension LibraryClient {
             for season in show.seasons where season.number > 0 {
                 let status = status(season.key, season, index), place = folder(season.episodes[0].file.path)
                 guard !isOpen || Self.isOpen(status, index.matches[season.key], isAnime: show.isAnime), word.isEmpty || show.words.contains(word) || LibraryName.key(place).contains(word) else { continue }
-                found.append(LibraryGroup(id: season.key, title: show.title, season: season.number, year: show.year, episodes: season.episodes.compactMap(\.number),
+                found.append(LibraryGroup(id: season.key, title: show.title, season: season.number, year: show.year, episodes: season.numbers,
                                           files: season.episodes.count, folder: place, status: status, candidates: index.matches[season.key]?.candidates ?? []))
             }
         }

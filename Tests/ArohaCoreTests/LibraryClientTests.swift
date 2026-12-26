@@ -205,6 +205,117 @@ private extension LibraryClient {
         #expect(list.map { scratch.store.match($0)?.episode } == [1, 2] && scratch.store.match(list[0])?.subject == 2)
     }
 
+    /// Two files of one film: what is decided holds for both, and taking it back leaves nothing behind.
+    @Test func aFilmsChoiceIsTakenBackWhole() async throws {
+        let film = LibrarySubject.show(5, "某部电影", 1, "2020-05-01", platform: "剧场版"), wrong = LibrarySubject.show(6, "别的电影", 1, "2011-05-01", platform: "剧场版")
+        let scratch = Scratch(), client = scratch.open(FakeLookup([film]))
+        for size in ["1080p", "2160p"] { scratch.add("动漫/某部电影 (2020)/[G] 某部电影 (2020) [\(size)].mkv") }
+        _ = try await client.scan()
+        let group = try #require(await client.groups(isOpen: false, words: "").first)
+        func subjects() async throws -> [Int?] {
+            let films = try await client.all([.movie])
+            // Playing one tells the store about it once more.
+            for film in films { scratch.store.recordStarted(film) }
+            return films.map { scratch.store.match($0)?.subject }
+        }
+        try await client.assign(group.id, wrong, start: nil)
+        #expect(try await subjects() == [6, 6])
+        await client.undo(group.id)
+        #expect(try await subjects() == [nil, nil])
+        _ = try await client.matchNew()
+        #expect(try await subjects() == [5, 5])
+        await client.keep(group.id)
+        #expect(try await subjects() == [nil, nil])
+        await client.undo(group.id)
+        #expect(try await subjects() == [5, 5])
+        // As the store reads it after a restart.
+        let films = try await client.all([.movie]), again = WorkStore(fileURL: scratch.home.appendingPathComponent("works.sqlite"))
+        #expect(films.map { again.match($0)?.subject } == [5, 5])
+    }
+
+    @Test func whatComesBeforeAChosenStartIsNothing() async throws {
+        let scratch = Scratch(), client = scratch.open()
+        for number in 1...30 { scratch.add("葬送的芙莉莲/[G] 葬送的芙莉莲 - \(number < 10 ? "0" : "")\(number) [1080p].mkv") }
+        _ = try await client.scan()
+        let group = try #require(await client.groups(isOpen: false, words: "").first)
+        try await client.assign(group.id, frieren[1], start: 29)
+        let show = try #require(try await client.all().first)
+        let list = try await client.episodes(seriesId: show.ref.itemId, seasonId: nil)
+        #expect(list.prefix(28).allSatisfy { scratch.store.match($0)?.subject == nil })
+        #expect(list.suffix(2).map { scratch.store.match($0)?.episode } == [1, 2] && scratch.store.match(list[29])?.subject == 2)
+        // Nor what comes after its end.
+        scratch.add("葬送的芙莉莲/[G] 葬送的芙莉莲 - 39 [1080p].mkv")
+        _ = try await client.scan()
+        let last = try #require(try await client.episodes(seriesId: show.ref.itemId, seasonId: nil).last)
+        #expect(last.index == 39 && scratch.store.match(last)?.subject == nil)
+        await client.undo(group.id)
+        #expect(list.allSatisfy { scratch.store.match($0)?.subject == nil })
+    }
+
+    /// A newer version may read or match more strictly.
+    @Test func aMatchThatNoLongerHoldsIsTakenBack() async throws {
+        let scratch = Scratch(), first = scratch.open(FakeLookup(frieren))
+        for number in 1...3 { scratch.add("动漫/葬送的芙莉莲/[G] 葬送的芙莉莲 - 0\(number) [1080p].mkv") }
+        _ = try await first.scan()
+        _ = try await first.matchNew()
+        let show = try #require(try await first.all().first)
+        let episode = try #require(try await first.episodes(seriesId: show.ref.itemId, seasonId: nil).first)
+        #expect(scratch.store.match(episode)?.subject == 1)
+        await first.book.change { $0.version -= 1 }
+        let second = scratch.open(FakeLookup([]))
+        _ = try await second.scan()
+        // Until there is an answer the last one counts.
+        #expect(scratch.store.match(episode)?.subject == 1)
+        _ = try await second.matchNew()
+        #expect(scratch.store.match(episode)?.subject == nil)
+    }
+
+    @Test func aFileThatContradictsItsFolderReplacesNothing() async throws {
+        let scratch = Scratch(), client = scratch.open(FakeLookup(frieren))
+        for number in 1...3 { scratch.add("动漫/葬送的芙莉莲/Season 1/葬送的芙莉莲 S01E0\(number).mkv") }
+        _ = try await client.scan()
+        _ = try await client.matchNew()
+        let show = try #require(try await client.all().first)
+        let before = try await client.episodes(seriesId: show.ref.itemId, seasonId: nil)
+        scratch.add("动漫/葬送的芙莉莲/Season 2/葬送的芙莉莲 S01E03.mkv", day: 9)
+        _ = try await client.scan()
+        let after = try await client.episodes(seriesId: show.ref.itemId, seasonId: nil)
+        #expect(after.count == 4 && before.allSatisfy { old in after.contains { $0.id == old.id && $0.index == old.index } })
+        let doubtful = try #require(after.first { $0.index == nil })
+        #expect(try await client.playbackSource(for: before[2], startPosition: nil, audioStream: nil, subtitleStream: nil).url.path.contains("Season 1"))
+        // Nothing to mark: it has no number.
+        scratch.store.recordFinished(doubtful)
+        #expect(scratch.store.watchedEpisodes(subject: 1).isEmpty)
+        #expect(scratch.store.match(before[0])?.subject == 1)
+    }
+
+    /// "Show 10" is an episode because of "Show 01", also when that is long gone and everything is read anew.
+    @Test(arguments: [true, false]) func anEpisodeStaysOneWithoutTheOthers(isRaised: Bool) async throws {
+        let scratch = Scratch(), client = scratch.open()
+        for number in 1...11 { scratch.add("Some Show \(number < 10 ? "0" : "")\(number).mkv") }
+        _ = try await client.scan()
+        let show = try #require(try await client.all().first)
+        let last = try await client.episodes(seriesId: show.ref.itemId, seasonId: nil).suffix(2).map(\.id)
+        for number in 1...9 { scratch.remove("Some Show 0\(number).mkv") }
+        _ = try await client.scan()
+        if isRaised { await client.book.change { $0.version -= 1 } } else {
+            try Data("broken".utf8).write(to: scratch.home.appendingPathComponent("library/index.json"))
+        }
+        let later = scratch.open()
+        _ = try await later.scan()
+        #expect(try await later.episodes(seriesId: show.ref.itemId, seasonId: nil).map(\.id) == last)
+    }
+
+    @Test func filmsWithoutANameAreApart() async throws {
+        let scratch = Scratch(), client = scratch.open()
+        for show in ["甲剧", "乙剧"] { scratch.add("\(show)/剧场版.mkv") }
+        _ = try await client.scan()
+        let groups = await client.groups(isOpen: false, words: "")
+        #expect(groups.count == 2 && Set(groups.map(\.id)).count == 2)
+        try await client.assign(try #require(groups.first).id, .show(5, "甲", 1, "2020-01-01", platform: "剧场版"), start: nil)
+        #expect(try await client.all([.movie]).compactMap { scratch.store.match($0)?.subject } == [5])
+    }
+
     /// Someone with films and series only has nothing to decide.
     @Test func ordinaryFilmsAndSeriesAreNotOpen() async throws {
         let lookup = FakeLookup(frieren), scratch = Scratch(), client = scratch.open(lookup)

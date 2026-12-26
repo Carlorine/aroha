@@ -101,6 +101,24 @@ private struct Shelves {
         #expect(all.shelf.shows.first?.seasons.first.flatMap { all.index.match($0.key)?.subject } == 6)
     }
 
+    /// What was one show by mistake comes apart: the name that stays keeps the id, the other one gets its own.
+    @Test func aWorkTakenForAnotherGetsItsOwnShow() throws {
+        var all = Shelves()
+        all.scan("Show/01.mkv", "Show/02.mkv", "Show/Arc 27.mkv", "Show/Arc 28.mkv")
+        var folder = try #require(all.index.folders["Show"])
+        for place in folder.files.indices { folder.files[place].name = LibraryName(title: "Show", episode: place + 1, isEpisode: true) }
+        all.index = LibraryIndex()
+        all.index.take(["Show": folder])
+        let id = all.show("Show/01.mkv")
+        #expect(all.shelf.shows.count == 1 && id != nil)
+        all.index.version -= 1
+        for place in folder.files.indices where folder.files[place].path.contains("Arc") { folder.files[place].name.title = "Show Arc" }
+        all.index.take(["Show": folder])
+        #expect(all.show("Show/01.mkv") == id)
+        let arc = all.show("Show/Arc 27.mkv")
+        #expect(arc != nil && arc != id && all.show("Show/Arc 28.mkv") == arc)
+    }
+
     /// The decisions aren't in the file that a new version or a broken disk may throw away.
     @Test func decisionsAreApartFromTheIndex() throws {
         var all = Shelves()

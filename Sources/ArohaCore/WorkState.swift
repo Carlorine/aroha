@@ -204,6 +204,20 @@ struct WorkState: Sendable {
     }
 }
 
+/// A season or film of a library, with every link it has. None: it has no subject.
+struct SettledPlace: Sendable {
+    struct Link: Hashable, Sendable {
+        var subject: Int
+        var title: String?
+        /// nil: all of them.
+        var episodes: ClosedRange<Int>?
+        var offset = 0
+    }
+    var place: WorkPlace
+    var title: String
+    var links: [Link]
+}
+
 /// One change: the new state and the rows that make it last. Nothing is visible until both are done.
 struct WorkDraft {
     var state: WorkState
@@ -402,6 +416,19 @@ struct WorkDraft {
         }
         if episodes == nil, origin == .server || origin == .saved { keepChoice(place, at: date) }
         return true
+    }
+
+    mutating func settle(_ place: SettledPlace, at date: Date) {
+        let own = state.index.active(place.place.key).filter { !$0.isIdentity && $0.season == place.place.season && $0.origin != .manual }
+        let isSame = own.count == place.links.count && place.links.allSatisfy { link in
+            own.contains { state.index.subject($0) == link.subject && $0.episodes == link.episodes && $0.offset == link.offset }
+        }
+        guard !isSame, state.index.correction(place.place) == nil else { return }
+        for row in own { retire(row, at: date) }
+        for link in place.links {
+            _ = self.link(place.place, subject: link.subject, origin: .server, title: state.index.work(subject: link.subject) == nil ? link.title : nil,
+                          seriesTitle: place.title, seriesIDs: [:], episodes: link.episodes, offset: link.offset, at: date)
+        }
     }
 
     private mutating func recordServer(_ query: WorkQuery, subject: Int, at date: Date) {

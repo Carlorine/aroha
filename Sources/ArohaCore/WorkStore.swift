@@ -106,6 +106,14 @@ public final class WorkStore: @unchecked Sendable {
         }
     }
 
+    /// All that is known about seasons and films of files without a server. Nothing found out earlier stays beside it, so a
+    /// link that was wrong is gone at once. Only a correction made on a page stands above.
+    func settle(_ places: [SettledPlace]) {
+        change { draft in
+            for place in places { draft.settle(place, at: Date()) }
+        }
+    }
+
     /// Links a season (or film) to a subject. With `episodes` only that part of it, as a detail of the season's link:
     /// `origin` then counts only when the season has none. false: refused, another link stands.
     @discardableResult
