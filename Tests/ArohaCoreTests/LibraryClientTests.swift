@@ -6,9 +6,10 @@ private let start = Date(timeIntervalSince1970: 1_790_000_000)
 
 private final class Scratch {
     let home = FileManager.default.temporaryDirectory.appendingPathComponent("aroha-library-\(UUID().uuidString)")
-    var root: URL { home.appendingPathComponent("disk") }
+    let root: URL
     let store: WorkStore
-    init() {
+    init(_ name: String = "disk") {
+        root = home.appendingPathComponent(name)
         store = WorkStore(fileURL: home.appendingPathComponent("works.sqlite"))
         try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
@@ -148,6 +149,22 @@ private extension LibraryClient {
         // Nobody is waiting to be told.
         #expect(scratch.store.pending().isEmpty)
         #expect(try await !client.matchNew())
+    }
+
+    /// Names without a release group say nothing about anime. The folder that was added does.
+    @Test(arguments: [("番剧", true), ("disk", false)]) func theSourcesOwnFolderSaysThatItIsAnime(name: String, isMatched: Bool) async throws {
+        let scratch = Scratch(name), client = scratch.open(FakeLookup(frieren))
+        for number in 1...3 { scratch.add("葬送的芙莉莲/葬送的芙莉莲 - 0\(number).mkv") }
+        _ = try await client.scan()
+        _ = try await client.matchNew()
+        let show = try #require(try await client.all().first)
+        #expect((client.imageURL(for: show, kind: .primary) == LocalShows.cover(1)) == isMatched)
+    }
+
+    @Test(arguments: [(ServerKind.smb, "smb://nas/video/%E5%8A%A8%E6%BC%AB", true), (.webdav, "https://nas/dav/Anime/", true),
+                      (.webdav, "https://anime.example.com", false), (.webdav, "https://anime.example.com/films", false)])
+    func onlyTheFolderOfAnAddressCounts(kind: ServerKind, url: String, isAnime: Bool) {
+        #expect(LibraryClient.isAnime(ServerAccount(id: "x", kind: kind, name: "", url: url, userId: "", userName: nil, tokenRef: nil)) == isAnime)
     }
 
     /// More files than its subject has episodes, and nothing that follows it.

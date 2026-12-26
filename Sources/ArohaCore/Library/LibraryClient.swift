@@ -2,13 +2,14 @@ import Foundation
 
 /// A library's index and what is made of it. Everything that takes long happens here, off the main thread.
 actor LibraryBook {
-    private let file: URL, keptFile: URL
+    private let file: URL, keptFile: URL, isAnime: Bool
     private var known: (index: LibraryIndex, shelf: LibraryShelf)?
     /// The library was removed or got another address. Whatever still runs writes nothing any more.
     private(set) var isClosed = false
     func close() { isClosed = true }
 
-    init(_ home: URL) {
+    init(_ home: URL, isAnime: Bool) {
+        self.isAnime = isAnime
         file = home.appendingPathComponent("index.json")
         keptFile = home.appendingPathComponent("kept.json")
     }
@@ -28,7 +29,7 @@ actor LibraryBook {
                 try? FileManager.default.moveItem(at: keptFile, to: keptFile.appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970))"))
             }
         }
-        let found = (index, LibraryShelf(index))
+        let found = (index, LibraryShelf(index, isAnime: isAnime))
         known = found
         return found
     }
@@ -45,7 +46,7 @@ actor LibraryBook {
         let old = read().index
         var index = old
         work(&index)
-        let found = (index, LibraryShelf(index))
+        let found = (index, LibraryShelf(index, isAnime: isAnime))
         known = found
         guard !isClosed else { return found }
         do {
@@ -80,7 +81,7 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
 
     init(account: ServerAccount, files: any LibraryFiles, home: URL, store: WorkStore, lookup: any LibraryLookup, downloads: LocalShows = .shared) {
         self.account = account; self.files = files; self.home = home; self.store = store; self.downloads = downloads
-        book = LibraryBook(home)
+        book = LibraryBook(home, isAnime: Self.isAnime(account))
         matcher = LibraryMatcher(lookup: lookup)
     }
 
@@ -91,6 +92,12 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
     }
 
     static func home(_ id: String) -> URL { ArohaPaths.appSupport.appendingPathComponent("Library/\(id)", isDirectory: true) }
+
+    /// Whether the source's own folder says so, as one inside it would: 「番剧」, "Anime". The name of a host says nothing.
+    static func isAnime(_ account: ServerAccount) -> Bool {
+        let address = account.kind == .folder ? URL(fileURLWithPath: account.url, isDirectory: true) : URL(string: account.url)
+        return LibraryName.animeFolder.matches(address?.lastPathComponent ?? "")
+    }
 
     static func files(_ account: ServerAccount, password: String) -> (any LibraryFiles)? {
         switch account.kind {

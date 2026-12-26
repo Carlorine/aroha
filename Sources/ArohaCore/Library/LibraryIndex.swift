@@ -279,18 +279,21 @@ struct LibraryShelf: Sendable {
     private(set) var showPlaces: [String: Int] = [:], filmPlaces: [String: Int] = [:]
     /// Unnumbered episodes by id.
     private(set) var loose: [String: (show: Int, season: Int)] = [:]
+    /// The source itself is a folder for anime, and so is everything in it.
+    private var isAnime = false
 
     func show(_ id: String) -> Show? { showPlaces[id].map { shows[$0] } }
     func film(_ id: String) -> Film? { filmPlaces[id].map { films[$0] } }
 
     init() {}
 
-    init(_ index: LibraryIndex) {
+    init(_ index: LibraryIndex, isAnime: Bool = false) {
+        self.isAnime = isAnime
         var groups: [String: [LibraryFile]] = [:]
         for file in index.folders.values.lazy.flatMap(\.files) {
             if file.name.isEpisode { groups[index.home(file), default: []].append(file) } else { films.append(Self.film(file, index)) }
         }
-        shows = groups.map { key, files in Self.show(key, files, index) }.sorted { $0.id < $1.id }
+        shows = groups.map { key, files in Self.show(key, files, index, isAnime: isAnime) }.sorted { $0.id < $1.id }
         films.sort { $0.id < $1.id }
         for (place, show) in shows.enumerated() {
             showPlaces[show.id] = place
@@ -301,7 +304,7 @@ struct LibraryShelf: Sendable {
         for (place, film) in films.enumerated() { filmPlaces[film.id] = place }
     }
 
-    private static func show(_ key: String, _ files: [LibraryFile], _ index: LibraryIndex) -> Show {
+    private static func show(_ key: String, _ files: [LibraryFile], _ index: LibraryIndex, isAnime: Bool) -> Show {
         let id = "s" + LibraryIndex.hash(key), files = files.sorted { $0.path < $1.path }
         var seasons: [Int: [String: Episode]] = [:]
         for file in files.sorted(by: { ($0.date, $0.path) < ($1.date, $1.path) }) {
@@ -341,7 +344,7 @@ struct LibraryShelf: Sendable {
             return [(folder as NSString).deletingLastPathComponent, folder]
         }).filter { !$0.isEmpty }.sorted { ($0.count, $0) < ($1.count, $1) }
         return Show(id: id, title: title, others: others, part: part, year: files.compactMap(\.name.year).first ?? match?.year,
-                    isAnime: files.contains(where: \.name.isAnime), seasons: list,
+                    isAnime: isAnime || files.contains(where: \.name.isAnime), seasons: list,
                     image: folders.lazy.compactMap { folder in poster(in: index.folders[folder], folder) }.first,
                     added: files.map(\.date).max() ?? .distantPast,
                     words: ([title, first.title] + others + files.flatMap { [$0.name.folder, $0.name.alias].compactMap { $0 } })
@@ -402,7 +405,7 @@ struct LibraryShelf: Sendable {
     /// Only films that are kept or named like anime are looked up: a big film library would ask thousands of times.
     func query(_ film: Film, always: Bool = false) -> LibraryQuery? {
         let name = film.file.name
-        guard always || name.isAnime || name.title.contains(/[\u{3040}-\u{30FF}]|剧场版|劇場版/) else { return nil }
+        guard always || isAnime || name.isAnime || name.title.contains(/[\u{3040}-\u{30FF}]|剧场版|劇場版/) else { return nil }
         return LibraryQuery(titles: [name.title] + name.others, year: name.year, isFilm: true, isAnime: true)
     }
 }
