@@ -195,7 +195,7 @@
         "config": []
       },
       "path": "modules/speech-subtitles.arohaplugin",
-      "sha256": "4d5eacc47fd9ed88deaaa78b860f7c94dfff149d799a6e20db963bbc748c0bfe"
+      "sha256": "9dba21a64ef08b62bc2d5726f15ebb8d92100b2e5df8b90021af65851e372dd4"
     },
     {
       "manifest": {
@@ -251,7 +251,7 @@
         "config": []
       },
       "path": "modules/subtitle-translate.arohaplugin",
-      "sha256": "23d211024bd6579bbd7dd19b4e4d7b61a0b58ca66ddd613103e956904f9a1ea6"
+      "sha256": "e2249f27762a610652ea94e968a67ba19371e30bb879955fc03c766eafc5df69"
     }
   ]
 }
