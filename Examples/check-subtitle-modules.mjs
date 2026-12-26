@@ -210,7 +210,7 @@ const checks = {
     await next.event("started");
     assert.equal(next.chats.length + next.reads, 0);
     assert.equal(next.last.cues[3].text, p.last.cues[3].text);
-    assert.equal(next.last.select, undefined, "whether it is shown is the viewer's choice");
+    assert.equal(next.last.select, "primary");
 
     const other = new Player(translate, p.kept);
     other.film = "s/2";
@@ -219,8 +219,49 @@ const checks = {
     assert.equal(other.added.length, 0);
   },
 
-  async "a track the viewer switched off stays off"() {
+  async "a finished track comes back the way the viewer left it"() {
     for (const [script, button, again] of [[translate, "翻译", "重新翻译"], [speech, "识别", "重新识别"]]) {
+      const p = new Player(script), own = () => p.tracks.find((track) => track.own), changed = () => { p.changed.forEach((f) => f()); return settle(); };
+      const relaunched = async () => { const next = new Player(script, p.kept); await next.event("started"); assert.equal(next.added.length, 1); return next.added[0].select; };
+      p.subtitle(cues(300));
+      p.duration = 1200;
+      p.hear = ({ from }) => ({ segments: [{ start: from + 1, end: from + 3, text: `line at ${from}`, noSpeech: 0, quiet: false }] });
+      p.tap(button);
+      await until(() => p.added.length > 0);
+      assert(own().selected);
+      await p.finish();
+      assert.equal(p.added.filter((track) => track.select).length, 1, "growing never moves it");
+      await changed();
+      assert.equal(await relaunched(), "primary");
+
+      Object.assign(own(), { selected: false, secondary: true });
+      await changed();
+      assert.equal(await relaunched(), "secondary");
+      // Asked for again, it stays where it is.
+      p.added = [];
+      p.tap(again);
+      await until(() => p.added.length > 0);
+      await p.finish();
+      assert(p.added.every((track) => !track.select));
+
+      Object.assign(own(), { secondary: false });
+      await changed();
+      assert.equal(await relaunched(), undefined);
+
+      // The film ends: the track is gone, but nobody switched it off.
+      own().selected = true;
+      await changed();
+      own().selected = false;
+      p.changed.forEach((f) => f());
+      p.tracks = [];
+      p.changed.forEach((f) => f());
+      await p.event("ended");
+      assert.equal(await relaunched(), "primary");
+    }
+  },
+
+  async "switched off while it grows, it stays off"() {
+    for (const [script, button] of [[translate, "翻译"], [speech, "识别"]]) {
       const p = new Player(script);
       p.subtitle(cues(300));
       p.duration = 1200;
@@ -228,20 +269,13 @@ const checks = {
       p.tap(button);
       await until(() => p.added.length > 0);
       const own = p.tracks.find((track) => track.own);
-      assert(own.selected);
       own.selected = false;
+      p.changed.forEach((f) => f());
       await p.finish();
       assert(!own.selected && p.added.length > 2);
-      if (script === translate) p.part("双语").onChange(true);
-      assert(!own.selected);
       const next = new Player(script, p.kept);
       await next.event("started");
-      assert.equal(next.added.length, 1);
-      assert(next.added.every((track) => !track.select));
-      // Another click asks for it again.
-      p.tap(again);
-      await until(() => own.selected);
-      await p.finish();
+      assert.equal(next.last.select, undefined);
     }
   },
 
@@ -324,6 +358,11 @@ const checks = {
     p.answer = (lines) => ({ lines: Object.fromEntries(Object.entries(lines).map(([n, text]) => [n, "EN " + text.length])) });
     p.tap("翻译");
     await p.finish();
+    // Left off: nothing comes back, in no language.
+    const off = new Player(translate, p.kept);
+    off.comments = p.comments;
+    await off.event("started");
+    assert.equal(off.replaced, null);
     p.kept.settings.comments = true;
 
     const next = new Player(translate, p.kept);

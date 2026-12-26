@@ -220,21 +220,24 @@ function publish(work) {
 }
 
 const recordKey = (id) => "film:" + hash(id);
+/** 影片只记最近一份译完的，和它显示在哪里。 */
+const remember = (work) => aroha.cache.set(recordKey(work.film), { result: resultKey(work), target: work.target.value, slot: work.slot });
 const resultKey = (work) => `text:${VERSION}:${hash(work.film)}:${work.print}:${work.target.value}`;
 
-/** 存下译到哪里，重开时接着用。影片只记最近一份译完的。 */
+/** 存下译到哪里，重开时接着用。 */
 async function save(work) {
   try {
     const { cues, names, kept, print, origin } = work, done = { ...work.old, ...work.done };
     const finished = cues.every((_, i) => done[i] !== undefined);
     await aroha.cache.set(resultKey(work), { cues: cues.map((c) => [c.start, c.end, c.text]), done, names, kept, finished, print, origin });
-    if (finished) await aroha.cache.set(recordKey(work.film), { result: resultKey(work), target: work.target.value });
+    if (finished) await remember(work);
   } catch (error) { aroha.log("cache: " + error.message); }
 }
 
 const makeWork = (id, to) => ({
   film: id, target: to, title: aroha.player.title ?? "", cues: [], done: {}, old: null, names: {}, kept: 0, finished: false,
   busy: new Set(), useless: 0, refusal: "", begun: false, stopped: false, running: false, shown: false, source: null, origin: "", print: "",
+  slot: "off",
 });
 
 function fill(work, stored) {
@@ -380,7 +383,7 @@ async function start(source, again) {
   film = id;
   const own = ++round, tasks = [], works = [], before = job;
   if (source) {
-    job = Object.assign(makeWork(id, to), { source: source.id, origin: originOf(source), running: true, select: "primary" });
+    job = Object.assign(makeWork(id, to), { source: source.id, origin: originOf(source), running: true, ...place() });
     works.push(job);
     tasks.push(translateSubtitle(job, before, again));
   }
@@ -407,13 +410,35 @@ function stop() {
   aroha.ai.cancel();
 }
 
+const ownTrack = () => aroha.subtitles.list().find((track) => track.own === TRACK);
+const slotOf = (track) => track.selected ? "primary" : track.secondary ? "secondary" : "off";
+
+/** 用户点了翻译就要看到它，已经显示着的留在原处。 */
+function place() {
+  const own = ownTrack(), slot = own ? slotOf(own) : "off";
+  return slot === "off" ? { slot: "primary", select: "primary" } : { slot };
+}
+
+let settling = 0;
+/** 记住用户把译文放在哪里、有没有关掉。换片和停用时轨道会消失，那不是用户关的，所以等它停下来，还在列表里才算。 */
+function watchSlot() {
+  clearTimeout(settling);
+  const own = round;
+  settling = setTimeout(async () => {
+    const track = own === round && ownTrack();
+    if (!track || !job?.shown || job.slot === slotOf(track)) return;
+    job.slot = slotOf(track);
+    if (job.finished) await remember(job).catch((error) => aroha.log("cache: " + error.message));
+  }, 500);
+}
+
 function leave() {
   stop();
   round += 1;
   film = null; job = null; comments = null; chosen = null; left = null; problem = "";
 }
 
-/** 以前译完过的直接加进轨道，不发请求。要不要显示由用户选。 */
+/** 以前译完过的直接放回上次的位置，不发请求。上次关掉了就只列在轨道里。 */
 async function restore() {
   const id = aroha.player.film;
   if (!id || id === film) return;
@@ -426,6 +451,8 @@ async function restore() {
   if (own !== round || !stored?.finished) return;
   job = makeWork(id, to);
   fill(job, stored);
+  job.slot = record.slot;
+  if (job.slot !== "off") job.select = job.slot;
   publish(job);
 }
 
@@ -434,7 +461,7 @@ aroha.onPlayback((event) => {
   else if (event.type === "started") restore();
 });
 
-aroha.subtitles.onChange(redraw);
+aroha.subtitles.onChange(() => { watchSlot(); redraw(); });
 
 // 弹幕比字幕晚到，换一个来源也会重新来过。
 aroha.danmaku.onChange(() => { left = null; recall(); redraw(); });

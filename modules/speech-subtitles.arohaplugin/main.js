@@ -190,18 +190,20 @@ function publish(work) {
   work.select = undefined;
 }
 
-/** 影片只记最近一份识别完的。 */
+/** 影片只记最近一份识别完的，和它显示在哪里。 */
+const remember = (work) => aroha.cache.set(recordKey(work.film), { language: work.language.value, slot: work.slot });
+
 async function save(work) {
   try {
     const { heard, length, finished } = work.old ?? work;
     await aroha.cache.set(resultKey(work), { segments: known(work), heard, length, track: work.track, finished });
-    if (finished) await aroha.cache.set(recordKey(work.film), { language: work.language.value });
+    if (finished) await remember(work);
   } catch (error) { aroha.log("cache: " + error.message); }
 }
 
 const makeWork = (id, spokenLanguage) => ({
   film: id, language: spokenLanguage, segments: [], heard: [], length: aroha.player.duration, track: null, old: null,
-  finished: false, running: false, stopped: false,
+  finished: false, running: false, stopped: false, slot: "off",
 });
 
 function fill(work, { segments, heard, length, track, finished }) {
@@ -241,7 +243,7 @@ async function start(again) {
   if (job?.running || !aroha.player.film) return;
   problem = "";
   const before = job;
-  const work = Object.assign(makeWork(aroha.player.film, language()), { running: true, select: "primary", old: again ? before : null });
+  const work = Object.assign(makeWork(aroha.player.film, language()), { running: true, old: again ? before : null, ...place() });
   film = work.film;
   job = work;
   redraw();
@@ -270,12 +272,36 @@ function stop() {
   aroha.ai.cancel();
 }
 
+const ownTrack = () => aroha.subtitles.list().find((track) => track.own === TRACK);
+const slotOf = (track) => track.selected ? "primary" : track.secondary ? "secondary" : "off";
+
+/** 用户点了识别就要看到它，已经显示着的留在原处。 */
+function place() {
+  const own = ownTrack(), slot = own ? slotOf(own) : "off";
+  return slot === "off" ? { slot: "primary", select: "primary" } : { slot };
+}
+
+let settling = 0;
+/** 记住用户把它放在哪里、有没有关掉。换片和停用时轨道会消失，那不是用户关的，所以等它停下来，还在列表里才算。 */
+function watchSlot() {
+  clearTimeout(settling);
+  const own = job;
+  settling = setTimeout(async () => {
+    const track = own && own === job && own.film === aroha.player.film && ownTrack();
+    if (!track || own.slot === slotOf(track)) return;
+    own.slot = slotOf(track);
+    if (own.finished) await remember(own).catch((error) => aroha.log("cache: " + error.message));
+  }, 500);
+}
+
+aroha.subtitles.onChange(watchSlot);
+
 function leave() {
   stop();
   film = null; job = null; problem = "";
 }
 
-/** 以前识别完的直接加进轨道，不发请求。要不要显示由用户选。 */
+/** 以前识别完的直接放回上次的位置，不发请求。上次关掉了就只列在轨道里。 */
 async function restore() {
   const id = aroha.player.film;
   if (!id || id === film) return;
@@ -287,6 +313,8 @@ async function restore() {
   const work = makeWork(id, known), stored = await aroha.cache.get(resultKey(work));
   if (aroha.player.film !== id || job || !stored?.finished) return;
   fill(work, stored);
+  work.slot = record.slot;
+  if (work.slot !== "off") work.select = work.slot;
   job = work;
   publish(work);
   redraw();
