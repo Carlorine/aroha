@@ -58,9 +58,22 @@ final class BangumiStore {
         return t
     }
     var connected: Bool { user != nil }
-    var api: BangumiAPI { BangumiAPI(token: token) }
+    var api: BangumiAPI { BangumiAPI(token: token, web: web) }
 
-    private init() {}
+    @ObservationIgnored private let works: WorkStore
+    @ObservationIgnored private let web: URLSession
+    /// A test's store leaves the files alone.
+    @ObservationIgnored private let isOnDisk: Bool
+
+    private init() { (works, web, isOnDisk) = (.shared, .shared, true) }
+
+    /// Signed in, with these marks as if they came from the file.
+    init(works: WorkStore, web: URLSession, account: String, waiting: Data) throws {
+        (self.works, self.web, isOnDisk) = (works, web, false)
+        loaded = true
+        (tokenCache, user, lastUser) = (.some("test"), account, account)
+        loadPending(try JSONDecoder().decode([PendingMark].self, from: waiting))
+    }
 
     /// Reads the disk caches once synchronously (lightweight fallback).
     func loadFromDisk() {
@@ -176,7 +189,7 @@ final class BangumiStore {
         lastWatchingFetch = .distantPast
         detailRevision &+= 1
         noted = [:]
-        WorkStore.shared.forgetBangumi()
+        works.forgetBangumi()
         watching = []
         lastSync = nil
         watchingError = nil
@@ -274,7 +287,7 @@ final class BangumiStore {
             watching = list
             hasWatching = true
             lastWatchingFetch = Date()
-            Self.saveWatchingCache(list)
+            if isOnDisk { Self.saveWatchingCache(list) }
         case .unauthorized:
             watchingError = Self.refusedToken
         case .http, .offline:
@@ -319,9 +332,18 @@ final class BangumiStore {
         if index.entries.isEmpty { Task { await index.refresh() } }
         var known = watching.first { $0.id == subject }
         if known == nil { known = await api.subject(subject) }
-        guard let known, let hit = index.match(known), !Task.isCancelled,
-              let season = await index.season(for: hit, subject: known) else { return nil }
-        return LibraryLocation(serverId: hit.serverId, itemId: hit.series, seasonId: season.id)
+        guard let known, let copy = await copy(of: known) else { return nil }
+        return LibraryLocation(serverId: copy.hit.serverId, itemId: copy.hit.series, seasonId: copy.season)
+    }
+
+    /// The first copy whose season is certain.
+    func copy(of subject: BangumiSubject) async -> (hit: BangumiLibraryIndex.Hit, season: String)? {
+        let index = BangumiLibraryIndex.shared
+        for hit in BangumiLibraryIndex.certainFirst(index.matches(subject)) {
+            if let season = await index.season(for: hit, subject: subject) { return (hit, season.id) }
+            if Task.isCancelled { break }
+        }
+        return nil
     }
 
     // MARK: Series ↔ subject (`WorkStore`; `bangumi_map.json` is only read)
@@ -353,19 +375,19 @@ final class BangumiStore {
     }
 
     private func match(_ ref: BangumiSeriesRef, episode: Int? = nil) -> WorkMatch? {
-        WorkStore.shared.match(ref.item(episode: episode))
+        works.match(ref.item(episode: episode))
     }
 
     /// The subject already linked to this season, without asking anyone.
     func savedSubject(_ ref: BangumiSeriesRef) -> Int? {
-        if WorkStore.shared.hasCorrection(ref.place) { return match(ref)?.subject }
+        if works.hasCorrection(ref.place) { return match(ref)?.subject }
         return match(ref)?.subject ?? legacySubject(ref.place)
     }
 
     @discardableResult
     private func link(_ ref: BangumiSeriesRef, subject: Int, origin: LinkOrigin, title: String? = nil,
                       episodes: ClosedRange<Int>? = nil, offset: Int = 0) -> Bool {
-        WorkStore.shared.link(ref.place, subject: subject, origin: origin, title: title, seriesTitle: ref.series,
+        works.link(ref.place, subject: subject, origin: origin, title: title, seriesTitle: ref.series,
                               seriesIDs: ref.seriesIDs ?? [:], episodes: episodes, offset: offset)
     }
 
@@ -374,7 +396,7 @@ final class BangumiStore {
         guard ref.season > 0 else { return false }
         if let saved = savedSubject(ref) { return saved == subject.id }
         // A library leaves open what it isn't sure of, and that is for the user to decide.
-        guard ItemRef.isServer(ref.serverId), !WorkStore.shared.hasCorrection(ref.place) else { return false }
+        guard ItemRef.isServer(ref.serverId), !works.hasCorrection(ref.place) else { return false }
         return link(ref, subject: subject.id, origin: .title, title: subject.display)
     }
 
@@ -385,13 +407,13 @@ final class BangumiStore {
     }
 
     func undoCorrection(_ ref: BangumiSeriesRef) async {
-        guard WorkStore.shared.undoCorrection(ref.place) else { return }
+        guard works.undoCorrection(ref.place) else { return }
         await relinked()
     }
 
     /// 不是这部: the season becomes its own work, without a subject, until corrected or undone.
     func split(_ ref: BangumiSeriesRef) async {
-        guard WorkStore.shared.split(ref.place) != nil else { return }
+        guard works.split(ref.place) != nil else { return }
         await relinked()
     }
 
@@ -403,7 +425,7 @@ final class BangumiStore {
 
     /// An entry that names no server is taken over once. After an undo it must not come back.
     private func takeOverLegacy(_ s: BangumiSeriesRef) {
-        let store = WorkStore.shared, place = s.place
+        let store = works, place = s.place
         guard let id = legacySubject(place) else { return }
         let rows = store.work(subject: id).map { store.aliases(of: $0.id) } ?? []
         let value = "\(place.server)/\(place.series)"
@@ -415,7 +437,7 @@ final class BangumiStore {
     /// then a search. Search may return nil: a same-title result for another season must not receive a playback mark.
     func subject(_ s: BangumiSeriesRef, episode: Int?) async -> Int? {
         guard s.season > 0 else { return nil }
-        let store = WorkStore.shared, place = s.place
+        let store = works, place = s.place
         if store.hasCorrection(place) { return match(s, episode: episode)?.subject }
         // A library has matched its files by stricter rules, and what it left open is the user's to decide.
         guard ItemRef.isServer(s.serverId) else { return match(s, episode: episode)?.subject }
@@ -443,7 +465,7 @@ final class BangumiStore {
         guard let sid = await subject(s, episode: nil) else { return nil }
         if token != nil, user == nil { await refreshUser() }
         if let info = await api.info(subject: sid, user: user) {
-            WorkStore.shared.rename(subject: sid, title: info.title, year: info.year)
+            works.rename(subject: sid, title: info.title, year: info.year)
             return info
         }
         guard let cached = watching.first(where: { $0.id == sid }) else { return nil }
@@ -492,7 +514,7 @@ final class BangumiStore {
         }
         pass.listings[subject] = out
         if let list = out.episodes, pass.session == token {
-            WorkStore.shared.noteBangumi(subject: subject, watched: Set(list.filter(\.watched).map(\.ep)), known: Set(list.map(\.ep)))
+            works.noteBangumi(subject: subject, watched: Set(list.filter(\.watched).map(\.ep)), known: Set(list.map(\.ep)))
         }
         return out
     }
@@ -557,7 +579,7 @@ final class BangumiStore {
             guard let known = named[subject] else { return looked[subject] = Date(timeIntervalSinceNow: -240) }
             let places = Set([known.nameCN, known.name].filter { !$0.isEmpty }.flatMap { name in
                 let (title, season) = BangumiAPI.splitSeason(name)
-                return WorkStore.shared.unlinked(title: title, season: season)
+                return works.unlinked(title: title, season: season)
             })
             guard !places.isEmpty else { return }
             guard let chapters = await api.publicEpisodes(subject: subject)?.map(\.chapter) else {
@@ -597,7 +619,9 @@ final class BangumiStore {
         let linked = match(ref, episode: number)
         // Files without a server were tied to their chapters when they were found. Which of them are there says nothing.
         if !ItemRef.isServer(ref.serverId) {
-            let ep = linked?.subject == subject ? linked?.episode ?? number : number
+            // The link has changed while the list was read.
+            guard linked?.subject == subject else { return .unsure }
+            let ep = linked?.episode ?? number
             guard let episode = list.first(where: { $0.ep == ep }) else { return list.isEmpty ? .unsure : .absent(list.map(\.ep)) }
             return .chapter(subject, episode, isUser: read.isUser)
         }
@@ -723,7 +747,7 @@ final class BangumiStore {
     }
 
     private nonisolated static let pendingFile = "bangumi_pending_marks.json"
-    private func savePending() { CommunityFiles.write(pending, Self.pendingFile) }
+    private func savePending() { if isOnDisk { CommunityFiles.write(pending, Self.pendingFile) } }
 
     private func loadPending(_ marks: [PendingMark]) {
         pending = marks
@@ -752,7 +776,7 @@ final class BangumiStore {
             guard let ref = known, ref.season > 0 else { continue }
             // 不是这部, or files nobody could name: nothing on Bangumi to mark.
             if match(ref, episode: episode)?.subject == nil,
-               !ItemRef.isServer(ref.serverId) || WorkStore.shared.hasCorrection(ref.place) { continue }
+               !ItemRef.isServer(ref.serverId) || works.hasCorrection(ref.place) { continue }
             let mark = PendingMark(ref: ref, episode: episode, added: change.date, attempts: 0, owner: account,
                                    watched: change.watched, chapter: BangumiRefs.bangumiId(item).flatMap { Int($0) })
             if let i = pending.firstIndex(where: { $0.id == mark.id && isMine($0) }) {
@@ -787,7 +811,8 @@ final class BangumiStore {
     private enum SendOutcome: Hashable { case done, drop, superseded, retry, submitted(Int) }
     private struct Settlement: Hashable { let place: WorkPlace; let outcome: SendOutcome; let note: String? }
     private struct Write: Hashable { let subject: Int; let watched: Bool }
-    private struct Ready { let mark: PendingMark; let ref: BangumiSeriesRef; let chapter: Int }
+    /// `ep`: the number of the chapter there.
+    private struct Ready { let mark: PendingMark; let ref: BangumiSeriesRef; let chapter: Int; let ep: Int }
     private enum Plan { case settled(SendOutcome, String?), write(Int, Ready) }
 
     private static func doneNote(_ watched: Bool) -> String { watched ? "已同步到 Bangumi" : "已在 Bangumi 取消看过" }
@@ -816,14 +841,15 @@ final class BangumiStore {
         var changed = false
         for (write, entries) in writes {
             // Replaced or corrected while the lists were read: the next round sends it.
-            let live = entries.filter {
-                pending.contains($0.mark) && match($0.ref, episode: $0.mark.episode)?.subject == write.subject
-            }
+            let live = entries.filter { holds($0, write.subject) }
+            again(entries.filter { !holds($0, write.subject) })
             guard !live.isEmpty else { continue }
             guard !Task.isCancelled, session == token, owner == user else { return changed }
             // Copies on two servers are one chapter here.
             let chapters = Set(live.map(\.chapter)).sorted()
-            let outcome = await api.setEpisodes(subject: write.subject, ids: chapters, watched: write.watched, user: owner)
+            let outcome = await api.setEpisodes(subject: write.subject, ids: chapters, watched: write.watched, user: owner) { [self] in
+                live.allSatisfy { holds($0, write.subject) }
+            }
             if case .sent = outcome { changed = true }
             guard session == token else { return changed }
             switch outcome {
@@ -838,6 +864,8 @@ final class BangumiStore {
                     settle([entry.mark], .submitted(entry.chapter), "已提交，等待 Bangumi 确认")
                 }
                 detailRevision &+= 1
+            case .outdated:
+                again(live)
             case .failed(let code):
                 // 401: token gone — keep it for after reconnecting; 5xx / 429: later. Other 4xx won't get better.
                 let retry = code == 401 || code == 429 || code >= 500
@@ -851,11 +879,22 @@ final class BangumiStore {
         return changed
     }
 
+    /// The library still says that this episode is that chapter.
+    private func holds(_ entry: Ready, _ subject: Int) -> Bool {
+        guard pending.contains(entry.mark), let now = match(entry.ref, episode: entry.mark.episode), now.subject == subject else { return false }
+        return ItemRef.isServer(entry.ref.serverId) || (now.episode ?? entry.mark.episode) == entry.ep
+    }
+
+    /// Files without a server have another subject or none as soon as their link changes, and nobody has to be asked.
+    private func again(_ entries: [Ready]) {
+        for entry in entries where !ItemRef.isServer(entry.ref.serverId) { attempted.remove(entry.mark.attempt) }
+    }
+
     private func plan(_ mark: PendingMark, _ pass: Pass) async -> Plan {
         let place = mark.ref.place, episode = mark.episode
         // Specials have no place in the main story.
         guard mark.ref.season > 0 else { return .settled(.superseded, nil) }
-        if let latest = WorkStore.shared.isWatched(at: place, episode: episode), latest != mark.wantsWatched {
+        if let latest = works.isWatched(at: place, episode: episode), latest != mark.wantsWatched {
             return .settled(.superseded, nil)
         }
         let ref = await completed(mark.ref, episode: episode, pass)
@@ -872,7 +911,8 @@ final class BangumiStore {
             // There is nothing the user could correct, so it must not wait for ever. Asked anew: a show can get longer,
             // and a mark that is dropped is lost.
             guard let total = await api.freshEpisodeTotal(subject: sid) else { return .settled(.retry, "待同步，连上 Bangumi 后自动重试") }
-            if BangumiChapters.isOutOfReach(ep: episode, known: known, total: total, waited: -mark.added.timeIntervalSinceNow) {
+            let ep = ItemRef.isServer(ref.serverId) ? episode : match(ref, episode: episode)?.episode ?? episode
+            if BangumiChapters.isOutOfReach(ep: ep, known: known, total: total, waited: -mark.added.timeIntervalSinceNow) {
                 return .settled(.drop, nil)
             }
             return .settled(.retry, "待同步，Bangumi 还没有这一集")
@@ -883,13 +923,13 @@ final class BangumiStore {
             let isSo = isUser ? found.watched == mark.wantsWatched : !mark.wantsWatched
             if isSo { return .settled(.done, Self.doneNote(mark.wantsWatched)) }
             if mark.submittedEpisodeId == found.id { return .settled(.retry, "已提交，等待 Bangumi 确认") }
-            return .write(subject, Ready(mark: mark, ref: ref, chapter: found.id))
+            return .write(subject, Ready(mark: mark, ref: ref, chapter: found.id, ep: found.ep))
         }
     }
 
     /// Adds what only the library knows (ids, other names), unless the season is settled without it.
     private func completed(_ ref: BangumiSeriesRef, episode: Int, _ pass: Pass) async -> BangumiSeriesRef {
-        if WorkStore.shared.hasCorrection(ref.place) { return ref }
+        if works.hasCorrection(ref.place) { return ref }
         if let linked = match(ref, episode: episode), linked.subject != nil, linked.origin <= .server { return ref }
         if let known = pass.refs[ref.place] { return known }
         let full = await BangumiRefs.completed(ref)
@@ -925,7 +965,7 @@ final class BangumiStore {
         guard case .sent = await api.setEpisodes(subject: sid, ids: [episode.id], watched: watched, user: owner),
               session == token else { return false }
         let now = Date()
-        WorkStore.shared.setWatched(subject: sid, episode: episode.ep, watched, at: now)
+        works.setWatched(subject: sid, episode: episode.ep, watched, at: now)
         detailRevision &+= 1
         await setOnServer(ref, subject: sid, chapter: episode.id, watched, at: now, Pass(session: session))
         await flushPending()
@@ -950,7 +990,7 @@ final class BangumiStore {
             copies.append(item)
         }
         guard !copies.isEmpty else { return }
-        WorkStore.shared.setWatched(copies, watched, at: date)
+        works.setWatched(copies, watched, at: date)
         await PlaybackLauncher.shared.syncWatched(server: ref.serverId)
     }
 }

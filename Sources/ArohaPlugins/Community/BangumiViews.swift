@@ -129,16 +129,21 @@ enum BangumiOpen {
     static func open(_ s: BangumiSubject, hit explicitHit: BangumiLibraryIndex.Hit? = nil, play: Bool = false) async -> String? {
         let index = BangumiLibraryIndex.shared
         if index.entries.isEmpty { await index.refresh() }
-        guard let hit = explicitHit ?? index.match(s) else { return "媒体库里没有「\(s.display)」" }
-        let seasonId: String? = await withTaskGroup(of: String?.self) { g in
-            g.addTask { await index.season(for: hit, subject: s)?.id }
+        let hits = index.matches(s)
+        guard let first = explicitHit ?? BangumiLibraryIndex.certainFirst(hits).first ?? hits.first else { return "媒体库里没有「\(s.display)」" }
+        let copy: (hit: BangumiLibraryIndex.Hit, season: String)? = await withTaskGroup(of: (BangumiLibraryIndex.Hit, String)?.self) { g in
+            g.addTask {
+                guard let hit = explicitHit else { return await BangumiStore.shared.copy(of: s) }
+                return await index.season(for: hit, subject: s).map { (hit, $0.id) }
+            }
             g.addTask { try? await Task.sleep(for: .seconds(4)); return nil }
             let first = await g.next() ?? nil
             g.cancelAll()
             return first
         }
-        if play, let seasonId { return await CommunityNav.playNext(serverId: hit.serverId, seriesId: hit.series, seasonId: seasonId) }
-        CommunityNav.open(serverId: hit.serverId, itemId: hit.series, seasonId: seasonId)
+        let hit = copy?.hit ?? first
+        if play, let season = copy?.season { return await CommunityNav.playNext(serverId: hit.serverId, seriesId: hit.series, seasonId: season) }
+        CommunityNav.open(serverId: hit.serverId, itemId: hit.series, seasonId: copy?.season)
         return nil
     }
 

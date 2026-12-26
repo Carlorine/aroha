@@ -272,6 +272,11 @@ final class BangumiLibraryIndex {
         return sorted
     }
 
+    /// The order in which copies are asked for their season. What a library has left open is the user's to decide.
+    nonisolated static func certainFirst(_ hits: [Hit]) -> [Hit] {
+        hits.filter(\.linked) + hits.filter { !$0.linked && ItemRef.isServer($0.serverId) }
+    }
+
     /// Preferred match (first server in user's server order).
     func match(_ s: BangumiSubject) -> Hit? {
         matches(s).first

@@ -67,6 +67,7 @@ struct BangumiAPI: Sendable {
     static let base = "https://api.bgm.tv"
     static let ua = "aroha/0.2 (https://aroha.win)"
     var token: String?
+    var web = URLSession.shared
 
     /// `fresh`: skip the URL cache for this one request.
     func request(_ path: String, method: String = "GET", body: [String: Any]? = nil, timeout: TimeInterval = 15,
@@ -83,7 +84,7 @@ struct BangumiAPI: Sendable {
             r.setValue("application/json", forHTTPHeaderField: "Content-Type")
             r.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (d, resp) = try await URLSession.shared.data(for: r)
+        let (d, resp) = try await web.data(for: r)
         return (d, (resp as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
@@ -262,18 +263,21 @@ struct BangumiAPI: Sendable {
         }
     }
 
-    /// `unread`: whether the subject is collected couldn't be read, which says nothing about the episodes.
-    enum WriteOutcome: Sendable { case sent, failed(Int), unread(Int), offline }
+    /// `unread`: whether the subject is collected couldn't be read, which says nothing about the episodes. `outdated`: they
+    /// aren't these any more.
+    enum WriteOutcome: Sendable { case sent, failed(Int), unread(Int), offline, outdated }
 
     /// Marks episodes of one subject 看过, or clears the mark. Marking first collects the subject as 在看 when it isn't
-    /// collected yet (never downgrades 看过); clearing never collects.
-    func setEpisodes(subject sid: Int, ids: [Int], watched: Bool, user: String) async -> WriteOutcome {
+    /// collected yet (never downgrades 看过); clearing never collects. `isStill` is asked right before anything is changed.
+    func setEpisodes(subject sid: Int, ids: [Int], watched: Bool, user: String, isStill: @MainActor () -> Bool = { true }) async -> WriteOutcome {
         if watched {
             guard let (_, state) = try? await request("/v0/users/\(user)/collections/\(sid)") else { return .offline }
+            guard await isStill() else { return .outdated }
             if state == 404 {
                 guard let (_, made) = try? await request("/v0/users/-/collections/\(sid)", method: "POST", body: ["type": 3])
                 else { return .offline }
                 guard (200..<300).contains(made) else { return .failed(made) }
+                guard await isStill() else { return .outdated }
             } else if !(200..<300).contains(state) {
                 return .unread(state)
             }
