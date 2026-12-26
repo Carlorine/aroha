@@ -44,13 +44,13 @@ public final class MediaCache: @unchecked Sendable {
     }
 
     deinit {
-        queue.sync {}
         readLock.lock()
         sqlite3_close_v2(readDB)
         readDB = nil
         readLock.unlock()
-        sqlite3_close_v2(writeDB)
-        writeDB = nil
+        // Never wait on `queue` (deinit may run on it); close after queued work that copied `writeDB`.
+        nonisolated(unsafe) let writer = writeDB
+        queue.async { sqlite3_close_v2(writer) }
     }
 
     // MARK: - Public API
