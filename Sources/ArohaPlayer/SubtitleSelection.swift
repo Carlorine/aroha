@@ -5,9 +5,10 @@ import ArohaCore
 /// Track numbers only identify streams in a single file. Save the two roles separately:
 /// a missing track in this episode must not erase either preference.
 struct SubtitleSelection {
+    /// nil: the viewer chose nothing there, and each film's own default counts.
     private struct Preference: Codable {
-        var bottom: Choice
-        var top: Choice
+        var bottom: Choice?
+        var top: Choice?
     }
 
     private enum Choice: Codable {
@@ -110,10 +111,12 @@ struct SubtitleSelection {
 
     mutating func remember(primary: Track?, secondary: Track?, editingPrimary: Bool) {
         guard let key = keys.first else { return }
-        var pair = preference ?? Preference(bottom: Choice(primary), top: Choice(secondary))
+        // A slot the viewer hasn't touched is known only by the track in it. An empty one is not one switched off: a
+        // module's subtitle may be there.
+        var pair = preference ?? Preference(bottom: primary.map { .track(Match($0)) }, top: secondary.map { .track(Match($0)) })
         if editingPrimary {
             pair.bottom = Choice(primary)
-            if let primary, pair.top.resolve(in: [primary]) != nil, secondary == nil { pair.top = .off }
+            if let primary, pair.top?.resolve(in: [primary]) != nil, secondary == nil { pair.top = .off }
         } else {
             pair.top = Choice(secondary)
         }
@@ -141,9 +144,9 @@ struct SubtitleSelection {
             remember(primary: newTrack, secondary: nil, editingPrimary: true)
         }
         guard let preference else { return nil }
-        let lower = preference.bottom.resolve(in: subtitles)
-        let upper = preference.top.resolve(in: subtitles.filter { $0.id != lower?.id })
-        if lower == nil && upper == nil, case .track = preference.bottom {
+        let lower = preference.bottom.map { $0.resolve(in: subtitles) } ?? primary
+        let upper = preference.top?.resolve(in: subtitles.filter { $0.id != lower?.id })
+        if lower == nil && upper == nil, case .track? = preference.bottom {
             // Neither saved language present. Let the source/global default take over for this file.
             return (primary?.id, nil)
         }

@@ -7,6 +7,10 @@ import ArohaCore
 final class PlayerSession {
     var subtitleSelection = SubtitleSelection()
     var generated = GeneratedSubtitles()
+    /// What mpv was last told to show in a subtitle slot, until it has answered. A track list it made before that says
+    /// nothing about it.
+    var slotRequests: [SubtitleSlot: (id: Int?, number: Int)] = [:]
+    var slotRequestCount = 0
     /// Subtitles being read for modules. They end with the film.
     var reads: [UUID: Task<[SubtitleCue], any Error>] = [:]
     func stopReads() { reads.values.forEach { $0.cancel() } }
@@ -160,9 +164,10 @@ public extension PlayerModel {
     /// Select the secondary subtitle track (`secondary-sid`), or nil to turn off dual subtitles.
     func selectSecondarySubtitle(_ id: Int?) {
         if let id, id == selectedSubtitle?.id { return }
-        secondarySubtitleId = id
-        rememberSubtitles(editingPrimary: false)
-        showSecondary(id)
+        let before = secondarySubtitle
+        session.generated.release(.secondary)
+        showSubtitle(id, in: .secondary)
+        rememberSubtitles(editingPrimary: false, before: before)
         if isPaused { redrawPausedFrame() }
     }
 
@@ -170,6 +175,7 @@ public extension PlayerModel {
     func resetSubtitleSelection() { restoreSubtitleSelection(reset: true) }
 
     private func restoreSubtitleSelection(reset: Bool = false) {
+        if reset { [SubtitleSlot.primary, .secondary].forEach { session.generated.release($0) } }
         let own = session.generated
         guard session.started, var desired = session.subtitleSelection
             .restore(tracks: tracks.filter { !own.isGenerated($0) }, reset: reset) else { return }
@@ -180,10 +186,9 @@ public extension PlayerModel {
         }
         guard desired.primary != selectedSubtitle?.id || desired.secondary != secondarySubtitleId else { return }
         // mpv rejects assigning a track to both slots. Release the previous upper track before swapping.
-        if secondarySubtitleId != nil { engine?.setProperty("secondary-sid", string: "no") }
-        engine?.setProperty("sid", string: desired.primary.map(String.init) ?? "no")
-        if desired.secondary != nil { showSecondary(desired.secondary) }
-        secondarySubtitleId = desired.secondary
+        if secondarySubtitleId != nil { showSubtitle(nil, in: .secondary) }
+        showSubtitle(desired.primary, in: .primary)
+        if let id = desired.secondary { showSubtitle(id, in: .secondary) }
         if isPaused { redrawPausedFrame() }
     }
 
@@ -327,6 +332,7 @@ extension PlayerModel {
         secondarySubtitleId = nil
         session.stopReads()
         session.generated.clear()
+        session.slotRequests = [:]
         session.subtitleSelection = SubtitleSelection(request: request)
         chapters = request.chapters
         session.chapterMarkers = Self.markers(fromChapters: request.chapters, duration: duration)
@@ -397,6 +403,7 @@ extension PlayerModel {
         secondarySubtitleId = nil
         session.stopReads()
         session.generated.clear()
+        session.slotRequests = [:]
         videoZoomMode = .fit
         controlsOverlayVisible = false
         controlsWindowHeight = 0
@@ -679,6 +686,7 @@ extension PlayerModel {
             default: break
             }
         }
+        if values["track-list"] != nil || values["secondary-sid"] != nil { keepSlotRequests() }
         if values["track-list"] != nil {
             settleGeneratedSubtitles()
             restoreSubtitleSelection()
@@ -893,24 +901,63 @@ extension PlayerModel {
         }
     }
 
+    /// Every change of a subtitle slot. It counts at once and until mpv has answered; then mpv's word does, also when it
+    /// could not show the track.
+    func showSubtitle(_ id: Int?, in slot: SubtitleSlot) {
+        session.slotRequestCount += 1
+        let number = session.slotRequestCount
+        session.slotRequests[slot] = (id, number)
+        keepSlotRequests()
+        guard let engine else {
+            session.slotRequests[slot] = nil
+            return
+        }
+        // Before the track goes there: mpv strips the upper subtitle of its looks, and a small line would come out large.
+        if slot == .secondary, let id,
+           !MpvUserConfig.parse(Settings.string(.mpvConf, default: "")).contains(where: { $0.0 == "secondary-sub-ass-override" }) {
+            let isOwn = session.generated.isGenerated(tracks.first { $0.kind == .subtitle && $0.id == id })
+            engine.setProperty("secondary-sub-ass-override", string: isOwn ? "scale" : "strip")
+        }
+        let answer = slot == .primary ? "track-list" : "secondary-sid"
+        engine.setProperty(slot == .primary ? "sid" : "secondary-sid", string: id.map(String.init) ?? "no", reading: answer) { [weak self] value in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.session.slotRequests[slot]?.number == number else { return }
+                    self.session.slotRequests[slot] = nil
+                    if let value { self.apply([answer: MpvValue(string: value)]) }
+                }
+            }
+        }
+    }
+
+    private func keepSlotRequests() {
+        if let request = session.slotRequests[.primary] {
+            tracks = tracks.map { track in
+                var track = track
+                if track.kind == .subtitle { track.isSelected = track.id == request.id }
+                return track
+            }
+        }
+        if let request = session.slotRequests[.secondary] { secondarySubtitleId = request.id }
+    }
+
     func _selectTrack(_ kind: Track.Kind, id: Int?) {
-        let property = switch kind { case .video: "vid"; case .audio: "aid"; case .subtitle: "sid" }
-        let value = id.map(String.init) ?? (kind == .subtitle ? "no" : "auto")
-        if kind == .subtitle, let id, id == secondarySubtitleId {
-            secondarySubtitleId = nil
-            engine?.setProperty("secondary-sid", string: "no")
+        if kind == .subtitle {
+            let before = selectedSubtitle
+            session.generated.release(.primary)
+            if let id, id == secondarySubtitleId { showSubtitle(nil, in: .secondary) }
+            showSubtitle(id, in: .primary)
+            rememberSubtitles(editingPrimary: true, before: before)
+            // A paused frame keeps the old subtitles until it is decoded again.
+            if isPaused { redrawPausedFrame() }
+            return
         }
         tracks = tracks.map { t in
             var t = t
             if t.kind == kind { t.isSelected = t.id == id }
             return t
         }
-        engine?.setProperty(property, string: value)
-        if kind == .subtitle {
-            rememberSubtitles(editingPrimary: true)
-        }
-        // A paused frame keeps the old subtitles until it is decoded again.
-        if kind == .subtitle, isPaused { redrawPausedFrame() }
+        engine?.setProperty(kind == .video ? "vid" : "aid", string: id.map(String.init) ?? "auto")
     }
 
     func _addExternal(_ track: ExternalTrack) { engine?.addExternal(track) }

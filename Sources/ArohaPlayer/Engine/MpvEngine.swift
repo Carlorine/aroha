@@ -233,6 +233,17 @@ final class MpvEngine: @unchecked Sendable {
         queue.async { [self] in setProperty(name, value) }
     }
 
+    /// Sets a property, then reads `answer`. What mpv reported before the change has been handed on by then, so
+    /// `completion` has the last word. nil: it could not be read.
+    func setProperty(_ name: String, string value: String, reading answer: String, completion: @escaping @Sendable (String?) -> Void) {
+        queue.async { [self] in
+            setProperty(name, value) { [weak self] _, _ in
+                guard let self else { return completion(nil) }
+                getProperty(answer, completion: completion)
+            }
+        }
+    }
+
     func setProperty(_ name: String, double value: Double) {
         queue.async { [self] in setDouble(name, value) }
     }
@@ -520,10 +531,11 @@ final class MpvEngine: @unchecked Sendable {
         if status < 0 { complete(id, status, nil) }
     }
 
-    private func setProperty(_ name: String, _ value: String) {
-        guard let mpv else { return }
+    private func setProperty(_ name: String, _ value: String, reply: (@Sendable (Int32, MpvValue?) -> Void)? = nil) {
+        guard let mpv else { reply?(-1, nil); return }
         let id = nextId()
         descriptions[id] = name == "http-header-fields" ? "set \(name)" : "set \(name)=\(value)"
+        if let reply { replies[id] = reply }
         let status = value.withCString { pointer in
             var data: UnsafePointer<CChar>? = pointer
             return mpv_set_property_async(mpv, id, name, MPV_FORMAT_STRING, &data)

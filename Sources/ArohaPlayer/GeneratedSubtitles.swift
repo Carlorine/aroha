@@ -31,7 +31,7 @@ struct GeneratedSubtitles {
 
     private(set) var entries: [String: Entry] = [:]
     private var made = 0
-    /// Files that were replaced or removed, and whether mpv was told. It may list them for a moment more.
+    /// Files that were replaced or removed, and whether mpv was told to drop them. It may list them for a moment more.
     private var retired: [String: Bool] = [:]
 
     static let folder = FileManager.default.temporaryDirectory.appendingPathComponent("aroha-subtitles", isDirectory: true)
@@ -109,13 +109,18 @@ struct GeneratedSubtitles {
         return arrived
     }
 
+    /// The viewer chose something for that place: what is still on its way stays out of it.
+    mutating func release(_ slot: SubtitleSlot) {
+        for (key, entry) in entries where entry.slot == slot { entries[key]?.slot = nil }
+    }
+
     /// The list as the viewer should see it, and the tracks mpv has to drop now. Each is named once: its number may soon
     /// belong to another track.
     mutating func tidy(_ tracks: [Track]) -> (shown: [Track], dropped: [Track]) {
         var shown: [Track] = [], own: [(order: Int, track: Track)] = [], dropped: [Track] = []
         for track in tracks {
-            if let file = track.file, let told = retired[file] {
-                if !told { dropped.append(track) }
+            if let file = track.file, let isTold = retired[file] {
+                if !isTold { dropped.append(track) }
                 retired[file] = true
             } else if let key = key(of: track), let order = entries[key]?.order {
                 own.append((order, track))
@@ -201,23 +206,11 @@ extension PlayerModel {
     /// After every new track list.
     func settleGeneratedSubtitles() {
         for arrival in session.generated.arrivals(in: tracks) {
-            let id = arrival.track.id
             let slot = arrival.slot ?? arrival.old.flatMap { old -> SubtitleSlot? in
                 old.isSelected ? .primary : old.id == secondarySubtitleId ? .secondary : nil
             }
-            switch slot {
-            case .primary:
-                engine?.setProperty("sid", string: String(id))
-                tracks = tracks.map { track in
-                    var track = track
-                    if track.kind == .subtitle { track.isSelected = track.id == id }
-                    return track
-                }
-            case .secondary:
-                showSecondary(id)
-                secondarySubtitleId = id
-            case nil: continue
-            }
+            guard let slot else { continue }
+            showSubtitle(arrival.track.id, in: slot)
             if isPaused { redrawPausedFrame() }
         }
         let (shown, dropped) = session.generated.tidy(tracks)
@@ -225,25 +218,21 @@ extension PlayerModel {
         tracks = shown
         for track in dropped {
             // mpv takes it off the picture by itself.
-            if track.id == secondarySubtitleId { secondarySubtitleId = nil }
+            if track.id == secondarySubtitleId {
+                secondarySubtitleId = nil
+                session.slotRequests[.secondary]?.id = nil
+            }
             engine?.command(["sub-remove", String(track.id)])
             if track.isSelected, isPaused { redrawPausedFrame() }
         }
     }
 
-    /// Before the track goes there: mpv strips the upper subtitle of its looks, and a small line would come out large.
-    func showSecondary(_ id: Int?) {
-        if let id, !MpvUserConfig.parse(Settings.string(.mpvConf, default: "")).contains(where: { $0.0 == "secondary-sub-ass-override" }) {
-            let isOwn = session.generated.isGenerated(tracks.first { $0.kind == .subtitle && $0.id == id })
-            engine?.setProperty("secondary-sub-ass-override", string: isOwn ? "scale" : "strip")
-        }
-        engine?.setProperty("secondary-sid", string: id.map(String.init) ?? "no")
-    }
-
-    /// What the viewer chose for the show. A subtitle that exists only until the film ends is no choice to keep.
-    func rememberSubtitles(editingPrimary: Bool) {
+    /// What the viewer chose for the show. A subtitle that exists only until the film ends is no choice to keep, and
+    /// neither is switching it off. `before`: what was there.
+    func rememberSubtitles(editingPrimary: Bool, before: Track?) {
         let primary = selectedSubtitle, secondary = secondarySubtitle, own = session.generated
-        guard !own.isGenerated(editingPrimary ? primary : secondary) else { return }
+        let chosen = editingPrimary ? primary : secondary
+        guard !own.isGenerated(chosen ?? before) else { return }
         session.subtitleSelection.remember(primary: own.isGenerated(primary) ? nil : primary,
                                            secondary: own.isGenerated(secondary) ? nil : secondary, editingPrimary: editingPrimary)
     }

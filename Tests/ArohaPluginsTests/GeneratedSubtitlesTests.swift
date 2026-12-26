@@ -8,13 +8,12 @@ import Testing
 /// Subtitles that modules make, in the real mpv, without a window.
 @MainActor @Suite(.serialized) struct GeneratedSubtitlesTests {
     /// Half a minute of grey, one picture a second.
-    static func film(_ name: String = "grey") throws -> URL {
+    static func film(_ name: String = "grey", width: Int = 640, height: Int = 360, rate: Int = 1) throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("aroha-subtitle-test-\(name).y4m")
         guard !FileManager.default.fileExists(atPath: url.path) else { return url }
-        let width = 640, height = 360
         let frame = Data("FRAME\n".utf8) + Data(repeating: 60, count: width * height) + Data(repeating: 128, count: width * height / 2)
-        var data = Data("YUV4MPEG2 W\(width) H\(height) F1:1 Ip A1:1 C420jpeg\n".utf8)
-        for _ in 0..<30 { data += frame }
+        var data = Data("YUV4MPEG2 W\(width) H\(height) F\(rate):1 Ip A1:1 C420jpeg\n".utf8)
+        for _ in 0..<30 * rate { data += frame }
         try data.write(to: url)
         return url
     }
@@ -139,6 +138,185 @@ import Testing
         try model.putSubtitle("a", title: "A", language: nil, cues: line("five"))
         try #require(await TestRoom.until(5) { own(model).map(\.id) != before })
         #expect(isShown(nil, nil))
+    }
+
+    private func answered(_ model: PlayerModel) async -> Bool { await TestRoom.until(5) { model.session.slotRequests.isEmpty } }
+
+    @Test func switchedOffStaysOffWhateverIsStillOnItsWay() async throws {
+        let model = try await Self.playing()
+        defer { model.stop() }
+        try model.putSubtitle("a", title: "A", language: nil, cues: line("1"), slot: .primary)
+        try #require(await TestRoom.until(5) { model.selectedSubtitle != nil })
+        try #require(await answered(model))
+        #expect(model.selectedSubtitle.flatMap(model.subtitleKey) == "a")
+        let list = try #require(await model.property("track-list"))
+        model.selectTrack(.subtitle, id: nil)
+        // Made before mpv got to it.
+        model.handle(.properties(["track-list": MpvValue(string: list)]))
+        #expect(model.selectedSubtitle == nil)
+        let first = own(model).map(\.id)
+        try model.putSubtitle("a", title: "A", language: nil, cues: line("2"))
+        try #require(await TestRoom.until(5) { own(model).map(\.id) != first })
+        try #require(await answered(model))
+        #expect(model.selectedSubtitle == nil)
+        #expect(await model.property("sid") == "no")
+
+        // Asked for by the module, switched off before mpv had the file.
+        try model.putSubtitle("b", title: "B", language: nil, cues: line("1"), slot: .primary)
+        model.selectTrack(.subtitle, id: nil)
+        try #require(await TestRoom.until(5) { own(model).count == 2 })
+        try #require(await answered(model))
+        #expect(model.selectedSubtitle == nil)
+        #expect(await model.property("sid") == "no")
+
+        // The upper slot.
+        let id = try #require(own(model).first).id
+        model.selectSecondarySubtitle(id)
+        try #require(await answered(model))
+        #expect(model.secondarySubtitle?.id == id)
+        model.selectSecondarySubtitle(nil)
+        model.handle(.properties(["secondary-sid": MpvValue(string: String(id))]))
+        #expect(model.secondarySubtitle == nil)
+        try #require(await answered(model))
+        #expect(model.secondarySubtitle == nil)
+    }
+
+    @Test func aRequestEndsWithoutTheTrackToo() async throws {
+        let model = try await Self.playing()
+        defer { model.stop() }
+        try model.putSubtitle("a", title: "A", language: nil, cues: line("1"))
+        try #require(await TestRoom.until(5) { own(model).count == 1 })
+        let id = own(model)[0].id
+        // No such track.
+        for slot in [SubtitleSlot.primary, .secondary] {
+            model.showSubtitle(id + 50, in: slot)
+            #expect(model.session.slotRequests[slot] != nil)
+            try #require(await answered(model))
+        }
+        #expect(model.selectedSubtitle == nil && model.secondarySubtitle == nil)
+        // Another film before the answer.
+        model.showSubtitle(id, in: .primary)
+        model.load(PlaybackRequest(url: try Self.film(), title: "grey"))
+        #expect(model.session.slotRequests.isEmpty)
+        try #require(await TestRoom.until(20) { model.session.started })
+        #expect(model.tracks.allSatisfy { $0.kind != .subtitle } && model.selectedSubtitle == nil)
+    }
+
+    @Test func aModulesTrackIsNoChoiceForTheShow() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("aroha-choice-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let film = folder.appendingPathComponent("film.y4m")
+        try FileManager.default.copyItem(at: Self.film(), to: film)
+        var request = PlaybackRequest(url: film, title: "grey")
+        for language in ["en", "ja"] {
+            let file = folder.appendingPathComponent(language + ".srt")
+            try Data("1\n00:00:00,000 --> 00:00:30,000\n\(language)\n".utf8).write(to: file)
+            request.externalSubtitles.append(ExternalTrack(kind: .subtitle, url: file, title: language, language: language))
+        }
+        TestFilms.rehearse()
+        /// What an episode opened now would find.
+        func saved() -> SubtitleSelection {
+            PlayerModel.isRehearsal = false
+            defer { PlayerModel.isRehearsal = true }
+            return SubtitleSelection(request: request)
+        }
+        func forget() {
+            var selection = saved()
+            _ = selection.restore(tracks: [], reset: true)
+        }
+        defer { forget() }
+
+        /// Plays with a module's track in `slot`, lets the viewer choose, and opens the next episode, where mpv itself
+        /// takes the Japanese subtitle.
+        func next(_ slot: SubtitleSlot?, _ choose: (PlayerModel, _ en: Int, _ ja: Int) async throws -> Void) async throws -> [String?]? {
+            forget()
+            let model = PlayerModel()
+            defer { model.stop() }
+            model.load(request)
+            func id(_ language: String) -> Int? { model.tracks.first { $0.kind == .subtitle && $0.language == language }?.id }
+            try #require(await TestRoom.until(20) { model.session.started && id("en") != nil && id("ja") != nil })
+            model._setPaused(true)
+            model.session.subtitleSelection = saved()
+            if let slot {
+                try model.putSubtitle("a", title: "A", language: nil, cues: line("1"), slot: slot)
+                try #require(await TestRoom.until(5) { (slot == .primary ? model.selectedSubtitle : model.secondarySubtitle).flatMap(model.subtitleKey) == "a" })
+            }
+            let en = try #require(id("en")), ja = try #require(id("ja"))
+            try await choose(model, en, ja)
+            var tracks = model.tracks.filter { $0.kind == .subtitle && model.subtitleKey(of: $0) == nil }
+            for place in tracks.indices { tracks[place].isSelected = tracks[place].id == ja }
+            var selection = saved()
+            guard let shown = selection.restore(tracks: tracks) else { return nil }
+            return [shown.primary, shown.secondary].map { id in tracks.first { $0.id == id }?.language }
+        }
+        // The original above the translation.
+        #expect(try await next(.primary) { model, en, _ in model.selectSecondarySubtitle(en) } == ["ja", "en"])
+        #expect(try await next(.primary) { model, en, _ in
+            model.selectSecondarySubtitle(en)
+            model.selectSecondarySubtitle(nil)
+        } == ["ja", nil])
+        // And below it.
+        #expect(try await next(.secondary) { model, en, _ in model.selectTrack(.subtitle, id: en) } == ["en", nil])
+        // Only the translation was switched off.
+        #expect(try await next(.primary) { model, _, _ in model.selectTrack(.subtitle, id: nil) } == nil)
+        // The show's own subtitle was.
+        #expect(try await next(nil) { model, en, _ in
+            model.selectTrack(.subtitle, id: en)
+            model.selectTrack(.subtitle, id: nil)
+        } == [nil, nil])
+    }
+
+    @Test func textOnTheHeelsOfTheFirstStaysOn() async throws {
+        let model = try await Self.playing()
+        defer { model.stop() }
+        for slot in [SubtitleSlot.primary, .secondary] {
+            func shown() -> Track? { slot == .primary ? model.selectedSubtitle : model.secondarySubtitle }
+            for round in 0..<15 {
+                let key = "\(slot)\(round)"
+                try model.putSubtitle(key, title: key, language: nil, cues: line("1"), slot: slot)
+                for text in ["2", "3"] {
+                    try #require(await TestRoom.until(5) { shown().flatMap(model.subtitleKey) == key })
+                    try model.putSubtitle(key, title: key, language: nil, cues: line(text))
+                }
+                try await Task.sleep(for: .milliseconds(150))
+                #expect(shown().flatMap(model.subtitleKey) == key)
+                let id = await model.property(slot == .primary ? "sid" : "secondary-sid")
+                #expect(id == shown().map { String($0.id) }, "\(key)")
+                model.removeSubtitle(key)
+            }
+        }
+    }
+
+    /// What mpv itself says while the text grows during playback.
+    @Test func aGrowingTrackIsNeverGone() async throws {
+        let model = try await Self.playing(Self.film("smooth", width: 160, height: 90, rate: 25))
+        defer { model.stop() }
+        try model.putSubtitle("a", title: "A", language: nil, cues: line("0"), slot: .primary)
+        try #require(await TestRoom.until(5) { model.selectedSubtitle != nil })
+        model.seek(to: 1)
+        model._setPaused(false)
+        try await Task.sleep(for: .milliseconds(500))
+        var texts: [String?] = [], tracks: [String?] = []
+        let watched = [model.observe("sub-text") { texts.append($0) }, model.observe("sid") { tracks.append($0) }]
+        defer { watched.forEach(model.unobserve) }
+        var gone = 0
+        for round in 1...12 {
+            let before = own(model).map(\.id)
+            try model.putSubtitle("a", title: "A", language: nil, cues: line("\(round)"))
+            _ = await TestRoom.until(3) {
+                if model.selectedSubtitle == nil { gone += 1 }
+                return own(model).map(\.id) != before
+            }
+            for _ in 0..<30 {
+                if model.selectedSubtitle == nil { gone += 1 }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        #expect(gone == 0)
+        #expect(!tracks.contains("no"), "\(tracks)")
+        #expect(!texts.contains(""), "\(texts)")
+        #expect(texts.last == "12", "\(texts)")
     }
 
     @Test func whatACueContainsIsShownAsItIs() async throws {
