@@ -127,6 +127,21 @@ import Testing
         #expect(web.requests.count == 1)
     }
 
+    /// Listening again after another track was chosen must not pay for the old one a second time.
+    @Test func listensToTheTrackThatIsChosenNow() async throws {
+        let web = try await LocalWeb { _ in .json(["text": "", "segments": [Any]()]) }
+        defer { web.stop(); stop() }
+        play(try ToneFilms.wav("tracks.wav", seconds: 20, loud: [2...3]), duration: 20)
+        let module = try await Module(AIServiceTests.service(web.address))
+        defer { module.close() }
+        func heard() async throws -> String? { try await module.object("aroha.ai.transcribe({ from: 0, length: 20 })")["track"] as? String }
+        #expect(try await heard() == "日语")
+        PlayerModel.shared.tracks = [("日语", false), ("英语", true)].enumerated().map { index, track in
+            Track(id: index + 1, kind: .audio, title: track.0, language: nil, codec: nil, isExternal: false, isSelected: track.1, isDefault: index == 0)
+        }
+        #expect(try await heard() == "英语")
+    }
+
     /// The real player opens a film whose clock doesn't begin at 0, and says so itself.
     @Test(.enabled(if: ToneFilms.ffmpeg != nil)) func goesByThePlayersClock() async throws {
         let web = try await LocalWeb { _ in .json(["text": "", "segments": [Any]()]) }

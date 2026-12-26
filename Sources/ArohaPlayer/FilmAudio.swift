@@ -64,7 +64,7 @@ public final class FilmAudio: @unchecked Sendable {
     private var reader: Reader?
     private var uses = 0
 
-    /// `startTime`: mpv's `demuxer-start-time`, which it takes off every time stamp.
+    /// Opens nothing yet. `startTime`: mpv's `demuxer-start-time`, which it takes off every time stamp.
     public init(_ request: PlaybackRequest, tracks: [Track], startTime: Double?) throws {
         let access = FilmAccess(request)
         let own = Self.sounds(of: request, tracks)
@@ -88,6 +88,9 @@ public final class FilmAudio: @unchecked Sendable {
     }
 
     deinit { queue.async { [reader] in withExtendedLifetime(reader) {} } }
+
+    /// Both read the same track of the same file.
+    public func isSame(as other: FilmAudio) -> Bool { address == other.address && number == other.number }
 
     // MARK: Which track, which address
 

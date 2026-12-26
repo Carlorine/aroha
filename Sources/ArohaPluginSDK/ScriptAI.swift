@@ -109,17 +109,17 @@ final class ScriptAI {
         ])
     }
 
-    /// The reader of the film that plays, kept from one stretch to the next.
+    /// The reader of the film that plays, kept from one stretch to the next as long as the viewer stays with the track.
     private func film() async throws -> FilmAudio {
-        if let audio { return audio }
         let player = PlayerModel.shared
         guard let request = player.request, player.duration > 0, !player.tracks.isEmpty else { throw ScriptLibrary.Failure("没有正在播放的影片") }
         let start = await player.property("demuxer-start-time").flatMap(Double.init)
         try Task.checkCancellation()
-        if let audio { return audio }
-        let made = try FilmAudio(request, tracks: player.tracks, startTime: start)
-        audio = made
-        return made
+        let wanted = try FilmAudio(request, tracks: player.tracks, startTime: start)
+        if let audio, audio.isSame(as: wanted) { return audio }
+        audio?.close()
+        audio = wanted
+        return wanted
     }
 
     // MARK: The film
