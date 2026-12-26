@@ -13,6 +13,8 @@ struct LibraryName: Hashable, Sendable {
     var part: Int?
     /// nil for a film, and for a special without a number.
     var episode: Int?
+    /// The last episode of a file that holds several, as in S01E01-E02.
+    var last: Int?
     var isEpisode = false
     /// An OVA, SP or 12.5: belongs to the show but isn't one of its numbered episodes.
     var isSpecial = false
@@ -23,14 +25,16 @@ struct LibraryName: Hashable, Sendable {
     var countsInSeason = false
     /// Named the way anime releases are, or kept in a folder for anime.
     var isAnime = false
+    /// The file and its folder say different things, or a season can't be read. Good enough to show, not to link.
+    var isDoubtful = false
 
     // MARK: Reading
 
-    /// `path`: below the source, with "/". `numbered`: titles whose plain last number is an episode, see `numberedTitles`.
-    static func read(_ path: String, numbered: Set<String> = []) -> LibraryName {
-        let parts = path.split(separator: "/").map(String.init)
-        var name = file(parts.last ?? path, numbered: numbered)
-        let folders = parts.dropLast()
+    /// `path`: below the source, with "/". `beside`: what the names in the same folder have in common.
+    static func read(_ path: String, beside: Neighbours = Neighbours([])) -> LibraryName {
+        let parts = path.split(separator: "/").map(String.init), folders = parts.dropLast()
+        let isInSeasonFolder = folders.last.map { specialFolder.matches($0) || Mark(cleaned($0).text).season != nil } ?? false
+        var name = file(parts.last ?? path, beside, isInSeasonFolder: isInSeasonFolder)
         name.isAnime = name.isAnime || folders.contains { Self.animeFolder.matches($0) }
 
         var folder: Mark?, isInSeason = false
@@ -47,8 +51,7 @@ struct LibraryName: Hashable, Sendable {
             let mark = Mark(cleaned(text).text)
             if mark.title.isEmpty, mark.season != nil || mark.part != nil {
                 isInSeason = true
-                if name.season == nil, !name.isSpecial { name.season = mark.season }
-                name.part = name.part ?? mark.part
+                name.take(mark)
                 continue
             }
             folder = mark
@@ -71,19 +74,78 @@ struct LibraryName: Hashable, Sendable {
             name.others.append(folder.title)
         }
         name.others += folder.others
-        if !name.isSpecial { name.season = name.season ?? folder.season }
-        // The part of another season says nothing about this one.
-        if name.season == folder.season { name.part = name.part ?? folder.part }
+        name.take(folder)
         return name
     }
 
-    /// "Show 01", "Show 02" … "Show 12": a number without any mark is an episode only where the folder counts like that.
-    /// "Ocean's 11" is a film.
-    static func numberedTitles(_ names: [String]) -> Set<String> {
-        Set(names.compactMap { name in
-            guard let found = bareNumber.groups(cleaned(stem(name)).text), found["number"]?.hasPrefix("0") == true else { return nil }
-            return found["show"].map(key)
-        })
+    /// Season and part of a folder the file is in.
+    private mutating func take(_ folder: Mark) {
+        isDoubtful = isDoubtful || folder.isUnclear
+        guard !isSpecial else { return }
+        if let season, let theirs = folder.season, season != theirs {
+            isDoubtful = true
+            return
+        }
+        if let part, let theirs = folder.part, part != theirs { isDoubtful = true }
+        // The part of a season that only the folder names is not the part of the one the file names.
+        if folder.season != nil || season == nil { part = part ?? folder.part }
+        season = season ?? folder.season
+    }
+
+    /// What the names in one folder say together about a number that could also be part of a film's name.
+    struct Neighbours: Sendable {
+        /// "Show 01", "Show 02" … "Show 12". "Ocean's 11" is a film.
+        fileprivate var titles: Set<String> = []
+        /// Files that are only a number, and those with a name after it, that count on without a gap. "12 Angry Men" next
+        /// to "13 Assassins" doesn't.
+        fileprivate var bare: Set<Int> = [], named: Set<Int> = []
+
+        init(_ names: [String]) {
+            var bare: Set<Int> = [], named: Set<Int> = [], zeros: Set<Int> = []
+            for name in names {
+                let text = cleaned(stem(name)).text
+                if let found = bareNumber.groups(text), found["number"]?.hasPrefix("0") == true, let show = found["show"] {
+                    titles.insert(key(show))
+                }
+                guard let start = Leading(text), !start.hasYear, let number = Int(start.number) else { continue }
+                if start.isAlone { bare.insert(number) } else { named.insert(number) }
+                if start.number.hasPrefix("0") { zeros.insert(number) }
+            }
+            self.bare = Self.runs(bare) { _ in true }
+            self.named = Self.runs(named) { $0.contains(1) || !zeros.isDisjoint(with: $0) }
+        }
+
+        private static func runs(_ numbers: Set<Int>, _ counts: (ClosedRange<Int>) -> Bool) -> Set<Int> {
+            var found: Set<Int> = []
+            for first in numbers where !numbers.contains(first - 1) {
+                var last = first
+                while numbers.contains(last + 1) { last += 1 }
+                if last - first >= 2, counts(first...last) { found.formUnion(first...last) }
+            }
+            return found
+        }
+    }
+
+    /// A name that starts with a number: "01", "05 [1080p]", "03 - Title", "01 Title", but also "12 Angry Men".
+    private struct Leading {
+        let number: String, last: String?
+        /// Written like an episode: 05, 12.5, 5v2, E5.
+        let isMarked: Bool
+        /// Nothing or only a title behind a dash follows.
+        let isAlone: Bool
+        let hasYear: Bool
+
+        init?(_ text: String) {
+            guard let found = leading.groups(text), let number = found["number"] else { return nil }
+            let rest = (found["rest"] ?? "").replacing(brackets, with: " ").trimmingCharacters(in: .whitespaces)
+            // "86 - 03" is episode 3 of "86".
+            guard !dashNumber.matches(rest) else { return nil }
+            self.number = number
+            last = found["last"]
+            isMarked = number.hasPrefix("0") || number.contains(".") || found["mark"] != nil || found["version"] != nil
+            isAlone = rest.isEmpty || rest.hasPrefix("- ")
+            hasYear = year.matches(text)
+        }
     }
 
     /// Samples, trailers, menus and openings without credits.
@@ -105,14 +167,12 @@ struct LibraryName: Hashable, Sendable {
 
     // MARK: One name
 
-    private static func file(_ name: String, numbered: Set<String>) -> LibraryName {
+    private static func file(_ name: String, _ beside: Neighbours, isInSeasonFolder: Bool) -> LibraryName {
         let stem = stem(name)
-        if let found = onlyNumber.groups(stem), let number = found["number"] { return episode(number, title: "") }
-
         let (text, isAnime) = cleaned(stem)
         var result: LibraryName?
         if let found = seasonal.groups(text), let season = found["season"].flatMap({ Int($0) }), let number = found["number"] {
-            var name = episode(number, title: bracketed(found["show"] ?? ""))
+            var name = episode(number, found["last"], title: bracketed(found["show"] ?? ""))
             name.season = season
             name.countsInSeason = true
             if season == 0 {
@@ -122,10 +182,19 @@ struct LibraryName: Hashable, Sendable {
             }
             result = name
         }
+        if result == nil, let start = Leading(text) {
+            let counts = Int(start.number).map { (start.isAlone ? beside.bare : beside.named).contains($0) } ?? false
+            if isInSeasonFolder || (start.isMarked && start.isAlone) || (counts && !start.hasYear) {
+                result = episode(start.number, start.last, title: "")
+            }
+        }
         if result == nil {
             for pattern in counted {
                 guard let found = pattern.groups(text), let number = found["number"] else { continue }
-                result = episode(number, title: found["show"] ?? "")
+                var name = episode(number, found["last"], title: found["show"] ?? "")
+                name.season = found["season"].flatMap { Int($0) }
+                name.countsInSeason = name.season != nil
+                result = name
                 break
             }
         }
@@ -136,8 +205,8 @@ struct LibraryName: Hashable, Sendable {
             result = name
         }
         if result == nil, let found = bareNumber.groups(text), let show = found["show"], let number = found["number"],
-           numbered.contains(key(show)) {
-            result = episode(number, title: show)
+           beside.titles.contains(key(show)) {
+            result = episode(number, nil, title: show)
         }
         var name = result ?? LibraryName(title: text)
         name.isAnime = isAnime
@@ -152,6 +221,7 @@ struct LibraryName: Hashable, Sendable {
             }
             if !name.isSpecial { name.season = name.season ?? mark.season }
             name.part = mark.part
+            name.isDoubtful = name.isDoubtful || mark.isUnclear || (mark.season != nil && name.season != nil && mark.season != name.season)
         } else {
             // "Part 2" and "II" are part of a film's name.
             name.title = mark.whole.isEmpty ? stem : mark.whole
@@ -159,8 +229,11 @@ struct LibraryName: Hashable, Sendable {
         return name
     }
 
-    private static func episode(_ number: String, title: String) -> LibraryName {
+    private static func episode(_ number: String, _ last: String?, title: String) -> LibraryName {
         var name = LibraryName(title: title, isEpisode: true)
+        if let last = last.flatMap({ Int($0) }) {
+            if let first = Int(number), last > first { name.last = last } else { name.isDoubtful = true }
+        }
         if let whole = Int(number) { name.episode = whole } else {
             name.isSpecial = true
             name.label = number
@@ -172,7 +245,7 @@ struct LibraryName: Hashable, Sendable {
 
     /// Without the release group and the tags. `[Group][Title][03][1080p]` keeps its title and its number.
     private static func cleaned(_ name: String) -> (text: String, isAnime: Bool) {
-        var text = name.contains(" ") ? name : name.replacing(underscores, with: " ")
+        var text = name.contains(" ") || fraction.matches(name) ? name : name.replacing(underscores, with: " ")
         text = text.replacing(stars, with: " ")
         let isAnime = group.matches(text)
         if isAnime { text = text.replacing(group, with: "") }
@@ -187,7 +260,9 @@ struct LibraryName: Hashable, Sendable {
             let rest = String(text[cut.lowerBound...])
             text = String(text[..<cut.lowerBound]).trimmingCharacters(in: CharacterSet(charactersIn: " ([【"))
             text = bracketed(text)
-            if let number = tagged.groups(rest)?["number"], tagged.groups(text) == nil { text += " [\(number)]" }
+            if let found = tagged.groups(rest), let number = found["number"], tagged.groups(text) == nil {
+                text += " [\(number)\(found["last"].map { "-" + $0 } ?? "")]"
+            }
         }
         return (text.split(separator: " ").joined(separator: " ").trimmingCharacters(in: edges), isAnime)
     }
@@ -210,6 +285,8 @@ struct LibraryName: Hashable, Sendable {
         var part: Int?
         var year: Int?
         var isSpecial = false
+        /// There is a season or part, but not one that can be read.
+        var isUnclear = false
         /// Only without the year.
         var whole: String
 
@@ -224,12 +301,17 @@ struct LibraryName: Hashable, Sendable {
             text = text.replacing(LibraryName.severalSeasons, with: " ")
             for pattern in LibraryName.parts {
                 guard let found = pattern.groups(text) else { continue }
-                part = part ?? found["number"].map(LibraryName.number) ?? 2
+                // 后半 has no number.
+                let value = found["number"].map(LibraryName.number) ?? 2
+                if value == nil { isUnclear = true }
+                part = part ?? value
                 text = text.replacing(pattern, with: " ")
             }
             for pattern in LibraryName.seasons {
                 guard let found = pattern.groups(text) else { continue }
-                season = season ?? found["number"].map(LibraryName.number)
+                let value = found["number"].flatMap(LibraryName.number)
+                if value == nil { isUnclear = true }
+                season = season ?? value
                 text = text.replacing(pattern, with: " ")
             }
             if let found = LibraryName.specialTail.groups(text), let show = found["show"] {
@@ -251,21 +333,26 @@ struct LibraryName: Hashable, Sendable {
         }
     }
 
-    fileprivate static func number(_ text: String) -> Int {
+    /// 2, 十二, Ⅱ, iii. nil for anything else: a season that can't be read is not the first.
+    fileprivate static func number(_ text: String) -> Int? {
         if let value = Int(text) { return value }
-        let signs = ["一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10,
-                     "Ⅱ": 2, "Ⅲ": 3, "Ⅳ": 4, "Ⅴ": 5, "Ⅵ": 6, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6]
-        return signs[text] ?? 1
+        let roman = ["Ⅱ": 2, "Ⅲ": 3, "Ⅳ": 4, "Ⅴ": 5, "Ⅵ": 6, "I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6]
+        if let value = roman[text.uppercased()] { return value }
+        let digits = ["一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9]
+        let parts = text.split(separator: "十", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 2 else { return digits[text] }
+        guard let tens = parts[0].isEmpty ? 1 : digits[parts[0]], let ones = parts[1].isEmpty ? 0 : digits[parts[1]] else { return nil }
+        return tens * 10 + ones
     }
 
     // MARK: Patterns
 
-    private static let digits = #"(?<number>(?:1[0-8]\d\d|\d{1,3})(?:\.\d)?)(?:\s?v\d)?(?:\s*(?:END|FIN|完))?"#
-    private static let count = #"(?<number>[一二三四五六七八九十]|\d{1,2})"#
+    private static let digits = #"(?<number>(?:1[0-8]\d\d|\d{1,3})(?:\.\d)?)(?:\s?v\d)?(?:[-~](?<last>\d{1,4})(?:v\d)?)?(?:\s*(?:END|FIN|完))?"#
+    private static let count = #"(?<number>[一二三四五六七八九十]{1,3}|\d{1,2})"#
 
-    private static let seasonal = Pattern(#"^(?<show>.*?)[\s\[(-]*\bS(?<season>\d{1,2})\s?E(?<number>\d{1,4}(?:\.\d)?)(?!\d)"#)
+    private static let seasonal = Pattern(#"^(?<show>.*?)[\s\[(-]*\bS(?<season>\d{1,2})\s?E(?<number>\d{1,4}(?:\.\d)?)(?!\d)(?:(?:\s?[-~]?\s?E|[-~])(?<last>\d{1,4})(?!\d|[ip]\b))?"#)
     private static let counted = [
-        #"^(?<show>.+?)[\s-]+(?<!\d)\d{1,2}x(?<number>\d{2,3})\b"#,
+        #"^(?<show>.+?)[\s-]+(?<season>\d{1,2})x(?<number>\d{2,3})\b"#,
         #"^(?<show>.*?)[\s\[-]*第\s*"# + digits + #"\s*[话話集回]"#,
         #"^(?<show>.*?\S)\s+-\s+(?:EP?\s?|#)?"# + digits + #"(?=\s*(?:[\[【(]|-\s|$))"#,
         #"^(?<show>.*?)\s*[\[【](?:EP?\s?|#)?"# + digits + #"[\]】]"#,
@@ -273,7 +360,10 @@ struct LibraryName: Hashable, Sendable {
         #"^(?<show>.+?)\s+#"# + digits + #"(?=\s|$)"#,
     ].map { Pattern($0) }
     private static let bareNumber = Pattern(#"^(?<show>.+?)\s+(?<number>\d{2,3})(?:v\d)?$"#)
-    private static let onlyNumber = Pattern(#"^(?:EP?\s?|#)?"# + digits + #"(?=$|\s*[-.\s\[【(]\s*\D)"#)
+    private static let leading = Pattern(
+        #"^(?<mark>EP?\s?|#)?(?<number>\d{1,3}(?:\.\d)?)(?<version>\s?v\d)?(?:[-~](?<last>\d{1,3}))?(?:\s*(?:END|FIN|完))?(?<rest>[\s\[【(、].*)?$"#)
+    private static let dashNumber = Pattern(#"^-\s*(?:EP?\s?|#)?\d{1,4}(?:\.\d)?(?:v\d)?(?:[-~]\d+)?(?=\s|$)"#)
+    private static let fraction = Pattern(#"^\d{1,3}\.\d(?:v\d)?$"#)
     private static let special = Pattern(#"^(?<show>.*?)[\s\[-]+(?<mark>OVA|OAD|SP|特别篇|特別篇|番外篇?)\s?-?\s?(?<number>\d{1,2})?(?=$|[\s\]])"#,
                                          ignoringCase: false)
     fileprivate static let specialTail = Pattern(#"^(?<show>.+?)[\s-]+(?:OVA|OAD|SP|Specials?|特别篇|特別篇|番外篇?)$"#)
@@ -288,12 +378,12 @@ struct LibraryName: Hashable, Sendable {
     ].map { Pattern($0) } + [Pattern(#"(?<=\s)(?<number>II|III|IV|VI)(?=\s|:|$)"#, ignoringCase: false)]
     fileprivate static let parts = [
         #"第\s*"# + count + #"\s*(?:部分|クール)"#,
-        #"\b(?:Part|Cour)\s*(?<number>\d|II|III)\b"#,
+        #"\b(?:Part|Cour)\s*(?<number>\d|II|III|IV)\b"#,
         #"\b(?<number>\d)(?:st|nd|rd|th)\s+(?:Part|Cour)\b"#,
         #"(?<=\s)(?:后半|後半)(?=\s|$)"#,
     ].map { Pattern($0) }
     fileprivate static let severalSeasons = Pattern(
-        #"\bS(?:eason\s*)?\d{1,2}\s*[-+~&]\s*S?\d{1,2}\b|第\s*[\d一二三四五]\s*[-+~至]\s*[\d一二三四五]\s*季|\bSeasons\s*\d.*$|全\s*[\d一二三四五]+\s*季"#)
+        #"\bS(?:eason\s*)?\d{1,2}\s*[-+~&]\s*S?\d{1,2}\b|第\s*[\d一二三四五六七八九十]+\s*[-+~至]\s*第?[\d一二三四五六七八九十]+\s*季|\bSeasons\s*\d.*$|全\s*[\d一二三四五六七八九十]+\s*季"#)
     /// Only in brackets: "Wonder Woman 1984" keeps its number.
     fileprivate static let year = Pattern(#"(?<=\S)\s*[(（](?<year>19\d\d|20[0-3]\d)[)）]"#)
     /// Right before the tags or the S01E02 it is a year without them too.
@@ -304,7 +394,7 @@ struct LibraryName: Hashable, Sendable {
     fileprivate static let emptyBrackets = Pattern(#"[(（]\s*[)）]"#)
     private static let underscores = Pattern(#"[._]"#)
     private static let stars = Pattern(#"★[^★]*★"#)
-    private static let group = Pattern(#"^\s*[\[【][^\]】]+[\]】]\s*(?=\S)"#)
+    private static let group = Pattern(#"^\s*[\[【](?!\d{1,3}(?:v\d)?[\]】])[^\]】]+[\]】]\s*(?=\S)"#)
     private static let release = Pattern(#"[\[【(\s](?:\d{3,4}[pi]\b|4K\b|UHD\b|(?:BD|HD|DVD|WEB|TV)[- ]?Rip\b|WEB[- ]?DL\b|Blu-?Ray\b|BDMV\b|HDTV\b|REMUX\b|x26[45]\b|[hx][. ]?26[45]\b|HEVC\b|AVC\b|10-?bit\b|Ma10p|AAC\b|FLAC\b|\d{3,4}x\d{3,4}\b)"#)
 
     private static let specialFolder = Pattern(#"^(?:Specials?|SPs?|OVAs?|OADs?|Season\s*0+|S0+|特别篇|特別篇|番外篇?)$"#)
@@ -322,7 +412,7 @@ struct Pattern: @unchecked Sendable {
 
     init(_ text: String, ignoringCase: Bool = true) {
         regex = try! NSRegularExpression(pattern: text, options: ignoringCase ? .caseInsensitive : [])
-        names = ["show", "season", "number", "mark", "year", "first", "second"].filter { text.contains("(?<\($0)>") }
+        names = ["show", "season", "number", "last", "mark", "version", "rest", "year", "first", "second"].filter { text.contains("(?<\($0)>") }
     }
 
     func matches(_ text: String) -> Bool { regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil }

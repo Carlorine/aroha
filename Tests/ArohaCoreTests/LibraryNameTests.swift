@@ -4,7 +4,8 @@ import Testing
 
 private typealias Case = (path: String, title: String, season: Int?, episode: Int?, more: String)
 
-/// `more`: the year, "part2", "anime", "film" or "special" and its label, where the path says so.
+/// `more`: the year, "part2", "anime", "film" or "special" and its label, "to2" for the last of several episodes, and "?"
+/// where the path contradicts itself.
 private let cases: [Case] = [
     ("葬送的芙莉莲 (2023)/Season 1/葬送的芙莉莲 S01E05.mkv", "葬送的芙莉莲", 1, 5, "2023"),
     ("葬送的芙莉莲/[LoliHouse] Sousou no Frieren - 03 [WebRip 1080p HEVC-10bit AAC].mkv", "Sousou no Frieren", nil, 3, "anime"),
@@ -41,11 +42,41 @@ private let cases: [Case] = [
     ("番剧/[Group] 药屋少女的呢喃 / Kusuriya no Hitorigoto [05][1080p].mkv".replacingOccurrences(of: " / ", with: "／"),
      "药屋少女的呢喃", nil, 5, "anime"),
     ("无职转生 第二季 Part 2 (2024)/01.mkv", "无职转生", 2, 1, "2024 part2"),
+    ("Show/Show 2x05.mkv", "Show", 2, 5, ""),
+    ("Show S01E01-E02 1080p.mkv", "Show", 1, 1, "to2"),
+    ("Show.S01E01E02.1080p.mkv", "Show", 1, 1, "to2"),
+    ("[Group] Show - 01-02 [1080p].mkv", "Show", nil, 1, "anime to2"),
+    ("[Group][Show][01-02][1080p].mkv", "Show", nil, 1, "anime to2"),
+    ("Show 第01-02话.mkv", "Show", nil, 1, "to2"),
+    ("Show S01E01 - 24 Hours.mkv", "Show", 1, 1, ""),
+    ("Dr. Stone Part ii - 03.mkv", "Dr. Stone", nil, 3, "part2"),
+    ("名侦探 第十二季/01.mkv", "名侦探", 12, 1, ""),
+    ("名侦探 第二十季/01.mkv", "名侦探", 20, 1, ""),
+    ("名侦探 第十十季/01.mkv", "名侦探", nil, 1, "?"),
+    ("Show/Season 2/Show S01E03.mkv", "Show", 1, 3, "?"),
+    ("86 - 03.mkv", "86", nil, 3, ""),
+    ("86/[Group] 86 - 03 [1080p].mkv", "86", nil, 3, "anime"),
+    ("Show/01.mkv", "Show", nil, 1, ""),
+    ("Show/05 [1080p].mkv", "Show", nil, 5, ""),
+    ("Show/[05][1080p].mkv", "Show", nil, 5, ""),
+    ("Show/12.5.mkv", "Show", nil, nil, "special 12.5"),
+    ("Show/03 - 标题.mkv", "Show", nil, 3, ""),
+    ("Show/Season 1/01 标题.mkv", "Show", 1, 1, ""),
+    ("Show/Season 1/12.mkv", "Show", 1, 12, ""),
+    ("007 Skyfall.mkv", "007 Skyfall", nil, nil, "film"),
+]
+
+/// Films whose name starts with a number.
+private let films: [(name: String, title: String, year: Int?)] = [
+    ("12 Angry Men (1957)", "12 Angry Men", 1957), ("300 (2006)", "300", 2006), ("300", "300", nil),
+    ("28 Days Later (2002)", "28 Days Later", 2002), ("3 Idiots (2009)", "3 Idiots", 2009),
+    ("21.Grams.2003.1080p.BluRay", "21 Grams", 2003), ("50 First Dates", "50 First Dates", nil), ("1917 (2019)", "1917", 2019),
+    ("2001 A Space Odyssey (1968)", "2001 A Space Odyssey", 1968),
 ]
 
 private func more(_ name: LibraryName) -> String {
     [name.isAnime ? "anime" : nil, name.isEpisode ? nil : "film", name.isSpecial ? "special" : nil, name.year.map(String.init),
-     name.part.map { "part\($0)" }, name.label].compactMap { $0 }.joined(separator: " ")
+     name.part.map { "part\($0)" }, name.label, name.last.map { "to\($0)" }, name.isDoubtful ? "?" : nil].compactMap { $0 }.joined(separator: " ")
 }
 
 @Suite struct LibraryNameTests {
@@ -59,9 +90,26 @@ private func more(_ name: LibraryName) -> String {
 
     @Test func plainNumbersCountOnlyInAFolderThatCounts() {
         let show = ["Show 01.mkv", "Show 02.mkv", "Show 11.mkv"]
-        let numbered = LibraryName.numberedTitles(show)
-        #expect(show.map { LibraryName.read("Show/" + $0, numbered: numbered).episode } == [1, 2, 11])
-        #expect(LibraryName.numberedTitles(["Ocean's 11.mkv", "Ocean's 12.mkv", "Ocean's 13.mkv"]).isEmpty)
+        #expect(episodes("Show", show) == [1, 2, 11])
+        #expect(episodes("Films", ["Ocean's 11.mkv", "Ocean's 12.mkv", "Ocean's 13.mkv"]) == [nil, nil, nil])
+        // Nothing but numbers, and numbers with a title behind them.
+        #expect(episodes("Show", (1...12).map { "\($0).mkv" }) == Array(1...12))
+        #expect(episodes("Show", ["1 起点.mkv", "2 途中.mkv", "3 终点.mkv"]) == [1, 2, 3])
+        #expect(episodes("Films", ["7 Samurai.mkv", "12 Angry Men.mkv", "13 Assassins.mkv"]) == [nil, nil, nil])
+        #expect(episodes("Films", ["11 Harrowhouse.mkv", "12 Angry Men.mkv", "13 Assassins.mkv"]) == [nil, nil, nil])
+    }
+
+    private func episodes(_ folder: String, _ names: [String]) -> [Int?] {
+        let beside = LibraryName.Neighbours(names)
+        return names.map { LibraryName.read(folder + "/" + $0, beside: beside).episode }
+    }
+
+    @Test(arguments: films.indices) func aFilmMayStartWithANumber(_ index: Int) {
+        let film = films[index]
+        for path in ["\(film.name).mkv", "\(film.name)/\(film.name).mkv"] {
+            let name = LibraryName.read(path, beside: LibraryName.Neighbours([film.name + ".mkv"]))
+            #expect(!name.isEpisode && name.title == film.title && name.year == film.year, "\(path): \(name)")
+        }
     }
 
     @Test func extrasAreLeftOut() {
