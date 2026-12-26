@@ -105,11 +105,11 @@ assert.deepEqual(thin, without, "a score with too few votes counts nowhere");
 const address = "https://aroha.invalid/data/ratings";
 const hook = `
 import { gzipSync } from "node:zlib";
-const { down = [], online, few } = JSON.parse(process.env.CASE);
+const { down = [], online, few, stop } = JSON.parse(process.env.CASE);
 globalThis.setTimeout = (done) => setImmediate(done);
 const year = new Date(Date.now() + 10 * 86400000).getUTCFullYear();
 const seen = [];
-let listed = "";
+let listed = "", lists = 0;
 process.on("exit", () => console.log("asked " + JSON.stringify(seen)));
 const tsv = (lines) => new Response(gzipSync(lines.map((l) => l.join("\\t")).join("\\n")));
 globalThis.fetch = async (url, options = {}) => {
@@ -127,6 +127,7 @@ globalThis.fetch = async (url, options = {}) => {
   if (host === "raw.githubusercontent.com") return Response.json(every.map((n) => ({ bgm_id: String(n), mal_id: n + "1", anilist_id: n + "2", imdb_id: "tt" + n, tmdb_id: "" })));
   if (host === "api.bgm.tv") {
     const offset = Number(new URL(url).searchParams.get("offset")), from = body.filter.air_date?.[0].slice(2);
+    if (offset === 0 && ++lists === stop) { process.kill(process.pid, "SIGKILL"); await new Promise(() => {}); }
     const date = listed = from ?? year + "-01-01", base = from ? (Math.floor((Number(from.slice(5, 7)) % 12) / 3) + 1) * 10000 : 0;
     return Response.json({ total: works.length, data: works.slice(offset, offset + 20).map((n) => ({ id: base + n, name: "A &amp; B " + n, date, platform: "TV", eps: 12, rating: { rank: n, score: (90 - n % 40) / 10, total: 1000 } })) });
   }
@@ -142,10 +143,11 @@ const script = fileURLToPath(new URL("../Tools/build-ratings.mjs", import.meta.u
 const root = await mkdtemp(join(tmpdir(), "check-ratings-"));
 let count = 0;
 
+/** Without `--from` only today's lists are read, not everything since 2016. */
 async function run(options = {}, ...args) {
-  const out = join(root, String(count++));
+  const out = join(root, String(count++)), from = args.includes("--from") ? [] : ["--from", "2100"];
   const child = await new Promise((done) => execFile(process.execPath,
-    ["--import", `data:text/javascript,${encodeURIComponent(hook)}`, script, out, address, "--older", "0", ...args],
+    ["--import", `data:text/javascript,${encodeURIComponent(hook)}`, script, out, address, "--older", "0", ...from, ...args],
     { env: { ...process.env, MAL_CLIENT_ID: "", CASE: JSON.stringify(options) }, timeout: 20000, maxBuffer: 1 << 24 },
     (error, stdout, stderr) => done({ code: error ? error.code ?? error.signal : 0, stdout, stderr })));
   const files = {};
@@ -208,6 +210,19 @@ try {
 
   const blind = await run({ online: "unreachable" });
   assert.deepEqual([blind.code, blind.files], [1, {}], "without the published files nothing may replace them");
+
+  // A first run that is cut off: what it has read is there, and the next one only reads the rest, on the same day too.
+  const since = ["--from", String(new Date().getUTCFullYear() - 2)], names = (r) => Object.keys(r.files["index.json"].lists).sort();
+  const kept = (r) => every(r.files).filter((l) => l.checked.bangumi === "2026-01-02T00:00:00.000Z").length;
+  const whole = await run({}, ...since), cut = await run({ stop: 5 }, ...since);
+  assert.deepEqual([whole.code, cut.code, names(cut).length], [0, "SIGKILL", 4], whole.stderr);
+  assert(names(whole).length >= 10 && names(whole).includes(`${since[1]}-1`), "every season from the first year on, with --older 0");
+  const again = await run({ online: aged(cut.files, 3), stop: 2 }, ...since);
+  assert.deepEqual([again.code, names(again).length, kept(again)], ["SIGKILL", 5, 4], "cut off again: nothing published is lost");
+  const rest = await run({ online: aged(again.files, 3) }, ...since);
+  assert.deepEqual([rest.code, names(rest), kept(rest)], [0, names(whole), 5], rest.stderr);
+  const quiet = await run({ online: aged(rest.files, 3) }, ...since);
+  assert.deepEqual([quiet.code, quiet.asked], [0, []], "complete: nobody is asked before tomorrow");
 } finally {
   await rm(root, { recursive: true, force: true });
 }

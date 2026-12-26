@@ -26,7 +26,7 @@ jobs:
     name: Collect modules
     if: github.repository == 'asashiki/aroha' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 70
     permissions:
       contents: read
       deployments: read
@@ -79,7 +79,8 @@ jobs:
           mv "$RUNNER_TEMP/ratings" "$GITHUB_WORKSPACE/_site/data/ratings"
       - name: Build the ratings
         continue-on-error: true
-        timeout-minutes: 15
+        # The first run reads every season since 2016, about 12 minutes when all sites answer. Later ones are short.
+        timeout-minutes: 40
         run: node Tools/build-ratings.mjs _site/data/ratings https://aroha.win/data/ratings
         env:
           # Optional. MAL's own interface instead of Jikan: https://myanimelist.net/apiconfig

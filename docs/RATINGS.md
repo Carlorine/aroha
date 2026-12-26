@@ -31,7 +31,8 @@
 | MAL | 官方接口，需要仓库密钥 `MAL_CLIENT_ID`。没有密钥时用 Jikan | 10 | 200 |
 | IMDb | 官方每日数据文件 | 10 | 200 |
 
-- 每天更新当前和上一季，每周更新一次历史榜，另外每天轮流更新 4 个往年的季度。
+- 第一次运行会收集 2016 年以来的所有季度，每读完一季就存盘。中途断了，已经读到的照样发布，下次运行接着读剩下的。
+- 之后每天更新当前和上一季，每周更新一次历史榜，另外每天轮流更新 4 个往年的季度。
 - 每个来源各自独立。某一家取不到，或者结果比上次少了三成以上，就保留它上次的分数和日期，其他来源照常更新。
 - 被网站拒绝一次，这次就不再问它。
 
@@ -72,12 +73,12 @@
 
 ```bash
 node Tools/build-ratings.mjs /tmp/ratings            # 收集。中断后再运行一次，会接着往下读
-node Tools/build-ratings.mjs /tmp/ratings --older 40 --from 2016
+node Tools/build-ratings.mjs /tmp/ratings --from 2024   # 只要 2024 年以来的，快得多
 node Tools/build-ratings.mjs /tmp/ratings --score    # 改了规则以后重新计算，不联网
 node Tools/preview-ratings.mjs /tmp/ratings          # 放进本机应用的模块缓存，重新打开应用就能看到
 ```
 
-`--older` 是这次最多读几个往年的季度，`--from` 是最早到哪一年。
+`--from` 是最早到哪一年，`--older` 是 2016 年以来都读过以后，每次再更新几个往年的季度。
 
 `preview-ratings.mjs` 放进去的数据 30 天内不会被官网的替换，除非在页面上按 ⌘R。想恢复，删掉它打印出来的那个文件夹。
 

@@ -4,7 +4,8 @@
 //   node Tools/build-ratings.mjs <folder> --score   compares the files in the folder again, after a change of the rule
 //
 // Writes index.json, one file a year and top.json. Every site stands alone: when one can't be read, its last scores stay
-// with their own date. The current and the last season are read every day, of the others a few a run (`--older`).
+// with their own date. The first run reads every season since 2016. Later the current and the last season are read every
+// day, of the others a few a run (`--older`). A run that was cut off is continued by the next one.
 // MAL_CLIENT_ID in the environment: MAL's own interface. Without it the public Jikan is asked for the same numbers.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -192,8 +193,8 @@ async function refresh(bucket, old, ids, log) {
 const args = process.argv.slice(2);
 const option = (name, standard) => (args.includes(name) ? Number(args.splice(args.indexOf(name), 2)[1]) : standard);
 const flag = (name) => args.includes(name) && args.splice(args.indexOf(name), 1).length > 0;
-// Four a day: every season since 1990 is read once in five weeks.
-const older = option("--older", 4), first = option("--from", 1990), scoreOnly = flag("--score");
+// Four a day: every season since 1990 is read once in five weeks. The ones since 2016 are there from the start.
+const older = option("--older", 4), first = option("--from", 1990), basic = Math.max(first, 2016), scoreOnly = flag("--score");
 const [folder, published] = args;
 
 async function save(name, content) {
@@ -226,15 +227,19 @@ async function load() {
   return { kept, updated: index.updated };
 }
 
-/** Today's seasons, then the ones that were never read, then those that weren't for the longest time. */
-function plan(kept) {
+/** `young`: what is there is from today, so only what a run that was cut off didn't get to. Otherwise today's seasons,
+ *  what is missing since 2016 and, when nothing is, the ones that weren't read for the longest time. */
+function plan(kept, young) {
   const soon = new Date(Date.now() + 10 * day), current = soon.getUTCFullYear() * 4 + Math.floor(soon.getUTCMonth() / 3);
   const at = (n) => ({ year: Math.floor(n / 4), season: (n % 4) + 1 });
   const read = (bucket) => Date.parse(kept.get(key(bucket))?.checked.bangumi ?? 0);
   const past = [];
-  for (let n = current - 2; n >= first * 4; n--) past.push(at(n));
-  const due = past.filter((b) => Date.now() - read(b) > 30 * day).sort((a, b) => read(a) - read(b));
-  return [at(current), at(current - 1), ...(Date.now() - read({}) > 7 * day ? [{}] : []), ...due.slice(0, older)];
+  for (let n = current - 1; n >= first * 4; n--) past.push(at(n));
+  const missing = past.filter((b) => b.year >= basic && !kept.has(key(b)));
+  if (young) return [...(kept.has("top") ? [] : [{}]), ...missing];
+  const last = at(current - 1), rest = missing.filter((b) => key(b) !== key(last));
+  const due = past.slice(1).filter((b) => Date.now() - read(b) > 30 * day).sort((a, b) => read(a) - read(b));
+  return [at(current), last, ...(Date.now() - read({}) > 7 * day ? [{}] : []), ...(rest.length ? rest : due.slice(0, older))];
 }
 
 /** Compares everything by the same rule and writes the files. */
@@ -265,9 +270,11 @@ async function finish(kept, updated, quiet = false) {
 }
 
 const { kept, updated } = await load();
+const young = published !== undefined && Date.now() - Date.parse(updated) < 20 * hour;
+const buckets = scoreOnly ? [] : plan(kept, young);
 if (scoreOnly) {
   await finish(kept, updated);
-} else if (!published || !(Date.now() - Date.parse(updated) < 20 * hour)) {
+} else if (buckets.length) {
   const [data, ext] = [await json("https://unpkg.com/bangumi-data@0.3/dist/data.json"),
     await json("https://raw.githubusercontent.com/Rhilip/BangumiExtLinker/main/data/anime_map.json")];
   const ids = links(data, ext);
@@ -296,7 +303,7 @@ if (scoreOnly) {
   }
 
   let fresh = 0;
-  for (const bucket of plan(kept)) {
+  for (const bucket of buckets) {
     const content = await refresh(bucket, kept.get(key(bucket)), ids, log);
     if (!content?.works.length) continue;
     rate(content);
