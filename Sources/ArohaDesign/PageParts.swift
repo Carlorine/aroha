@@ -28,9 +28,14 @@ public enum PageImage: Hashable, Sendable, Decodable {
 public struct PagePart: Decodable, Sendable {
     /// Every `type` there is. The app leaves others out before it decodes a page, whatever their fields are.
     public static let types = ["column", "row", "spacer", "divider", "text", "duration", "poster", "button", "picker", "week",
-                               "bars", "clock", "progress", "empty"]
+                               "bars", "clock", "progress", "empty", "scale", "select", "switch"]
 
-    public struct Option: Decodable, Sendable { public var value: String; public var label: String }
+    public struct Option: Decodable, Sendable {
+        public var value: String
+        public var label: String
+        /// In a `select`: listed, but not to be had.
+        public var disabled: Bool?
+    }
     public struct Day: Decodable, Sendable {
         public var weekday: String
         public var day: Int
@@ -69,10 +74,12 @@ public struct PagePart: Decodable, Sendable {
     public var symbol: String?
     public var disabled: Bool?
     public var busy: Bool?
-    // picker, week
+    // picker, week, select
     public var options: [Option]?
     public var selected: String?
     public var onChange: Int?
+    // switch
+    public var on: Bool?
     public var days: [Day]?
     // bars, clock
     public var values: [Double?]?
@@ -219,6 +226,30 @@ public struct PageView: View {
     }
 }
 
+/// Parts in a small panel of the app's: no margins of their own, and a scroll view only when they need one.
+public struct PagePanel: View {
+    private let parts: [PagePart]
+    private let send: (Int, String?) -> Void
+
+    public init(_ parts: [PagePart], send: @escaping (Int, String?) -> Void) { self.parts = parts; self.send = send }
+
+    public var body: some View {
+        ViewThatFits(in: .vertical) {
+            stack
+            ScrollView { stack }
+        }
+        .frame(maxHeight: 320)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var stack: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(PageChild.list(parts)) { PagePartView(part: $0.part, send: send) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// The page without its scroll view.
 public struct PageStack: View {
     private let parts: [PagePart]
@@ -275,7 +306,7 @@ private struct PagePartView: View {
         } else if let label = part.label, part.type != "button" {
             // What a chart or a picture shows can only be read from its label. Controls inside stay reachable.
             framed
-                .accessibilityElement(children: ["column", "row", "picker", "week"].contains(part.type) ? .contain : .ignore)
+                .accessibilityElement(children: ["column", "row", "picker", "week", "select", "switch"].contains(part.type) ? .contain : .ignore)
                 .accessibilityLabel(label)
         } else {
             framed
@@ -300,6 +331,8 @@ private struct PagePartView: View {
         case "poster": poster
         case "button": PageButton(part: part) { if let action = part.onTap { send(action, nil) } }
         case "picker": picker
+        case "select": choice
+        case "switch": toggle
         case "week": week
         case "bars": PageBars(values: part.values ?? [], labels: part.labels ?? [], height: (part.height ?? 132).within(40...320))
         case "clock": PageClock(hours: part.hours ?? [], text: part.text ?? "", caption: part.caption)
@@ -381,6 +414,62 @@ private struct PagePartView: View {
             selection: Binding(get: { part.selected ?? "" }, set: { value in
                 if let action = part.onChange, value != part.selected { send(action, value) }
             }))
+    }
+
+    /// The title on the left, what it is set to on the right.
+    private var choice: some View {
+        let options = part.options ?? []
+        return HStack(spacing: 12) {
+            settingTitle
+            Spacer(minLength: 0)
+            Menu {
+                ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                    Button {
+                        if let action = part.onChange, option.value != part.selected { send(action, option.value) }
+                    } label: {
+                        if option.value == part.selected { Label(option.label, systemImage: "checkmark") } else { Text(option.label) }
+                    }
+                    .disabled(option.disabled == true)
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(options.first { $0.value == part.selected }?.label ?? "").lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.tertiaryText)
+                }
+                .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.onBackground)
+                .padding(.horizontal, 10).frame(height: 28)
+                .background(Theme.onBackground.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .layoutPriority(-1)
+            .accessibilityLabel(part.title ?? "")
+        }
+        .frame(maxWidth: .infinity)
+        .disabled(part.disabled == true)
+        .opacity(part.disabled == true ? 0.45 : 1)
+    }
+
+    private var toggle: some View {
+        HStack(spacing: 12) {
+            settingTitle
+            Spacer(minLength: 0)
+            Toggle("", isOn: Binding(get: { part.on == true }, set: { on in
+                if let action = part.onChange { send(action, on ? "true" : "false") }
+            }))
+            .labelsHidden().toggleStyle(.switch).controlSize(.mini).tint(Theme.accent)
+            .accessibilityLabel(part.title ?? "")
+        }
+        .frame(maxWidth: .infinity, minHeight: 28)
+        .disabled(part.disabled == true)
+        .opacity(part.disabled == true ? 0.45 : 1)
+    }
+
+    private var settingTitle: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(part.title ?? "").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.onBackground).lineLimit(1)
+            if let text = part.text { Text(text).font(.system(size: 11)).foregroundStyle(Theme.tertiaryText).lineLimit(2) }
+        }
     }
 
     private var week: some View {
