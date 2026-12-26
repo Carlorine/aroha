@@ -123,30 +123,43 @@ public final class AIService: Sendable {
     public func transcribe(_ wav: Data, language: String? = nil, prompt: String? = nil, timeout: Double = 300) async throws -> Transcript {
         guard let endpoint = settings().endpoint(.speech) else { throw AIProblem.notSetUp }
         guard wav.count < 25_000_000 else { throw AIProblem.tooLarge }
-        let boundary = "aroha-\(UUID().uuidString)"
-        var body = Data(capacity: wav.count + 2048)
-        func field(_ name: String, _ value: String) {
-            body += Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8)
-        }
-        field("model", endpoint.model)
-        field("response_format", "verbose_json")
-        field("timestamp_granularities[]", "segment")
-        if let language, !language.isEmpty { field("language", language) }
-        if let prompt, !prompt.isEmpty { field("prompt", prompt) }
-        body += Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8)
-        body += wav
-        body += Data("\r\n--\(boundary)--\r\n".utf8)
+        // Asked for the words too, whisper puts the segments where they are spoken. Without, they are seconds off.
+        var words = !refused.of(endpoint).contains("word")
+        let mayRefuse = words
+        while true {
+            let boundary = "aroha-\(UUID().uuidString)"
+            var body = Data(capacity: wav.count + 2048)
+            func field(_ name: String, _ value: String) {
+                body += Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".utf8)
+            }
+            field("model", endpoint.model)
+            field("response_format", "verbose_json")
+            field("timestamp_granularities[]", "segment")
+            if words { field("timestamp_granularities[]", "word") }
+            if let language, !language.isEmpty { field("language", language) }
+            if let prompt, !prompt.isEmpty { field("prompt", prompt) }
+            body += Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\nContent-Type: audio/wav\r\n\r\n".utf8)
+            body += wav
+            body += Data("\r\n--\(boundary)--\r\n".utf8)
 
-        var request = endpoint.request("audio/transcriptions", timeout: timeout)
-        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        request.httpBody = body
-        let (data, status) = try await send(request)
-        // What the models without times answer.
-        if status == 400 || status == 422, String(decoding: data.prefix(4000), as: UTF8.self).contains(/response_format|verbose_json|timestamp_granularities/) {
-            throw AIProblem.noTimes
+            var request = endpoint.request("audio/transcriptions", timeout: timeout)
+            request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+            let (data, status) = try await send(request)
+            if status == 400 || status == 422 {
+                let answer = String(decoding: data.prefix(4000), as: UTF8.self)
+                if words, answer.contains("timestamp_granularities") {
+                    words = false
+                    continue
+                }
+                // What the models without times answer.
+                if answer.contains(/response_format|verbose_json|timestamp_granularities/) { throw AIProblem.noTimes }
+            }
+            try Self.check(status, data)
+            let found = try Self.transcript(data)
+            if mayRefuse, !words { refused.add(["word"], endpoint) }
+            return found
         }
-        try Self.check(status, data)
-        return try Self.transcript(data)
     }
 
     static func transcript(_ data: Data) throws -> Transcript {

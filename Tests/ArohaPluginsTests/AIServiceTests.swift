@@ -191,10 +191,34 @@ import Testing
         let request = try #require(web.requests.first)
         #expect(request.target == "/v1/audio/transcriptions")
         #expect(request.headers["content-type"]?.hasPrefix("multipart/form-data; boundary=") == true)
-        for part in ["name=\"model\"\r\n\r\nwhisper-1\r\n", "verbose_json", "name=\"language\"\r\n\r\nja\r\n", "name=\"prompt\"\r\n\r\n前文\r\n", "audio/wav"] {
+        for part in ["name=\"model\"\r\n\r\nwhisper-1\r\n", "verbose_json", "name=\"language\"\r\n\r\nja\r\n", "name=\"prompt\"\r\n\r\n前文\r\n", "audio/wav",
+                     "name=\"timestamp_granularities[]\"\r\n\r\nsegment\r\n", "name=\"timestamp_granularities[]\"\r\n\r\nword\r\n"] {
             #expect(request.body.range(of: Data(part.utf8)) != nil, "\(part)")
         }
         #expect(request.body.range(of: wav) != nil)
+    }
+
+    /// Asked once with the words, then without, and from then on without at once.
+    @Test func refusedWordTimesAreLeftOut() async throws {
+        let word = Data("\r\n\r\nword\r\n".utf8)
+        let web = try await LocalWeb {
+            $0.body.range(of: word) == nil ? .json(["text": "一", "segments": [["start": 1, "end": 2, "text": "一"]]])
+                : .json(["error": ["message": "timestamp_granularities: word is not supported"]], status: 400)
+        }
+        defer { web.stop() }
+        let service = Self.service(web.address)
+        for _ in 0..<2 {
+            #expect(try await service.transcribe(WaveFile.data([0])).segments == [.init(start: 1, end: 2, text: "一")])
+        }
+        #expect(web.requests.map { $0.body.range(of: word) != nil } == [true, false, false])
+    }
+
+    @Test func aModelRefusingAllTimesIsAskedTwice() async throws {
+        let web = try await LocalWeb { _ in .json(["error": ["message": "timestamp_granularities is not supported"]], status: 422) }
+        defer { web.stop() }
+        let service = Self.service(web.address)
+        #expect(await problem { _ = try await service.transcribe(WaveFile.data([0])) } == .noTimes)
+        #expect(web.requests.count == 2)
     }
 
     @Test func aModelWithoutTimesIsRefused() async throws {
