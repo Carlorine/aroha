@@ -285,7 +285,7 @@ struct PlayerSubtitleButton: View {
     }
 }
 
-struct PlayerSubtitlePopover: View {
+private struct PlayerSubtitlePopover: View {
     let model: PlayerModel
     let chrome: PlayerChrome
     let closePopover: () -> Void
@@ -352,7 +352,8 @@ struct PlayerSubtitlePopover: View {
     }
 
     private func tabPill(_ title: String, index: Int) -> some View {
-        tabPill(title, isActive: shownPanel == nil && tab == index) { tab = index; panel = nil }
+        // When it gets tight, a module's title is cut and not these.
+        tabPill(title, isActive: shownPanel == nil && tab == index) { tab = index; panel = nil }.layoutPriority(1)
     }
 
     private func tabPill(_ title: String, isActive: Bool, _ choose: @escaping () -> Void) -> some View {
@@ -363,7 +364,7 @@ struct PlayerSubtitlePopover: View {
                 .font(.system(size: 12, weight: isActive ? .semibold : .medium))
                 .foregroundStyle(isActive ? Color(rgb: 0xF5F5F7) : Color(rgb: 0xF5F5F7, opacity: 0.60))
                 .lineLimit(1)
-                .padding(.horizontal, panels.count > 2 ? 8 : 12)
+                .padding(.horizontal, panels.reduce(0) { $0 + $1.title.count } > 4 ? 6 : 12)
                 .frame(height: 24)
                 .background {
                     if isActive {

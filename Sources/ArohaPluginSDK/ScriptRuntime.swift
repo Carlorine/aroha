@@ -17,7 +17,7 @@ import ArohaPlayer
 //   aroha.toast(message)                            short message on the player OSD / app toast
 //   aroha.log(...)  console.log(...)                to the app log, tagged with the plugin id
 //   aroha.fetch(url, {method, headers, body})       → Promise<{status, text, headers}>, only to the manifest's `hosts`
-//   aroha.player.position / .duration / .paused / .speed / .title / .playing
+//   aroha.player.position / .duration / .paused / .speed / .title / .playing / .film
 //   aroha.player.seek(s) / .pause() / .play() / .setProperty(name, value) / .command([...])
 //   aroha.onPlayback(fn)                            fn({type: "started", title, position, duration, item, ...})
 //   aroha.menu.add({id, title, placement: "more" | "context" | "both"}, fn)
@@ -37,7 +37,11 @@ import ArohaPlayer
 //   aroha.service.install() / .connect() / .restart() / .openFolder() / .play({path, subject, title, season, episode})
 //   aroha.ai.status() / .chat({messages, json, …}) / .transcribe({from, length, language, prompt}) / .cancel()
 //                                                   the AI service in the settings, for official modules with `ai`
-//   aroha.open({subject, url}) / aroha.share(card)  like the line above: once per click on the page, within 1 s; the
+//   aroha.subtitles.list() / .read(id) / .add({id, title, language, select, cues}) / .remove(id) / .onChange(fn)
+//   aroha.subtitles.panel({title}, fn)              a tab in the player's subtitle panel, during startup; fn(page) as above
+//   aroha.danmaku.texts() / .replace({old: new} | null) / .onChange(fn)
+//   aroha.cache.get(key) / .set(key, value) / .remove(key)      → Promise; kept until the module is uninstalled
+//   aroha.open({subject, url}) / aroha.share(card)  like `service.play`: once per click on the page, within 1 s; the
 //                                                   script learns nothing
 //   setTimeout(fn, ms) / clearTimeout(id)
 
