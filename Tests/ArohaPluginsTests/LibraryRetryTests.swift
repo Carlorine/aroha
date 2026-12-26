@@ -70,6 +70,12 @@ extension SharedPlayerTests {
             // What reads the film beside the player takes the address from here, and it is still the same film.
             #expect(model.request?.source?.url == model.request?.url && model.request?.item?.id == film.id && launcher.current?.id == film.id)
             #expect(files.dav.requests.count == asked + 1)
+
+            // A copy that another module has put in its place stays.
+            var copy = try #require(model.request)
+            copy.url = TestFilms.file(1)
+            for _ in 1...2 { #expect(await launcher.renewed(copy) == nil) }
+            #expect(files.dav.requests.count == asked + 1)
         }
     }
 }

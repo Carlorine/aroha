@@ -347,9 +347,10 @@ public final class PlaybackLauncher {
         PlayerModel.shared.addRequestRewriter { [weak self] request in await self?.renewed(request) }
     }
 
-    /// A network drive's link runs out. Loading the same one again, as 重试 does, asks for another first.
+    /// A network drive's link runs out, and a share may have been unmounted. Loading the same address again, as 重试 does,
+    /// asks the library first. Not for a copy that another module has put in its place.
     func renewed(_ request: PlaybackRequest) async -> PlaybackRequest? {
-        guard let old = request.source, !old.item.ref.isOnServer, !request.url.isFileURL else { return nil }
+        guard let old = request.source, !old.item.ref.isOnServer, request.url == old.url else { return nil }
         guard opened == request.url else {
             opened = request.url
             return nil
