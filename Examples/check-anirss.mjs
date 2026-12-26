@@ -280,13 +280,13 @@ const allowed = (ani, to = 12, from = 1) => range(from, to).filter((n) => !ani.n
 
 const FOLDER = "青之箱 (2024)/Season 2";
 /** Twelve episodes that are all out, with these here unwatched and the others held back. The last look at the source was long ago. */
-async function stocked(here, { data, held, before = [], more = [], plans = {}, settings, ...options } = {}) {
+async function stocked(here, { data, held, total = 12, before = [], more = [], plans = {}, settings, ...options } = {}) {
   const first = "2026-09-26", now = weeks(first, 12), known = range(1, 12), { id } = box.draft;
   const show = data ?? weekly(first, known, known.map((n) => [n, n - 1])), room = known.filter((n) => !here.includes(n)).slice(0, 3 - here.length);
-  const ani = { ...box.draft, url: show.groups.anibt[0].rss, match: [], exclude: [], offset: 0, enable: true, totalEpisodeNumber: 12,
+  const ani = { ...box.draft, url: show.groups.anibt[0].rss, match: [], exclude: [], offset: 0, enable: true, totalEpisodeNumber: total,
     notDownload: held ?? [-0.5, ...known.filter((n) => !room.includes(n))] };
   const plan = held ? {} : { [id]: { never: [], got: here, doubt: [], known, at: 0, woke: now } };
-  return start({ data: { 548156: show }, list: [...before, ani, ...more], schedule: withTotal(12), now, files: here.map((n) => episode(n)),
+  return start({ data: { 548156: show }, list: [...before, ani, ...more], schedule: withTotal(total || null), now, files: here.map((n) => episode(n)),
     settings: { folders: { [FOLDER]: { subject: 548156, title: "" } }, plans: { ...plan, ...plans }, ...settings }, ...options });
 }
 
@@ -845,6 +845,55 @@ const checks = {
     world.asked = [];
     await world.saw(637802, range(1, 12));
     assert.deepEqual(copy(world.asked), [[637802]]);
+  },
+  async "with the page closed a show without a known total goes on, and a finished one is left alone"() {
+    // When it last looked there were only the three that are here.
+    const here = [1, 2, 3], world = await stocked(here, { total: 0, plans: { [box.draft.id]: { never: [], got: here, doubt: [], known: here, at: 0, woke: 0 } } });
+    world.leave();
+    await world.pass(5 * MINUTE);
+    world.watched[548156] = [1, 2, 3]; // on the phone
+    await world.pass(70 * MINUTE);
+    assert.deepEqual(allowed(world.list[0]), [4, 5, 6]);
+
+    // The last three are here unwatched, and nothing comes after them.
+    const known = range(1, 12), done = await stocked([10, 11, 12], { plans: { [box.draft.id]: { never: [], got: known, doubt: [], known, at: 0, woke: 0 } } });
+    done.leave();
+    await done.pass(5 * MINUTE);
+    done.asked = [];
+    await done.pass(180 * MINUTE);
+    assert.deepEqual(done.asked, []);
+  },
+  async "what was played while the service was away is not forgotten"() {
+    const world = await stocked([1, 2, 3]);
+    world.leave();
+    await world.pass(MINUTE);
+    world.status.state = "starting";
+    await world.saw(548156, [1]);
+    world.status.state = "running";
+    await world.pass(MINUTE);
+    assert.deepEqual(allowed(world.list[0]), [4]);
+
+    world.slow = (name) => { if (name === "listAni") throw new Error("timeout"); };
+    await world.saw(548156, [1, 2]);
+    world.slow = () => {};
+    await world.pass(2 * MINUTE);
+    assert.deepEqual(allowed(world.list[0]), [4, 5]);
+
+    // While it is down it isn't tried every few seconds.
+    let looks = 0;
+    world.status = { ...world.status, get state() { looks++; return "failed"; } };
+    await world.saw(548156, [1, 2, 3]);
+    looks = 0;
+    await world.pass(9 * MINUTE);
+    assert.equal(looks, 0);
+  },
+  async "episodes that were watched and deleted long ago don't cost more look-ups"() {
+    const known = range(1, 12), plan = { never: [], got: [2], doubt: [], known, at: 0, woke: 0 };
+    const world = await stocked([3], { plans: { [box.draft.id]: plan }, watched: { 548156: [1] }, open: false });
+    world.got = [1, 2, 3];
+    await world.pass(DAY);
+    const looks = world.sent("previewAni").length;
+    assert(looks >= 3 && looks <= 5, `${looks} times in a day`);
   },
   async "what was watched elsewhere and is known late is not released"() {
     const world = await stocked([1, 2, 3], { open: false });

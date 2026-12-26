@@ -528,7 +528,7 @@ function subjectsToAsk(items) {
     if (!watched?.has(subject) || played.has(subject)) return true;
     if (Date.now() - (asked.get(subject) ?? 0) < 60 * MINUTE) return false;
     if (!plan) return true;
-    const { next, room, last } = outlook(sub, plan), left = next.filter((n) => n <= Math.max(sub.totalEpisodeNumber, last));
+    const { next, room, last } = outlook(sub, plan), left = next.filter((n) => n <= Math.max(sub.totalEpisodeNumber || Infinity, last));
     return left.length > 0 && (room === 0 || left.filter((n) => n <= last).length > room);
   }).map(subjectOf);
 }
@@ -647,8 +647,9 @@ async function lookUp(before, plan, current) {
   const found = items.filter(({ episode }) => Number.isInteger(episode) && episode > 0 && (!total || episode <= total)), known = sorted(found.map((item) => item.episode));
   // 磁力链接要等一会儿才知道是第几集，这时分不清哪些没在下。
   const isClear = own.every(Boolean);
-  // 记着下过，却没有文件也没在下，多半是用户删掉了。但记录比下载早写几秒，所以隔一阵再看还是这样才算。
-  const missing = isClear ? found.filter((item) => item.hasDownloaded && !here.has(item.episode) && !own.includes(item.episode)).map((item) => item.episode) : [];
+  // 记着下过，却没有文件也没在下，多半是用户删掉了。但记录比下载早写几秒，所以隔一阵再看还是这样才算。看过的和早就有过的不用管。
+  const settled = new Set([...here.keys(), ...own, ...plan.got, ...watched.get(subjectOf(sub)) ?? []]);
+  const missing = isClear ? found.filter((item) => item.hasDownloaded && !settled.has(item.episode)).map((item) => item.episode) : [];
   const doubt = missing.filter((n) => !plan.doubt.includes(n)), next = { ...plan, known, doubt, got: [...plan.got, ...missing.filter((n) => plan.doubt.includes(n))],
     at: Date.now() - (isClear && !doubt.length ? 0 : RECHECK - RETRY) };
   if (isLost(sub)) {
@@ -722,20 +723,22 @@ let clock = 0;
 
 /** 页面关着时也要做：看完一集，补下一集。 */
 async function tick() {
-  const played = justPlayed;
   let wait = 10 * MINUTE;
-  justPlayed = [];
   try {
     const now = aroha.service.status();
     if (now.state === "starting" || now.state === "installing") wait = 15000;
     else if (now.state === "running" && now.own) {
+      const played = [...justPlayed];
       service = now;
+      wait = 75000; // 没读成或没读清楚，过一会儿再读
       await gather(shown?.isOpen ? null : played);
-      if (!isCertain) wait = 75000;
+      if (isCertain) wait = 10 * MINUTE;
+      justPlayed = justPlayed.filter((item) => !played.includes(item));
       await pass();
+      if (justPlayed.length) wait = 5000; // 这中间又播完了一集
     }
   } catch (e) { aroha.log("安排下载", e); }
-  tickIn(justPlayed.length ? 5000 : wait); // 这中间又播完了一集
+  tickIn(wait);
 }
 
 function tickIn(ms) {
@@ -1054,7 +1057,7 @@ function view(page) {
 
 aroha.pages.add({ id: "auto", title: "自动追番", symbol: "arrow.down.circle" }, open);
 aroha.onPlayback((event) => {
-  if (event.type !== "ended" || !event.item) return;
+  if (event.type !== "ended" || !event.item || !aroha.service.status().own) return;
   justPlayed.push(event.item);
   tickIn(5000);
 });
