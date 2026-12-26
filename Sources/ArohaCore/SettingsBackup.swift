@@ -95,7 +95,8 @@ public enum SettingsBackup {
         }
 
         let sanitizedServers: [ServerAccount]? = includeServers
-            ? accounts.map { a in
+            // Folders and shares belong to this Mac, and an earlier version can't read a backup with their kinds in it.
+            ? accounts.filter { !$0.kind.isLibrary }.map { a in
                 // Never export credential references or secrets.
                 ServerAccount(id: a.id, kind: a.kind, name: a.name, url: a.url, userId: a.userId,
                               userName: a.userName, tokenRef: nil, displayName: a.displayName)

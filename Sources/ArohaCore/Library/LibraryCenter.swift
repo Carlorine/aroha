@@ -85,46 +85,203 @@ public final class LibraryCenter {
     public static let changed = Notification.Name("aroha.libraryChanged")
 
     public private(set) var states: [String: LibraryState] = [:]
+    @ObservationIgnored private var jobs: [String: (token: UUID, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var ends: [String: ContinuousClock.Instant] = [:]
+    @ObservationIgnored private let servers: @MainActor () -> ServerManager
 
-    public init() {}
+    public init(servers: @escaping @MainActor () -> ServerManager = { .shared }) { self.servers = servers }
 
     public func state(_ id: String) -> LibraryState { states[id] ?? LibraryState() }
+
+    private func client(_ id: String) -> LibraryClient? { servers().client(id) as? LibraryClient }
 
     // MARK: Sources
 
     /// Opens the source once, then adds it and starts scanning. Throws a sentence to show.
     @discardableResult
-    public func add(_ form: LibraryEntryForm, name: String? = nil) async throws -> ServerAccount { throw LibraryFailure.offline }
+    public func add(_ form: LibraryEntryForm, name: String? = nil) async throws -> ServerAccount {
+        let (account, password) = try await checked(form, id: LibraryIndex.accountPrefix + UUID().uuidString.lowercased(), name: name)
+        try servers().addLibrary(account, password: password)
+        scan(account.id)
+        return account
+    }
 
     /// The same check. The library keeps everything the user decided about it. An empty password keeps the saved one.
-    public func update(_ id: String, _ form: LibraryEntryForm, name: String? = nil) async throws { throw LibraryFailure.offline }
+    public func update(_ id: String, _ form: LibraryEntryForm, name: String? = nil) async throws {
+        var form = form
+        let saved = Credentials.password(for: id) ?? ""
+        switch form {
+        case .smb(let address, let share, let user, ""): form = .smb(address: address, share: share, user: user, password: saved)
+        case .webDAV(let address, let user, ""): form = .webDAV(address: address, user: user, password: saved)
+        default: break
+        }
+        let (account, password) = try await checked(form, id: id, name: name)
+        stop(id)
+        try servers().addLibrary(account, password: password)
+        scan(id)
+    }
+
+    private func checked(_ form: LibraryEntryForm, id: String, name: String?) async throws -> (ServerAccount, password: String) {
+        let kind: ServerKind, url: String, title: String, login: (user: String, password: String)
+        switch form {
+        case .folder(let folder):
+            (kind, url, title, login) = (.folder, folder.standardizedFileURL.path, folder.lastPathComponent, ("", ""))
+        case .smb(let address, let share, let user, let password):
+            #if os(macOS)
+            guard let place = ShareMount.Address(address, share: share) else { throw LibraryFailure.badAddress }
+            (kind, url, login) = (.smb, place.url, (user, password))
+            title = place.folder.split(separator: "/").last.map(String.init) ?? place.share
+            #else
+            throw LibraryFailure.badAddress
+            #endif
+        case .webDAV(let address, let user, let password):
+            (kind, url, login) = (.webdav, WebDAVFiles.cleaned(address), (user, password))
+            guard let host = URL(string: url)?.host else { throw LibraryFailure.badAddress }
+            title = host
+        }
+        let alias = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let account = ServerAccount(id: id, kind: kind, name: title, url: url, userId: login.user, userName: login.user.isEmpty ? nil : login.user,
+                                    tokenRef: nil, displayName: alias.isEmpty ? nil : alias)
+        guard let files = LibraryClient.files(account, password: login.password) else { throw LibraryFailure.badAddress }
+        _ = try await files.list("")
+        return (account, login.password)
+    }
 
     /// What to fill into the form. Never with the password.
-    public func form(_ id: String) -> LibraryEntryForm? { nil }
+    public func form(_ id: String) -> LibraryEntryForm? {
+        guard let account = servers().accounts.first(where: { $0.id == id }) else { return nil }
+        let user = account.userName ?? ""
+        switch account.kind {
+        case .folder: return .folder(URL(fileURLWithPath: account.url, isDirectory: true))
+        case .webdav: return .webDAV(address: account.url, user: user, password: "")
+        case .smb: return .smb(address: account.url.removingPercentEncoding ?? account.url, share: "", user: user, password: "")
+        default: return nil
+        }
+    }
 
     /// Files stay where they are; only what Aroha knows about them goes.
-    public func remove(_ id: String) {}
+    public func remove(_ id: String) {
+        guard id.hasPrefix(LibraryIndex.accountPrefix) else { return }
+        stop(id)
+        states[id] = nil
+        ends[id] = nil
+        #if os(macOS)
+        if servers().accounts.contains(where: { $0.id == id && $0.kind == .smb }) { ShareMount.remove(id: id) }
+        #endif
+        servers().remove(id)
+        let home = LibraryClient.home(id)
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: home) }
+    }
+
+    // MARK: Scanning
+
+    /// Scans what wasn't scanned in the last hours; `force`: in the last minute.
+    public func refresh(force: Bool = false) {
+        for account in servers().accounts where account.kind.isLibrary {
+            let wait: Duration = force ? .seconds(60) : .seconds(3 * 3600)
+            if ends[account.id].map({ $0.duration(to: .now) > wait }) ?? true { scan(account.id) }
+        }
+    }
 
     /// Starts a scan, unless one is running.
-    public func scan(_ id: String) {}
-    public func stop(_ id: String) {}
+    public func scan(_ id: String) {
+        guard jobs[id] == nil, let client = client(id) else { return }
+        let token = UUID()
+        jobs[id] = (token, Task(priority: .utility) { [weak self] in await self?.run(id, client, token) })
+    }
+
+    public func stop(_ id: String) {
+        jobs.removeValue(forKey: id)?.task.cancel()
+        states[id]?.work = .idle
+    }
+
+    private func set(_ id: String, _ token: UUID, _ change: (inout LibraryState) -> Void) {
+        // Stopped, or another scan has taken over.
+        guard jobs[id]?.token == token else { return }
+        change(&states[id, default: LibraryState()])
+    }
+
+    private func count(_ id: String, _ client: LibraryClient) async {
+        let (index, shelf) = await client.book.read(), open = await client.openCount()
+        var state = states[id] ?? LibraryState()
+        (state.scanned, state.shows, state.films, state.unmatched) = (index.scanned, shelf.shows.count, shelf.films.count, open)
+        states[id] = state
+    }
+
+    private func run(_ id: String, _ client: LibraryClient, _ token: UUID) async {
+        await count(id, client)
+        do {
+            set(id, token) { ($0.work, $0.problem) = (.scanning(files: 0), nil) }
+            let isChanged = try await client.scan { files in
+                Task { @MainActor in self.set(id, token) { if case .scanning = $0.work { $0.work = .scanning(files: files) } } }
+            }
+            set(id, token) { $0.isOffline = false }
+            servers().unreachable.remove(id)
+            await count(id, client)
+            if isChanged { NotificationCenter.default.post(name: Self.changed, object: nil) }
+            // Batch after batch, so that a big library shows its first works soon.
+            while !Task.isCancelled {
+                let isFound = try await client.matchNew(limit: 40) { done, total in
+                    Task { @MainActor in self.set(id, token) { if $0.work != .idle { $0.work = .matching(done: done, total: total) } } }
+                }
+                await count(id, client)
+                if isFound { NotificationCenter.default.post(name: Self.changed, object: nil) }
+                if await !client.hasNew() { break }
+            }
+        } catch is CancellationError {
+        } catch {
+            Log.warn("library", "a scan ended early: \(error.localizedDescription)")
+            if case .scanning = states[id]?.work {
+                set(id, token) {
+                    $0.isOffline = error as? LibraryFailure == .offline
+                    $0.problem = (error as? LibraryFailure ?? .offline).errorDescription
+                }
+                servers().unreachable.insert(id)
+            }
+        }
+        guard jobs[id]?.token == token else { return }
+        states[id]?.work = .idle
+        ends[id] = .now
+        jobs[id] = nil
+    }
 
     // MARK: Matching by hand
 
-    /// `isOpen`: only what is unmatched, else everything. `words`: part of a title or folder.
+    /// `isOpen`: only what the user should decide, else everything. `words`: part of a title or folder.
     public func groups(_ id: String, isOpen: Bool = true, words: String = "", start: Int = 0, limit: Int = 100) async -> LibraryGroupPage {
-        LibraryGroupPage(groups: [], total: 0)
+        guard let client = client(id) else { return LibraryGroupPage(groups: [], total: 0) }
+        let all = await client.groups(isOpen: isOpen, words: words)
+        return LibraryGroupPage(groups: Array(all.dropFirst(start).prefix(limit)), total: all.count)
     }
 
     /// The paths of a group.
-    public func files(_ group: String, in id: String) async -> [String] { [] }
+    public func files(_ group: String, in id: String) async -> [String] { await client(id)?.paths(group) ?? [] }
 
-    public func search(_ words: String) async throws -> [LibrarySubject] { [] }
+    public func search(_ words: String) async throws -> [LibrarySubject] { try await LibraryBangumi.shared.search(words) }
 
     /// `start`: which of the files' numbers is the subject's first episode. nil: found out from Bangumi's own count.
-    public func assign(_ group: String, in id: String, to subject: LibrarySubject, start: Int? = nil) async throws {}
+    public func assign(_ group: String, in id: String, to subject: LibrarySubject, start: Int? = nil) async throws {
+        guard let client = client(id) else { throw LibraryFailure.gone }
+        try await client.assign(group, subject, start: start)
+        await decided(id, client)
+    }
+
     /// 「不是动画」: keeps the name of the files.
-    public func keep(_ group: String, in id: String) async {}
+    public func keep(_ group: String, in id: String) async {
+        guard let client = client(id) else { return }
+        await client.keep(group)
+        await decided(id, client)
+    }
+
     /// Takes back `assign` or `keep`. What was found by itself counts again.
-    public func undo(_ group: String, in id: String) async {}
+    public func undo(_ group: String, in id: String) async {
+        guard let client = client(id) else { return }
+        await client.undo(group)
+        await decided(id, client)
+    }
+
+    private func decided(_ id: String, _ client: LibraryClient) async {
+        await count(id, client)
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+    }
 }

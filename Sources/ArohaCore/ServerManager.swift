@@ -15,12 +15,26 @@ public final class ServerManager {
     @ObservationIgnored private var factories: [ServerKind: @Sendable (ServerAccount, String) -> any MediaServerClient] = [:]
     @ObservationIgnored private var authenticators: [ServerKind: any MediaServerAuthenticator] = [:]
 
-    private var file: URL { ArohaPaths.appSupport.appendingPathComponent("servers.json") }
+    @ObservationIgnored private let folder: URL
+    private var file: URL { folder.appendingPathComponent("servers.json") }
+    /// Libraries are apart: an earlier version fails on a `kind` it doesn't know, and would lose the servers with it.
+    private var libraryFile: URL { folder.appendingPathComponent("libraries.json") }
+    private struct Libraries: Codable {
+        var accounts: [ServerAccount]
+        /// Of all accounts, servers too.
+        var order: [String]
+    }
 
     @ObservationIgnored private let downloads: @MainActor () -> any MediaServerClient
+    @ObservationIgnored private let library: @MainActor (ServerAccount, String) -> (any MediaServerClient)?
 
-    /// `downloads`: the source without a server, another one in a test.
-    public init(downloads: @escaping @MainActor () -> any MediaServerClient = { LocalShows.shared }) { self.downloads = downloads }
+    /// `downloads`: the source without a server. `library`: opens a library with its password. Others in a test.
+    public init(folder: URL = ArohaPaths.appSupport, downloads: @escaping @MainActor () -> any MediaServerClient = { LocalShows.shared },
+                library: (@MainActor (ServerAccount, String) -> (any MediaServerClient)?)? = nil) {
+        self.folder = folder
+        self.downloads = downloads
+        self.library = library ?? { LibraryClient($0, password: $1) }
+    }
 
     /// Registered by each client implementation (see `ServerKinds.registerAll`).
     public func register(kind: ServerKind, authenticator: any MediaServerAuthenticator,
@@ -30,6 +44,18 @@ public final class ServerManager {
     }
 
     public func load() {
+        loadServers()
+        guard let data = try? Data(contentsOf: libraryFile) else { return }
+        do {
+            let saved = try JSONDecoder().decode(Libraries.self, from: data)
+            let all = accounts.filter { !$0.kind.isLibrary } + saved.accounts
+            let order = Dictionary(saved.order.enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
+            // A server that an earlier version added since comes last.
+            accounts = all.enumerated().sorted { (order[$0.element.id] ?? .max, $0.offset) < (order[$1.element.id] ?? .max, $1.offset) }.map(\.element)
+        } catch { Log.error("servers", "failed to decode libraries.json: \(error.localizedDescription)") }
+    }
+
+    private func loadServers() {
         guard FileManager.default.fileExists(atPath: file.path) else { return }
         do {
             let data = try Data(contentsOf: file)
@@ -51,8 +77,13 @@ public final class ServerManager {
     public func client(_ serverId: String) -> (any MediaServerClient)? {
         if serverId == LocalShows.serverId { return downloads() }
         if let c = clients[serverId] { return c }
-        guard let account = accounts.first(where: { $0.id == serverId }),
-              let factory = factories[account.kind] else { return nil }
+        guard let account = accounts.first(where: { $0.id == serverId }) else { return nil }
+        if account.kind.isLibrary {
+            let client = library(account, Credentials.password(for: serverId) ?? "")
+            clients[serverId] = client
+            return client
+        }
+        guard let factory = factories[account.kind] else { return nil }
         let token: String?
         if let ref = account.tokenRef {
             token = Credentials.read(ref) ?? Credentials.readByPrefix(account.id)
@@ -146,6 +177,15 @@ public final class ServerManager {
         save()
     }
 
+    /// Adds a library, or puts it in the place of the one with its id.
+    func addLibrary(_ account: ServerAccount, password: String) throws {
+        if password.isEmpty { Credentials.deletePassword(for: account.id) } else { try Credentials.write("pw_\(account.id)", password) }
+        if let place = accounts.firstIndex(where: { $0.id == account.id }) { accounts[place] = account } else { accounts.append(account) }
+        clients[account.id] = nil
+        unreachable.remove(account.id)
+        save()
+    }
+
     public func remove(_ serverId: String) {
         if let a = accounts.first(where: { $0.id == serverId }), let ref = a.tokenRef { Credentials.delete(ref) }
         Credentials.deletePassword(for: serverId)
@@ -167,7 +207,11 @@ public final class ServerManager {
     private func save() {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        guard let data = try? enc.encode(accounts) else { return }
+        guard let data = try? enc.encode(accounts.filter { !$0.kind.isLibrary }) else { return }
         try? data.write(to: file, options: .atomic)
+        let libraries = accounts.filter(\.kind.isLibrary)
+        guard !libraries.isEmpty || FileManager.default.fileExists(atPath: libraryFile.path),
+              let data = try? enc.encode(Libraries(accounts: libraries, order: accounts.map(\.id))) else { return }
+        try? data.write(to: libraryFile, options: .atomic)
     }
 }
