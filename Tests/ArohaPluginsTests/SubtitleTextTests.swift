@@ -131,6 +131,63 @@ struct SubtitleTextTests {
         #expect(told.map(\.start) == [1, 3.5])
     }
 
+    @Test func readingWaitsForThePlayer() async throws {
+        let request = PlaybackRequest(url: try matroska(), title: "film"), gate = ReadGate()
+        var track = Track(id: 1, kind: .subtitle, title: nil, language: nil, codec: "ass", isExternal: false, isSelected: true, isDefault: true)
+        track.stream = 0
+        let wanted = track
+        func read() -> Task<TimeInterval, any Error> {
+            let begun = Date()
+            return Task {
+                let cues = try await FilmSubtitles.cues(of: wanted, in: request, tracks: [wanted], startTime: 10, gate: gate)
+                #expect(cues.count == 2)
+                return Date().timeIntervalSince(begun)
+            }
+        }
+        gate.isHeld = true
+        let first = read()
+        try await Task.sleep(for: .milliseconds(600))
+        gate.isHeld = false
+        #expect(try await first.value >= 0.6)
+
+        gate.isHeld = true
+        let second = read()
+        try await Task.sleep(for: .milliseconds(200))
+        second.cancel()
+        await #expect(throws: CancellationError.self) { try await second.value }
+    }
+
+    @Test func timeHeldDoesNotCount() {
+        let gate = ReadGate()
+        gate.begin(UUID())
+        gate.allow(0.3)
+        gate.isHeld = true
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.7) { gate.isHeld = false }
+        #expect(!gate.interrupts())
+        Thread.sleep(forTimeInterval: 0.4)
+        #expect(gate.interrupts())
+    }
+
+    @Test @MainActor func aPlayerShortOfDataComesFirst() async throws {
+        let model = PlayerModel(), gate = ReadGate()
+        model.request = PlaybackRequest(url: URL(fileURLWithPath: "/film.mkv"), title: "film")
+        #expect(model.giveWay { gate.isHeld = $0 } == nil)
+        model.request = PlaybackRequest(url: try #require(URL(string: "http://127.0.0.1:9/film.mkv")), title: "film")
+        (model.duration, model.buffered) = (600, 2)
+        let watch = try #require(model.giveWay { gate.isHeld = $0 })
+        #expect(await TestRoom.until(3) { gate.isHeld })
+        model.buffered = 30
+        #expect(await TestRoom.until(3) { !gate.isHeld })
+        // Everything up to the end is there.
+        (model.buffered, model.position) = (2, 598)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(!gate.isHeld)
+        model.isBuffering = true
+        #expect(await TestRoom.until(3) { gate.isHeld })
+        watch.cancel()
+        #expect(await TestRoom.until(3) { !gate.isHeld })
+    }
+
     @Test func serverHandsOutTheTrackAtTheSamePlace() {
         func stream(_ index: Int, _ language: String, external: Bool = false) -> MediaStream {
             var stream = MediaStream(index: index, kind: .subtitle)

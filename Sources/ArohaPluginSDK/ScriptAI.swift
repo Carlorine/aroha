@@ -84,7 +84,7 @@ final class ScriptAI {
         let length = min(max(Self.number(options["length"]) ?? 300, 10), 600)
         guard service.isReady(.speech) else { throw AIProblem.notSetUp }
         let audio = try await film()
-        let watch = watchPlayer(audio)
+        let watch = PlayerModel.shared.giveWay { audio.isHeld = $0 }
         defer { watch?.cancel() }
         let sound = try await audio.read(from: from, length: length)
         watch?.cancel()
@@ -120,20 +120,6 @@ final class ScriptAI {
         let made = try FilmAudio(request, tracks: player.tracks, startTime: start)
         audio = made
         return made
-    }
-
-    /// The film comes first: while the player is short of data over the network, the reader waits.
-    private func watchPlayer(_ audio: FilmAudio) -> Task<Void, Never>? {
-        let player = PlayerModel.shared
-        guard player.request?.url.isFileURL == false else { return nil }
-        return Task { @MainActor in
-            while !Task.isCancelled {
-                let isNearEnd = player.position + player.buffered > player.duration - 2
-                audio.isHeld = player.isBuffering || (player.buffered < 5 && !isNearEnd)
-                try? await Task.sleep(for: .milliseconds(300))
-            }
-            audio.isHeld = false
-        }
     }
 
     // MARK: The film

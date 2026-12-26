@@ -100,8 +100,9 @@ final class ScriptSubtitles {
         checkFilm()
         guard own.contains(id) || own.count < Self.maxTracks else { throw wrong("一个模块最多 8 条字幕") }
         own.insert(id)
-        waiting[id] = Track(title: title, language: (object["language"] as? String).map { String($0.prefix(20)) }, cues: cues,
-                            slot: (object["select"] as? String).flatMap(SubtitleSlot.init))
+        // One that still waits keeps the place it asked for.
+        let slot = (object["select"] as? String).flatMap(SubtitleSlot.init) ?? waiting[id]?.slot
+        waiting[id] = Track(title: title, language: (object["language"] as? String).map { String($0.prefix(20)) }, cues: cues, slot: slot)
         if turns[id] == nil { put(id) }
     }
 

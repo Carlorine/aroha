@@ -98,6 +98,21 @@ import Testing
         try #require(await TestRoom.until(5) { model.selectedSubtitle?.title != "中文 · AI" })
     }
 
+    @Test func aPlaceAskedForIsNotLostInTheQueue() async throws {
+        let module = try TestModule("")
+        defer { module.end() }
+        let script = try #require(await module.start())
+        let model = try await play()
+        defer { model.stop() }
+        // The first goes at once and asks for nothing, the second waits and is overtaken by the third.
+        _ = await script.value("""
+        [undefined, "secondary", undefined].forEach((select, n) => aroha.subtitles.add({ id: "zh", title: "中文", select,
+          cues: [{ start: 0, end: 30, text: "第" + n }] }))
+        """)
+        #expect(await TestRoom.until(5) { model.secondarySubtitle?.title == "中文" })
+        #expect(await script.value("aroha.subtitles.read(aroha.subtitles.list().find((t) => t.secondary).id).then((r) => r.cues[0].text)") == #""第2""#)
+    }
+
     @Test func aTrackOnItsWayDoesNotReachTheNextFilm() async throws {
         let module = try TestModule("")
         defer { module.end() }

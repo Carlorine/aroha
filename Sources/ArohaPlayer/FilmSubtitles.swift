@@ -25,8 +25,8 @@ public enum SubtitleProblem: LocalizedError, Equatable {
 }
 
 public extension PlayerModel {
-    /// The text of a subtitle track, in seconds of the film. Playback goes on undisturbed. Ends with a `CancellationError`
-    /// when another film comes.
+    /// The text of a subtitle track, in seconds of the film. Playback goes on undisturbed: it comes first where both need
+    /// the network. Ends with a `CancellationError` when another film comes.
     func subtitleCues(_ id: Int) async throws -> [SubtitleCue] {
         guard let request, let track = tracks.first(where: { $0.kind == .subtitle && $0.id == id }) else { throw SubtitleProblem.gone }
         if let own = session.generated.cues(of: track) { return own }
@@ -35,10 +35,14 @@ public extension PlayerModel {
         // mpv takes this off every time stamp.
         let startTime = track.isExternal ? 0 : await property("demuxer-start-time").flatMap(Double.init)
         guard session.loadToken == token else { throw CancellationError() }
-        let ticket = UUID()
-        let read = Task { try await FilmSubtitles.cues(of: track, in: request, tracks: tracks, startTime: startTime) }
+        let ticket = UUID(), gate = ReadGate()
+        let watch = giveWay { gate.isHeld = $0 }
+        let read = Task { try await FilmSubtitles.cues(of: track, in: request, tracks: tracks, startTime: startTime, gate: gate) }
         session.reads[ticket] = read
-        defer { session.reads[ticket] = nil }
+        defer {
+            session.reads[ticket] = nil
+            watch?.cancel()
+        }
         let cues = try await withTaskCancellationHandler { try await read.value } onCancel: { read.cancel() }
         guard session.loadToken == token else { throw CancellationError() }
         guard !cues.isEmpty else { throw SubtitleProblem.empty }
@@ -50,14 +54,15 @@ public extension PlayerModel {
 enum FilmSubtitles {
     private static let maxBytes = 50 << 20
 
-    static func cues(of track: Track, in request: PlaybackRequest, tracks: [Track], startTime: Double?) async throws -> [SubtitleCue] {
+    static func cues(of track: Track, in request: PlaybackRequest, tracks: [Track], startTime: Double?,
+                     gate: ReadGate = ReadGate()) async throws -> [SubtitleCue] {
         if track.isExternal {
             guard let file = track.file else { throw SubtitleProblem.gone }
             let isRemote = file.contains("://")
             guard let url = isRemote ? URL(string: file) : URL(fileURLWithPath: file) else { throw SubtitleProblem.unreadable }
             if let cues = SubtitleText.cues(try await load(url, request)) { return cues }
             // One of the rarer formats, which FFmpeg knows.
-            return try await extract(url.isFileURL ? "file:" + url.path : file, headers(for: url, request), nil, 0)
+            return try await extract(url.isFileURL ? "file:" + url.path : file, headers(for: url, request), nil, 0, gate)
         }
         if let url = served(track, in: request, tracks) {
             do {
@@ -69,7 +74,7 @@ enum FilmSubtitles {
             }
         }
         guard let film = FilmAudio.source(of: request), let stream = track.stream else { throw SubtitleProblem.unreadable }
-        return try await extract(film, request.headers, stream, startTime)
+        return try await extract(film, request.headers, stream, startTime, gate)
     }
 
     /// Where the media server has an embedded track as a file. Servers number streams their own way, so both lists are
@@ -122,42 +127,32 @@ enum FilmSubtitles {
     // MARK: FFmpeg
 
     /// `stream` nil: the first subtitle there is.
-    private static func extract(_ address: String, _ headers: [String: String], _ stream: Int?, _ startTime: Double?) async throws -> [SubtitleCue] {
-        let stop = Stop()
+    private static func extract(_ address: String, _ headers: [String: String], _ stream: Int?, _ startTime: Double?,
+                                _ gate: ReadGate) async throws -> [SubtitleCue] {
+        let ticket = UUID()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (done: CheckedContinuation<[SubtitleCue], any Error>) in
                 DispatchQueue.global(qos: .utility).async {
-                    done.resume(with: Result { try read(address, headers, stream, startTime, stop) })
+                    gate.begin(ticket)
+                    defer { gate.end(ticket) }
+                    done.resume(with: Result { try read(address, headers, stream, startTime, gate) })
                 }
             }
-        } onCancel: { stop.cancel() }
+        } onCancel: { gate.cancel(ticket) }
     }
 
-    /// What FFmpeg asks while it waits for the network.
-    private final class Stop: @unchecked Sendable {
-        private let lock = NSLock()
-        private var cancelled = false
-        private var deadline = DispatchTime.distantFuture
-
-        func cancel() { lock.withLock { cancelled = true } }
-        /// The next call into FFmpeg may take this long.
-        func allow(_ seconds: Double) { lock.withLock { deadline = .now() + seconds } }
-        var isCancelled: Bool { lock.withLock { cancelled } }
-        var isDue: Bool { lock.withLock { cancelled || DispatchTime.now() > deadline } }
-    }
-
-    private static func read(_ address: String, _ headers: [String: String], _ wanted: Int?, _ startTime: Double?, _ stop: Stop) throws -> [SubtitleCue] {
+    private static func read(_ address: String, _ headers: [String: String], _ wanted: Int?, _ startTime: Double?, _ gate: ReadGate) throws -> [SubtitleCue] {
         var film = avformat_alloc_context()
-        film?.pointee.interrupt_callback = AVIOInterruptCB(callback: { stop in
-            stop.map { Unmanaged<Stop>.fromOpaque($0).takeUnretainedValue().isDue } == true ? 1 : 0
-        }, opaque: Unmanaged.passUnretained(stop).toOpaque())
+        film?.pointee.interrupt_callback = gate.interruption
+        gate.film = film
         var packet = av_packet_alloc()
         defer {
-            stop.allow(2)
+            gate.film = nil
+            gate.allow(2)
             av_packet_free(&packet)
             avformat_close_input(&film)
         }
-        func failure() -> any Error { stop.isCancelled ? CancellationError() : SubtitleProblem.unreadable }
+        func failure() -> any Error { gate.isCancelled ? CancellationError() : SubtitleProblem.unreadable }
 
         var options: OpaquePointer?
         defer { av_dict_free(&options) }
@@ -167,7 +162,7 @@ enum FilmSubtitles {
                 av_dict_set(&options, name, value, 0)
             }
         }
-        stop.allow(40)
+        gate.allow(40)
         guard avformat_open_input(&film, address, nil, &options) >= 0, let film else { throw failure() }
         // A container that names its streams at once needs no look into the film.
         if film.pointee.nb_streams == 0 || startTime == nil {
@@ -186,9 +181,10 @@ enum FilmSubtitles {
         var cues: [SubtitleCue] = []
         var openEnded: [Int] = []
         while true {
-            stop.allow(30)
+            gate.allow(30)
             guard av_read_frame(film, packet) >= 0 else {
-                if stop.isDue { throw failure() }
+                // Half a subtitle is none: the connection broke, or it was stopped.
+                if gate.mustStop || film.pointee.pb.map({ $0.pointee.error < 0 }) == true { throw failure() }
                 break
             }
             defer { av_packet_unref(packet) }

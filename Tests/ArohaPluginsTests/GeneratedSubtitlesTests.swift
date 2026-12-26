@@ -83,7 +83,7 @@ import Testing
         try #require(await TestRoom.until(5) { own(model).count == 2 && model.secondarySubtitle != nil && model.selectedSubtitle != nil })
         for round in 1...4 {
             let before = own(model).map(\.id)
-            try model.putSubtitle("low", title: "低", language: "zh", cues: line("one \(round)"), slot: .secondary)
+            try model.putSubtitle("low", title: "低", language: "zh", cues: line("one \(round)"))
             try model.putSubtitle("high", title: "高", language: "ja", cues: line("two \(round)"))
             try #require(await TestRoom.until(5) { Set(own(model).map(\.id)).isDisjoint(with: before) })
             #expect(own(model).map(\.title) == ["低", "高"])
@@ -100,7 +100,7 @@ import Testing
         // Switched off by the viewer: new text doesn't bring it back.
         model.selectTrack(.subtitle, id: nil)
         let before = own(model).map(\.id)
-        try model.putSubtitle("low", title: "低", language: "zh", cues: line("one 5"), slot: .primary)
+        try model.putSubtitle("low", title: "低", language: "zh", cues: line("one 5"))
         try #require(await TestRoom.until(5) { own(model).map(\.id) != before })
         try await Task.sleep(for: .milliseconds(200))
         #expect(model.selectedSubtitle == nil)
@@ -110,6 +110,35 @@ import Testing
         try model.putSubtitle("late", title: "晚", language: nil, cues: line("three"))
         model.stop()
         #expect(try FileManager.default.contentsOfDirectory(atPath: GeneratedSubtitles.folder.path) == [])
+    }
+
+    @Test func askingForASlotAgainPutsTheTrackThere() async throws {
+        let model = try await Self.playing()
+        defer { model.stop() }
+        func isShown(_ primary: String?, _ secondary: String?) -> Bool {
+            model.selectedSubtitle.flatMap(model.subtitleKey) == primary && model.secondarySubtitle.flatMap(model.subtitleKey) == secondary
+        }
+        try model.putSubtitle("a", title: "A", language: nil, cues: line("one"), slot: .primary)
+        try #require(await TestRoom.until(5) { isShown("a", nil) })
+        model.selectTrack(.subtitle, id: nil)
+        // More text on its heels, before mpv has the first.
+        try model.putSubtitle("a", title: "A", language: nil, cues: line("two"), slot: .primary)
+        try model.putSubtitle("a", title: "A", language: nil, cues: line("three"))
+        try #require(await TestRoom.until(5) { isShown("a", nil) })
+        model.seek(to: 5)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(await model.property("sub-text") == "three")
+        // From one slot to the other.
+        try model.putSubtitle("a", title: "A", language: nil, cues: line("four"), slot: .secondary)
+        try #require(await TestRoom.until(5) { isShown(nil, "a") })
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(await model.property("secondary-sub-text") == "four")
+        // It was asked for once, not for good.
+        model.selectSecondarySubtitle(nil)
+        let before = own(model).map(\.id)
+        try model.putSubtitle("a", title: "A", language: nil, cues: line("five"))
+        try #require(await TestRoom.until(5) { own(model).map(\.id) != before })
+        #expect(isShown(nil, nil))
     }
 
     @Test func whatACueContainsIsShownAsItIs() async throws {

@@ -57,7 +57,7 @@ public final class FilmAudio: @unchecked Sendable {
     private let headers: [String: String]
     private let number: Int
     private let startTime: Double?
-    private let gate = Gate()
+    private let gate = ReadGate()
     private let queue = DispatchQueue(label: "aroha.film-audio", qos: .utility)
     /// Both only on `queue`.
     private var reader: Reader?
@@ -204,36 +204,6 @@ enum Loudness {
     }
 }
 
-// MARK: - Stopping
-
-/// What FFmpeg asks while it waits for the network.
-private final class Gate: @unchecked Sendable {
-    private let lock = NSLock()
-    private var running: UUID?
-    private var cancelled: Set<UUID> = []
-    private var deadline = DispatchTime.distantFuture
-    private var held = false
-
-    var isHeld: Bool {
-        get { lock.withLock { held } }
-        set { lock.withLock { held = newValue } }
-    }
-    func begin(_ ticket: UUID) { lock.withLock { running = ticket } }
-    func end(_ ticket: UUID) { lock.withLock { running = nil; cancelled.remove(ticket) } }
-    /// Also one that is still waiting for its turn.
-    func cancel(_ ticket: UUID) { lock.withLock { _ = cancelled.insert(ticket) } }
-    func isCancelled(_ ticket: UUID) -> Bool { lock.withLock { cancelled.contains(ticket) } }
-
-    /// The next call into FFmpeg may take this long.
-    func allow(_ seconds: Double) { lock.withLock { deadline = .now() + seconds } }
-
-    var isCancelled: Bool { lock.withLock { running.map(cancelled.contains) ?? false } }
-    var mustStop: Bool { lock.withLock { running.map(cancelled.contains) ?? false || DispatchTime.now() > deadline } }
-
-    /// Returns when the player has enough for itself.
-    func waitWhileHeld() { while isHeld, !isCancelled { Thread.sleep(forTimeInterval: 0.1) } }
-}
-
 // MARK: - FFmpeg
 
 private let noTimestamp = Int64.min
@@ -246,7 +216,7 @@ private final class Reader: @unchecked Sendable {
     private(set) var isAtEnd = false
     private var start = 0.0
 
-    private let gate: Gate
+    private let gate: ReadGate
     private var film: UnsafeMutablePointer<AVFormatContext>?
     private var decoder: UnsafeMutablePointer<AVCodecContext>?
     private var resampler: OpaquePointer?
@@ -262,12 +232,10 @@ private final class Reader: @unchecked Sendable {
     /// Samples of the resampler still to be thrown away.
     private var surplus = 0
 
-    init(_ address: String, _ headers: [String: String], _ number: Int, _ startTime: Double?, _ gate: Gate) throws {
+    init(_ address: String, _ headers: [String: String], _ number: Int, _ startTime: Double?, _ gate: ReadGate) throws {
         self.gate = gate
         film = avformat_alloc_context()
-        film?.pointee.interrupt_callback = AVIOInterruptCB(callback: { gate in
-            gate.map { Unmanaged<Gate>.fromOpaque($0).takeUnretainedValue().mustStop } == true ? 1 : 0
-        }, opaque: Unmanaged.passUnretained(gate).toOpaque())
+        film?.pointee.interrupt_callback = gate.interruption
 
         var options: OpaquePointer?
         defer { av_dict_free(&options) }

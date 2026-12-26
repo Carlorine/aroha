@@ -24,7 +24,7 @@ struct GeneratedSubtitles {
         /// The file on its way into mpv, and the one mpv shows.
         var coming: ExternalTrack?
         var current: String?
-        /// Where it goes when it first appears.
+        /// Where it goes once `coming` is there; nil: where it is now.
         var slot: SubtitleSlot?
         var cues: [SubtitleCue] = []
     }
@@ -54,8 +54,10 @@ struct GeneratedSubtitles {
         let file = Self.folder.appendingPathComponent(UUID().uuidString + ".srt")
         try Data(Self.srt(cues, noteSize: noteSize).utf8).write(to: file)
         made += 1
-        var entry = entries[key] ?? Entry(order: made, slot: slot)
+        var entry = entries[key] ?? Entry(order: made)
         if let late = entry.coming { discard(late.url) }
+        // Text that comes right after doesn't undo it.
+        entry.slot = slot ?? entry.slot
         let track = ExternalTrack(kind: .subtitle, url: file, title: title, language: language)
         entry.coming = track
         entry.cues = cues
@@ -102,6 +104,7 @@ struct GeneratedSubtitles {
             if let file = entry.current { retired[file] = false }
             entries[key]?.coming = nil
             entries[key]?.current = coming.path
+            entries[key]?.slot = nil
         }
         return arrived
     }
@@ -167,8 +170,8 @@ struct GeneratedSubtitles {
 }
 
 public extension PlayerModel {
-    /// Adds a subtitle a module made, or replaces the one it gave the same `key`: then it stays where it is, on or off.
-    /// It goes away with the film. `slot`: where it is shown once it first appears; nil leaves the choice alone.
+    /// Adds a subtitle a module made, or replaces the one it gave the same `key`. It goes away with the film. `slot`: where
+    /// it is shown from now on; nil leaves things as they are, on or off.
     func putSubtitle(_ key: String, title: String, language: String?, cues: [SubtitleCue], slot: SubtitleSlot? = nil) throws {
         guard request != nil else { return }
         let track = try session.generated.put(key, title: title, language: language, cues, noteSize: Self.noteSize, slot: slot)
@@ -199,9 +202,9 @@ extension PlayerModel {
     func settleGeneratedSubtitles() {
         for arrival in session.generated.arrivals(in: tracks) {
             let id = arrival.track.id
-            let slot: SubtitleSlot? = if let old = arrival.old {
+            let slot = arrival.slot ?? arrival.old.flatMap { old -> SubtitleSlot? in
                 old.isSelected ? .primary : old.id == secondarySubtitleId ? .secondary : nil
-            } else { arrival.slot }
+            }
             switch slot {
             case .primary:
                 engine?.setProperty("sid", string: String(id))
