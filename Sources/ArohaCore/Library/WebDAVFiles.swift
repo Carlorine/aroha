@@ -74,7 +74,7 @@ final class WebDAVFiles: LibraryFiles, @unchecked Sendable {
             return LibraryAddress(url: url, headers: headers, login: isAsked ? StreamLogin(user: user, password: password) : nil)
         }
         for _ in 0..<2 {
-            sign(&request)
+            let used = sign(&request)
             let answer = try await head(request)
             switch answer.statusCode {
             case 200, 206, 416: return own(url)
@@ -82,7 +82,7 @@ final class WebDAVFiles: LibraryFiles, @unchecked Sendable {
                 guard let target = answer.value(forHTTPHeaderField: "Location").flatMap({ URL(string: $0, relativeTo: url)?.absoluteURL }),
                       ["http", "https"].contains(target.scheme?.lowercased()) else { throw LibraryFailure.answer(answer.statusCode) }
                 return Self.isSame(target, url) ? own(target) : LibraryAddress(url: target, headers: headers)
-            case 401 where learn(answer): continue
+            case 401 where learn(answer, used): continue
             default: throw Self.failure(answer.statusCode)
             }
         }
@@ -101,10 +101,10 @@ final class WebDAVFiles: LibraryFiles, @unchecked Sendable {
     private func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         var request = request
         for attempt in 0..<2 {
-            sign(&request)
+            let used = sign(&request)
             let (data, answer) = try await reach { try await self.session.data(for: request, delegate: Redirects(from: request)) }
             guard let http = answer as? HTTPURLResponse else { throw LibraryFailure.offline }
-            if http.statusCode == 401, attempt == 0, learn(http) { continue }
+            if http.statusCode == 401, attempt == 0, learn(http, used) { continue }
             return (data, http)
         }
         throw LibraryFailure.denied
@@ -201,26 +201,29 @@ final class WebDAVFiles: LibraryFiles, @unchecked Sendable {
         }
     }
 
-    /// false: there is nothing to answer with, or the same was asked before.
-    private func learn(_ answer: HTTPURLResponse) -> Bool {
+    /// `used`: what the refused request was signed for. false: there is nothing to answer with, or that was the answer to it.
+    private func learn(_ answer: HTTPURLResponse, _ used: Challenge?) -> Bool {
         guard !user.isEmpty, let new = answer.value(forHTTPHeaderField: "WWW-Authenticate").flatMap(Challenge.init) else { return false }
-        return lock.withLock {
-            defer { (challenge, count) = (new, 0) }
-            return challenge != new
+        lock.withLock {
+            // Another request may have learned the same meanwhile, and its count goes on.
+            if challenge != new { (challenge, count) = (new, 0) }
         }
+        return used != new
     }
 
-    private func sign(_ request: inout URLRequest) {
+    /// Returns what it signed for, nil while the server hasn't asked.
+    private func sign(_ request: inout URLRequest) -> Challenge? {
         let known = lock.withLock { () -> (Challenge, Int)? in
             guard let challenge else { return nil }
             count += 1
             return (challenge, count)
         }
-        guard let (challenge, count) = known, let url = request.url else { return }
+        guard let (challenge, count) = known, let url = request.url else { return nil }
         let uri = url.path(percentEncoded: true) + (url.query(percentEncoded: true).map { "?" + $0 } ?? "")
         let client = UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16).lowercased()
         request.setValue(challenge.header(method: request.httpMethod ?? "GET", uri: uri, user: user, password: password, count: count,
                                           client: client), forHTTPHeaderField: "Authorization")
+        return challenge
     }
 
     // MARK: Answers

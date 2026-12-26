@@ -49,6 +49,18 @@ private final class Count: @unchecked Sendable {
         await #expect(throws: LibraryFailure.offline) { try await gone.list("") }
     }
 
+    /// A scan and a film that begin together both learn how to sign in from their own answer.
+    @Test(arguments: [LibraryWeb.SignIn.basic, .digest]) func twoFirstRequestsAtOnce(_ signIn: LibraryWeb.SignIn) async throws {
+        let web = try await LibraryWeb(signIn: signIn)
+        web.add("a.mkv")
+        web.gather(2)
+        let files = try open(web)
+        async let list = files.list(""), film = files.address("a.mkv")
+        #expect(try await list.map(\.path) == ["a.mkv"])
+        #expect(try await film.login?.user == LibraryWeb.user)
+        #expect(web.requests.filter { $0.headers["authorization"] != nil }.map(\.method).sorted() == ["GET", "PROPFIND"])
+    }
+
     /// A front for a cloud drive: the player goes to the drive, and the password stays here.
     @Test func aRedirectElsewhereGetsNoPassword() async throws {
         let web = try await LibraryWeb(signIn: .basic), drive = try await LibraryWeb()

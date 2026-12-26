@@ -16,6 +16,7 @@ final class LibraryWeb: @unchecked Sendable {
     private let queue = DispatchQueue(label: "webdav"), listener: NWListener
     private var files: [String: Data] = [:], seen: [Request] = []
     private var signIn = SignIn.none, style = Style.path, broken: Set<String> = [], moved: [String: String] = [:]
+    private var crowd = 0, waiting: [() -> Void] = []
 
     init(signIn: SignIn = .none, style: Style = .path) async throws {
         let parameters = NWParameters.tcp
@@ -43,6 +44,8 @@ final class LibraryWeb: @unchecked Sendable {
     /// This folder answers with an error from now on, or works again.
     func fail(_ folder: String, _ on: Bool = true) { queue.sync { if on { broken.insert(folder) } else { broken.remove(folder) } } }
     func move(_ path: String, to address: String) { queue.sync { moved[path] = address } }
+    /// The first `count` requests are all there before one of them is answered.
+    func gather(_ count: Int) { queue.sync { crowd = count } }
 
     private func read(_ connection: NWConnection, _ before: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { [self] data, _, _, _ in
@@ -60,11 +63,16 @@ final class LibraryWeb: @unchecked Sendable {
             guard words.count > 1 else { return connection.cancel() }
             let request = Request(method: words[0], target: words[1], headers: headers)
             seen.append(request)
-            let (status, more, body) = answer(request)
-            let head = "HTTP/1.1 \(status) X\r\n" + more.map { "\($0): \($1)\r\n" }.joined()
-                + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-            connection.send(content: Data(head.utf8) + body, contentContext: .finalMessage, isComplete: true,
-                            completion: .contentProcessed { _ in connection.cancel() })
+            waiting.append { [self] in
+                let (status, more, body) = answer(request)
+                let head = "HTTP/1.1 \(status) X\r\n" + more.map { "\($0): \($1)\r\n" }.joined()
+                    + "Content-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(head.utf8) + body, contentContext: .finalMessage, isComplete: true,
+                                completion: .contentProcessed { _ in connection.cancel() })
+            }
+            guard seen.count >= crowd else { return }
+            waiting.forEach { $0() }
+            waiting = []
         }
     }
 
