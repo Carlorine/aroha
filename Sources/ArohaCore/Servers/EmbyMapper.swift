@@ -213,6 +213,8 @@ public enum EmbyMapper {
             m.channels = s["Channels"].int
             if kind == .subtitle, m.isExternal {
                 m.deliveryURL = subtitleURL(idx, m.codec, s["DeliveryUrl"].text)
+            } else if kind == .subtitle, s["IsTextSubtitleStream"].bool == true {
+                m.extractURL = subtitleURL(idx, ["ass", "ssa"].contains(m.codec?.lowercased()) ? m.codec : "srt", nil)
             }
             return m
         }

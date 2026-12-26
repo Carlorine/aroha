@@ -15,6 +15,10 @@ public struct Track: Sendable, Hashable, Identifiable {
     public var isExternal: Bool
     public var isSelected: Bool
     public var isDefault: Bool
+    /// Of an external track: the path or address mpv has it from. It may carry a token.
+    var file: String?
+    /// Its place among the streams of the file it is in, as FFmpeg counts them.
+    var stream: Int?
     public init(id: Int, kind: Kind, title: String?, language: String?, codec: String?, isExternal: Bool, isSelected: Bool, isDefault: Bool) {
         self.id = id; self.kind = kind; self.title = title; self.language = language; self.codec = codec
         self.isExternal = isExternal; self.isSelected = isSelected; self.isDefault = isDefault

@@ -6,6 +6,10 @@ import ArohaCore
 @MainActor
 final class PlayerSession {
     var subtitleSelection = SubtitleSelection()
+    var generated = GeneratedSubtitles()
+    /// Subtitles being read for modules. They end with the film.
+    var reads: [UUID: Task<[SubtitleCue], any Error>] = [:]
+    func stopReads() { reads.values.forEach { $0.cancel() } }
     let viewing = ViewingRecorder()
     var loadToken = 0
     var started = false
@@ -140,7 +144,7 @@ public extension PlayerModel {
 
     /// Redrawing seeks in place, which takes mpv out of its end: the film would stand there paused and nothing would
     /// follow. So a finished film is left alone.
-    private func redrawPausedFrame() {
+    internal func redrawPausedFrame() {
         if phase != .ended { engine?.redrawPausedFrame() }
     }
 
@@ -157,8 +161,8 @@ public extension PlayerModel {
     func selectSecondarySubtitle(_ id: Int?) {
         if let id, id == selectedSubtitle?.id { return }
         secondarySubtitleId = id
-        session.subtitleSelection.remember(primary: selectedSubtitle, secondary: secondarySubtitle, editingPrimary: false)
-        engine?.setProperty("secondary-sid", string: id.map(String.init) ?? "no")
+        rememberSubtitles(editingPrimary: false)
+        showSecondary(id)
         if isPaused { redrawPausedFrame() }
     }
 
@@ -166,12 +170,19 @@ public extension PlayerModel {
     func resetSubtitleSelection() { restoreSubtitleSelection(reset: true) }
 
     private func restoreSubtitleSelection(reset: Bool = false) {
-        guard session.started, let desired = session.subtitleSelection.restore(tracks: tracks, reset: reset) else { return }
+        let own = session.generated
+        guard session.started, var desired = session.subtitleSelection
+            .restore(tracks: tracks.filter { !own.isGenerated($0) }, reset: reset) else { return }
+        if !reset {
+            // A module's subtitle stays where it was put.
+            if own.isGenerated(selectedSubtitle) { desired.primary = selectedSubtitle?.id }
+            if own.isGenerated(secondarySubtitle) { desired.secondary = secondarySubtitleId }
+        }
         guard desired.primary != selectedSubtitle?.id || desired.secondary != secondarySubtitleId else { return }
         // mpv rejects assigning a track to both slots. Release the previous upper track before swapping.
         if secondarySubtitleId != nil { engine?.setProperty("secondary-sid", string: "no") }
         engine?.setProperty("sid", string: desired.primary.map(String.init) ?? "no")
-        if let upper = desired.secondary { engine?.setProperty("secondary-sid", string: String(upper)) }
+        if desired.secondary != nil { showSecondary(desired.secondary) }
         secondarySubtitleId = desired.secondary
         if isPaused { redrawPausedFrame() }
     }
@@ -314,6 +325,8 @@ extension PlayerModel {
         buffered = 0
         tracks = []
         secondarySubtitleId = nil
+        session.stopReads()
+        session.generated.clear()
         session.subtitleSelection = SubtitleSelection(request: request)
         chapters = request.chapters
         session.chapterMarkers = Self.markers(fromChapters: request.chapters, duration: duration)
@@ -383,6 +396,8 @@ extension PlayerModel {
         buffered = 0
         tracks = []
         secondarySubtitleId = nil
+        session.stopReads()
+        session.generated.clear()
         videoZoomMode = .fit
         controlsOverlayVisible = false
         controlsWindowHeight = 0
@@ -581,6 +596,7 @@ extension PlayerModel {
             canPictureInPicture = surface?.pictureInPicture.possible ?? false
             engine?.setProperty("sub-pos", double: effectiveSubtitlePosition)
             restoreSubtitleSelection()
+            session.generated.waiting.forEach(addExternal)
             emit(.started(request, video))
             updateMarker()
             systemIntegration.update(self)
@@ -664,7 +680,10 @@ extension PlayerModel {
             default: break
             }
         }
-        if values["track-list"] != nil { restoreSubtitleSelection() }
+        if values["track-list"] != nil {
+            settleGeneratedSubtitles()
+            restoreSubtitleSelection()
+        }
         if let v = values["paused-for-cache"]?.flag { session.pausedForCache = v }
         if let v = values["seeking"]?.flag { session.seeking = v }
         let buffering = session.pausedForCache || session.seeking
@@ -889,7 +908,7 @@ extension PlayerModel {
         }
         engine?.setProperty(property, string: value)
         if kind == .subtitle {
-            session.subtitleSelection.remember(primary: selectedSubtitle, secondary: secondarySubtitle, editingPrimary: true)
+            rememberSubtitles(editingPrimary: true)
         }
         // A paused frame keeps the old subtitles until it is decoded again.
         if kind == .subtitle, isPaused { redrawPausedFrame() }
@@ -951,11 +970,14 @@ extension PlayerModel {
             guard let id = (t["id"] as? NSNumber)?.intValue, let type = t["type"] as? String,
                   let kind = Self.trackKinds[type] else { return nil }
             if kind == .video, (t["albumart"] as? Bool) == true { return nil }
-            return Track(id: id, kind: kind, title: t["title"] as? String, language: t["lang"] as? String,
-                         codec: t["codec"] as? String, isExternal: (t["external"] as? Bool) ?? false,
-                         // Both subtitle slots report selected=true. The menu's active row must denote the lower one.
-                         isSelected: (t["selected"] as? Bool) == true && (t["main-selection"] as? Int ?? 0) == 0,
-                         isDefault: (t["default"] as? Bool) ?? false)
+            var track = Track(id: id, kind: kind, title: t["title"] as? String, language: t["lang"] as? String,
+                              codec: t["codec"] as? String, isExternal: (t["external"] as? Bool) ?? false,
+                              // Both subtitle slots report selected=true. The menu's active row must denote the lower one.
+                              isSelected: (t["selected"] as? Bool) == true && (t["main-selection"] as? Int ?? 0) == 0,
+                              isDefault: (t["default"] as? Bool) ?? false)
+            track.file = t["external-filename"] as? String
+            track.stream = (t["ff-index"] as? NSNumber)?.intValue
+            return track
         }
     }
 

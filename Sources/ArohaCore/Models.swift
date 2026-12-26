@@ -272,6 +272,8 @@ public struct MediaStream: Codable, Sendable, Hashable, Identifiable {
     public var isExternal: Bool = false
     /// For external subtitles: where to fetch them (already authorised).
     public var deliveryURL: URL?
+    /// For text subtitles inside the film: where the server hands them out as a file, already authorised.
+    public var extractURL: URL?
     public var channels: Int?
     public init(index: Int, kind: Kind) { self.index = index; self.kind = kind }
 
