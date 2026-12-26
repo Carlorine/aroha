@@ -2,10 +2,10 @@
 
 /** `max`: top of the site's own scale. `least`: fewer votes than this don't count. */
 export const sources = {
-  bangumi: { name: "Bangumi", url: "https://bgm.tv", max: 10, least: 50 },
-  anilist: { name: "AniList", url: "https://anilist.co", max: 100, least: 100 },
-  mal: { name: "MAL", url: "https://myanimelist.net", max: 10, least: 100 },
-  imdb: { name: "IMDb", url: "https://www.imdb.com", max: 10, least: 100 },
+  bangumi: { name: "Bangumi", url: "https://bgm.tv", max: 10, least: 100 },
+  anilist: { name: "AniList", url: "https://anilist.co", max: 100, least: 200 },
+  mal: { name: "MAL", url: "https://myanimelist.net", max: 10, least: 200 },
+  imdb: { name: "IMDb", url: "https://www.imdb.com", max: 10, least: 200 },
 };
 /** The common scale is this site's, because every work is on it. */
 const base = "bangumi";
@@ -130,8 +130,8 @@ export function reference(lists) {
   for (const key of Object.keys(sources)) {
     const both = works.filter((w) => counted(w, base) && counted(w, key));
     if (both.length < enough) continue;
-    const sorted = (of) => both.map(of).sort((a, b) => a - b), votes = sorted((w) => w.scores[key][1]);
-    sites[key] = { here: sorted((w) => w.scores[base][0]), there: sorted((w) => outOfTen(key, w.scores[key][0])), firm: votes[Math.floor(votes.length / 2)] };
+    const sorted = (of) => both.map(of).sort((a, b) => a - b);
+    sites[key] = { here: sorted((w) => w.scores[base][0]), there: sorted((w) => outOfTen(key, w.scores[key][0])) };
   }
   return sites;
 }
@@ -143,22 +143,21 @@ function common(key, value, sites) {
   return mean(Object.values(sites).map(({ here, there }) => valueAt(there, placeOf(here, own))));
 }
 
-/** `common`: each score on the common scale. `total`: their mean, with two sites or more, never outside of the
- *  original scores; `limited` by how much it would have been. `apart`: from the lowest to the highest, of the sites
- *  where at least as many people voted as usual. */
+/** Only sites with enough votes count. `common`: each score on the common scale. With two sites or more, `total`: their
+ *  mean, never outside of the original scores; `limited` by how much it would have been. `apart`: from the lowest to the
+ *  highest on the common scale. */
 export function compare(work, sites) {
-  const found = {}, firm = [], originals = [];
+  const found = {}, originals = [];
   for (const key of Object.keys(sites)) {
     const score = counted(work, key);
     if (!score) continue;
     const value = outOfTen(key, score[0]);
     originals.push(value);
     found[key] = round(common(key, value, sites));
-    if (score[1] >= sites[key].firm) firm.push(found[key]);
   }
   if (originals.length < 2) return { common: found };
-  const middle = mean(Object.values(found)), total = Math.min(Math.max(middle, Math.min(...originals)), Math.max(...originals));
-  return { common: found, total: round(total), ...(firm.length > 1 && { apart: round(Math.max(...firm) - Math.min(...firm)) }),
+  const values = Object.values(found), middle = mean(values), total = Math.min(Math.max(middle, Math.min(...originals)), Math.max(...originals));
+  return { common: found, total: round(total), apart: round(Math.max(...values) - Math.min(...values)),
     ...(Math.abs(middle - total) > 0.005 && { limited: round(Math.abs(middle - total)) }) };
 }
 

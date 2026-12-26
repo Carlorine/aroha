@@ -253,7 +253,7 @@ async function finish(kept, updated, quiet = false) {
   const files = {};
   for (const [name, content] of kept) (files[fileOf(name)] ??= { schema: 1, lists: {} }).lists[name] = content;
   for (const [name, file] of Object.entries(files)) await save(`${name}.json`, file);
-  const used = Object.entries(sources).filter(([s]) => works.some((w) => w.scores[s])).map(([id, { name, url, max }]) => ({ id, name, url, max, firm: ref[id]?.firm }));
+  const used = Object.entries(sources).filter(([s]) => works.some((w) => w.scores[s])).map(([id, { name, url, max }]) => ({ id, name, url, max }));
   // `lists`: how many works have a combined score.
   await save("index.json", { schema: 1, updated, sources: used, files: Object.keys(files).sort().reverse(),
     lists: Object.fromEntries([...kept].map(([name, l]) => [name, l.works.filter((w) => w.total !== undefined).length])),
@@ -261,7 +261,7 @@ async function finish(kept, updated, quiet = false) {
   if (quiet) return;
   const total = lists.flatMap((l) => l.works).filter((w) => w.total !== undefined).length;
   console.log(`${kept.size} lists, ${works.length} works, ${total} with a combined score, ${limited.length} of them limited by at most ${Math.max(0, ...limited)};`,
-    Object.entries(ref).map(([s, { here, firm }]) => `${s} ${here.length} shared, firm from ${firm} votes`).join(", "));
+    Object.entries(ref).map(([s, { here }]) => `${s} ${here.length} shared`).join(", "));
 }
 
 const { kept, updated } = await load();

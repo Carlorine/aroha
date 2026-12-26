@@ -87,7 +87,7 @@ assert.equal(by({ bangumi: [9, 5000] }).total, undefined, "one site makes no com
 assert.equal(by({ bangumi: [9, 5000], anilist: [85, 1] }).total, undefined, "too few votes");
 assert.equal(by({ bangumi: [9, 5000], mal: [9, 5000] }).total, undefined, "a site that can't be compared yet is left out");
 assert(by({ bangumi: [5, 5000], anilist: [85, 5000] }).apart > 2.9);
-assert.equal(by({ bangumi: [5, 999], anilist: [85, 5000] }).apart, undefined, "fewer votes than usual make no disagreement");
+assert.equal(by({ bangumi: [5, 99], anilist: [85, 5000] }).apart, undefined, "one site makes no disagreement");
 // Never outside of the scores it is made of, whatever they are.
 for (let a = 1; a <= 10; a += 0.7) for (let b = 10; b <= 100; b += 7) {
   const scores = { bangumi: [Math.round(a * 10) / 10, 1000], anilist: [b, 1000] };
@@ -98,6 +98,8 @@ assert.equal(isAmong({ scores: { bangumi: [9.1, 1], imdb: [8.9, 1] }, common: { 
 const three = works.map((w) => ({ ...w, scores: { ...w.scores, imdb: [w.scores.bangumi[0] * 0.8 + 2, 1000] } })), all = reference({ a: three });
 const shift = three.map((w) => compare(w, all).total - compare({ scores: { bangumi: w.scores.bangumi, anilist: w.scores.anilist } }, all).total);
 assert(Math.abs(shift.reduce((a, b) => a + b) / shift.length) < 0.05);
+const thin = compare({ scores: { bangumi: [5, 5000], anilist: [85, 5000], imdb: [10, 199] } }, all), without = compare({ scores: { bangumi: [5, 5000], anilist: [85, 5000] } }, all);
+assert.deepEqual(thin, without, "a score with too few votes counts nowhere");
 
 // Runs before the script. CASE says which sites are down and what is online.
 const address = "https://aroha.invalid/data/ratings";
@@ -173,7 +175,6 @@ try {
   assert(work(1).total > work(5).total && work(1).total <= 9.4 && work(1).apart >= 0);
   assert(every(first.files).every((l) => l.works.every((w) => isAmong(w) && w.limited === undefined)));
   assert.equal(index.lists.top, 200, "how many have a combined score");
-  assert(index.sources.every((s) => s.firm > 0));
   assert.equal(work(3).scores.anilist, undefined, "AniList names another MAL entry than the lists");
   assert.equal(work(4).scores.anilist, undefined, "without a date nothing says that it is this season");
   assert(first.asked.every(([, agent]) => agent.startsWith("asashiki/Aroha")));
