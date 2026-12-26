@@ -283,11 +283,11 @@ public final class LocalShows: MediaServerClient, @unchecked Sendable {
     public func search(_ term: String, limit: Int) async throws -> [MediaItem] { [] }
     public func genres(parentId: String?) async throws -> [String] { [] }
 
-    /// The subject's cover on Bangumi; the address needs no account.
     public func imageURL(itemId: String, kind: ImageKind, tag: String?, index: Int, maxWidth: Int?) -> URL? {
-        guard kind == .primary, let subject = Key(itemId)?.subject else { return nil }
-        return URL(string: "https://api.bgm.tv/v0/subjects/\(subject)/image?type=medium")
+        kind == .primary ? Key(itemId).flatMap { Self.cover($0.subject) } : nil
     }
+    /// The subject's cover on Bangumi; the address needs no account.
+    static func cover(_ subject: Int) -> URL? { URL(string: "https://api.bgm.tv/v0/subjects/\(subject)/image?type=medium") }
     public func personImageURL(_ person: Person, maxWidth: Int?) -> URL? { nil }
 
     // MARK: Playback

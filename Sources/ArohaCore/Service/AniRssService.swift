@@ -258,8 +258,18 @@ public final class AniRssService {
         let request = try AniRssRequest(name, query: query, body: body)
         guard status.state == .running, let client else { throw AniRssProblem("自动追番还没准备好") }
         if let programs, !programs.holds(record.port, "ani-rss") { throw AniRssProblem("没有收到回应，稍后再试") }
+        // Once they are deleted, nothing tells any more where their episodes go.
+        let seasons = name == "deleteAni" && status.own ? await seasons(of: request.body) : []
         do {
-            return try await client.call(request, timeout: min(max(timeout ?? 30, 1), 180))
+            let timeout = min(max(timeout ?? 30, 1), 180)
+            guard !seasons.isEmpty else { return try await client.call(request, timeout: timeout) }
+            // A task of its own: the module may be switched off or replaced once ani-rss has deleted the show, and its
+            // downloads have to stop all the same.
+            return try await Task {
+                let answer = try await client.call(request, timeout: timeout)
+                await stopDownloads(of: seasons)
+                return answer
+            }.value
         } catch AniRssClient.Failure.refused(let message) {
             throw AniRssProblem(message)
         } catch AniRssClient.Failure.forbidden {
@@ -276,6 +286,75 @@ public final class AniRssService {
                 isWaiting = true
             }
             throw AniRssProblem("没有收到回应，稍后再试")
+        }
+    }
+
+    private func subscriptions() async throws -> [ShowDownload.Subscription] {
+        guard let client else { throw AniRssClient.Failure.unreachable }
+        return ShowDownload.Subscription.all(try await client.call(try AniRssRequest("listAni", query: [:], body: nil)))
+    }
+
+    private func seasons(of ids: Data?) async -> Set<String> {
+        let ids = ids.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [Any] }?.compactMap { $0 as? String } ?? []
+        guard !ids.isEmpty else { return [] }
+        do { return Set(try await subscriptions().filter { ids.contains($0.id) }.map(\.folder)) } catch {
+            Log.warn("ani-rss", "downloads of a deleted show go on: \(error)")
+            return []
+        }
+    }
+
+    /// ani-rss leaves the downloads of a deleted show running.
+    private func stopDownloads(of seasons: Set<String>) async {
+        _ = await dropUnfinished(of: seasons)
+        // Once more at least: ani-rss may have been about to hand over another one. A check of a large file takes minutes.
+        Task {
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .seconds(10))
+                guard await dropUnfinished(of: seasons) else { return }
+            }
+        }
+    }
+
+    /// true: it has to be done again, because one is still being checked or nobody answered.
+    private func dropUnfinished(of seasons: Set<String>) async -> Bool {
+        guard status.own, let mark = record.mark else { return false }
+        // They start again after a crash or for another folder.
+        guard let downloader, let folder = launched else { return true }
+        do {
+            let items = try await downloader.items().filter { seasons.contains($0.season) }
+            guard !items.isEmpty else { return false }
+            // Asked after the tasks: whatever a new subscription to the same show has begun since is not among them.
+            let gone = seasons.subtracting(try await subscriptions().map(\.folder))
+            for item in AniRssDownloader.unfinished(items, of: gone) {
+                try await downloader.drop(item.hash)
+                await Task.detached { AniRssFiles.removeUnfinished(item.hash, in: folder, mark) }.value
+            }
+            return items.contains { $0.isChecking && gone.contains($0.season) }
+        } catch {
+            Log.warn("ani-rss", "downloads of a deleted show can't be stopped: \(error)")
+            return true
+        }
+    }
+
+    // MARK: Downloads
+
+    private struct Move { var completed: Int64; var isQueued: Bool; var since: ContinuousClock.Instant }
+    /// When each download last got anywhere.
+    @ObservationIgnored private var moves: [String: Move] = [:]
+
+    /// What is being downloaded now. `names`: by folder, for shows that ani-rss names differently or not at all any more.
+    public func downloads(names: [String: ShowDownload.Name]) async throws -> [ShowDownload] {
+        let tasks = ShowDownload.Task.unfinished(try await call("torrentsInfos")), now = ContinuousClock.now
+        moves = Dictionary(tasks.map { task in
+            let last = moves[task.hash], isSame = last?.completed == task.completed && last?.isQueued == task.isQueued
+            return (task.hash, Move(completed: task.completed, isQueued: task.isQueued, since: isSame ? last?.since ?? now : now))
+        }) { $1 }
+        let isKnown = tasks.allSatisfy { names[$0.folder]?.title.isEmpty == false }
+        let rows = ShowDownload.rows(tasks, names: names, subscriptions: isKnown ? [] : try await subscriptions())
+        return rows.map { row in
+            var row = row
+            row.isIdle = !row.isQueued && moves[row.id].map { $0.since.duration(to: now) > .seconds(600) } ?? false
+            return row
         }
     }
 

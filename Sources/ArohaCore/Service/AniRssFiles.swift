@@ -321,6 +321,13 @@ struct AniRssFiles: Sendable {
         for folder in folders { try? remove(unfinished(in: folder, mark)) }
     }
 
+    /// What there is of one download that nobody goes on with.
+    static func removeUnfinished(_ task: String, in folder: URL, _ mark: String) {
+        // Without a name it would be the folder of them all.
+        guard !task.isEmpty else { return }
+        try? remove(unfinished(in: folder, mark).appendingPathComponent(task))
+    }
+
     // MARK: Before every start
 
     /// Both programs keep settings of their own and rewrite them. What matters here is set again every time, the rest
@@ -378,6 +385,8 @@ struct AniRssFiles: Sendable {
             "bind-address-ipv4": isLoopbackOnly ? "127.0.0.1" : "0.0.0.0", "bind-address-ipv6": isLoopbackOnly ? "::1" : "::",
             "peer-port": record.peerPort, "peer-port-random-on-start": false, "port-forwarding-enabled": false,
             "dht-enabled": !isLoopbackOnly, "pex-enabled": !isLoopbackOnly, "utp-enabled": !isLoopbackOnly, "lpd-enabled": false,
+            // One that nobody sends for half an hour makes room for the next.
+            "download-queue-enabled": true, "download-queue-size": 3, "queue-stalled-enabled": true, "queue-stalled-minutes": 30,
             // Without a limit it would go on uploading for ever.
             "ratio-limit-enabled": true, "ratio-limit": 1.0, "idle-seeding-limit-enabled": true, "idle-seeding-limit": 30,
         ]

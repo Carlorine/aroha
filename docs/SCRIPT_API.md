@@ -495,7 +495,8 @@ await aroha.service.call("deleteAni", { body: [id], timeout: 20 });
 - 能调用：`listAni` `torrentsInfos` `rssSource/list` `rssSource/groups` `rssToAni` `previewAni` `addAni` `setAni` `deleteAni` `batchEnable` `refreshAni` `refreshAll` `rssStatus`。
 - 成功时得到 ani-rss 返回的 `data`，没有就是 `null`。失败时 Promise 失败，错误是它给的 `message`，最多 300 字。
 - `query` 和 `body` 可省略。`body` 按 JSON 发送，最大 1 MB。`timeout` 是秒，1–180，默认 30。
-- 番剧文件不会被删除、移动或替换，`deleteFiles`、`move` 和 `override` 写什么都按 `false` 发送。也不能改保存位置。
+- 下载好的番剧文件不会被删除、移动或替换，`deleteFiles`、`move` 和 `override` 写什么都按 `false` 发送。也不能改保存位置。
+- `own` 为 `true` 时，`deleteAni` 成功后，宿主会停掉这部番还没下完的下载，并清掉没下完的部分。
 - `own` 为 `true` 时，`body` 里要由 ani-rss 去下载的地址，域名必须写在 `hosts` 里：`url`、`image`、`standbyRssList` 每一项的 `url`，以及 `rssSource/groups` 的 `id`。只有 `source` 是 `anibt` 或 `ag` 时，`id` 可以写 Bangumi 条目编号。
 
 ### 下载好的文件

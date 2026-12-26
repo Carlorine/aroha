@@ -253,6 +253,9 @@ struct AniRssDownloader: Sendable {
             if let name, name.contains(#/ S\d+E\d+(\.5)?( \(\d+\))?(\.[^.]+)?$/#) { return true }
             return names[hash].map { $0.timeIntervalSinceNow > (name == nil ? reserve : 0) } ?? false
         }
+
+        /// "番名/Season 2".
+        var season: String { ShowDownload.season(of: folder) }
     }
 
     private let address: URL
@@ -292,6 +295,12 @@ struct AniRssDownloader: Sendable {
                         name: file?.split(separator: "/").first.map(String.init), labels: item["labels"] as? [String] ?? [],
                         isChecking: status == 1 || status == 2, isStuck: item["error"] as? Int == 3)
         }
+    }
+
+    /// What can be stopped of these seasons without losing an episode: neither a finished one that is on its way to the
+    /// shows, nor one that is just being read, whose progress says nothing yet.
+    static func unfinished(_ items: [Item], of seasons: Set<String>) -> [Item] {
+        items.filter { $0.progress < 1 && !$0.isChecking && seasons.contains($0.season) }
     }
 
     func start(_ hash: String) async throws { _ = try await call("torrent_start", ["ids": [hash]]) }

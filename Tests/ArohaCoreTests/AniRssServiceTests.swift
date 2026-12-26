@@ -325,6 +325,7 @@ private func object(_ data: Data?) throws -> [String: Any] {
         #expect(settings["port-forwarding-enabled"] as? Bool == false && settings["dht-enabled"] as? Bool == true)
         #expect(settings["ratio-limit-enabled"] as? Bool == true && settings["idle-seeding-limit-enabled"] as? Bool == true)
         #expect(settings["incomplete-dir"] as? String == files.root.path + "/unfinished" && settings["incomplete-dir-enabled"] as? Bool == true)
+        #expect(settings["download-queue-enabled"] as? Bool == true && settings["download-queue-size"] as? Int == 3)
     }
 
     @Test func aDamagedListComesBack() throws {
@@ -764,6 +765,73 @@ private func object(_ data: Data?) throws -> [String: Any] {
         #expect(record.port != before.port && record.controlPort != before.controlPort && record.peerPort != before.peerPort)
         others.forEach { close($0) }
         #expect(AniRssPrograms.isFree(before.port, isPeer: false) && AniRssPrograms.isFree(before.peerPort, isPeer: true))
+    }
+}
+
+// MARK: Downloads
+
+@Suite struct ShowDownloadTests {
+    private func task(_ hash: String, _ name: String, _ folder: String, progress: Double = 40, status: Int = 4, size: Int = 500) -> [String: Any] {
+        ["hash": hash, "name": name, "savePath": "/Movies/番剧/" + folder, "progress": progress, "completed": 200, "size": size, "status": status]
+    }
+
+    private func rows(_ tasks: [[String: Any]], _ folders: [String: Any] = [:], _ shows: [[String: Any]] = []) -> [ShowDownload] {
+        let list = json(["weekList": [["items": shows], ["items": []]]])
+        return ShowDownload.rows(ShowDownload.Task.unfinished(json(tasks)), names: ShowDownload.Name.all(folders),
+                                 subscriptions: ShowDownload.Subscription.all(list))
+    }
+
+    /// The module remembers the folder, so this holds after unsubscribing too.
+    @Test func theModulesNameCounts() throws {
+        let folders: [String: Any] = ["学生会也有洞！ (2026)/Season 1": ["subject": 554779, "title": "学生会也有洞！"]]
+        let row = try #require(rows([task("a", "[组] 学生会也有洞！ S01E05.mkv", "学生会也有洞！ (2026)/Season 1")], folders).first)
+        #expect(row.title == "学生会也有洞！" && row.episode == 5 && row.progress == 0.4 && row.size == 500 && !row.isQueued)
+        #expect(row.cover?.absoluteString.contains("/554779/") == true)
+        // Some disks give a path back in the other Unicode form.
+        let odd = rows([task("a", "x", "ガンダム/Season 1".decomposedStringWithCanonicalMapping)], ["ガンダム/Season 1": ["subject": 1, "title": "高达"]])
+        #expect(odd.first?.title == "高达")
+    }
+
+    @Test func aSubscriptionNamesTheRest() throws {
+        let show: [String: Any] = ["id": "s", "title": "药屋少女的呢喃 (2023)", "season": 2, "bgmUrl": "https://bgm.tv/subject/486347", "image": "https://a.test/1.jpg"]
+        let row = try #require(rows([task("a", "x", "药屋少女的呢喃 (2023)/Season 2")], [:], [show]).first)
+        #expect(row.title == "药屋少女的呢喃 第二季" && row.cover?.absoluteString.contains("/486347/") == true)
+        let own = try #require(rows([task("a", "[组] 药屋少女的呢喃 S02E03.mkv", "elsewhere")], [:], [show]).first)
+        #expect(own.title == "药屋少女的呢喃 第二季" && own.episode == 3)
+        // Without a subject there is still ani-rss's own picture.
+        let bare = rows([task("a", "x", "番/Season 1")], ["番/Season 1": ["title": "番"]], [["id": "s", "title": "番", "season": 1, "image": "https://a.test/1.jpg"]])
+        #expect(bare.first?.title == "番" && bare.first?.cover?.absoluteString == "https://a.test/1.jpg")
+    }
+
+    @Test func aFileNameIsNeverShown() {
+        // Not named yet: that number can be counted differently.
+        for name in ["[Group] Show S02E13 [1080p].mkv", "[Group] Show - 13.mkv", String(repeating: "a", count: 40), "[组] 番 S01E05.5.mkv"] {
+            let row = rows([task("a", name, "gone/Season 1", size: 1)]).first
+            #expect(row?.title == "番剧" && row?.episode == nil && row?.size == nil && row?.cover == nil, "\(name)")
+        }
+    }
+
+    @Test func finishedOnesAreLeftOutAndWaitingOnesComeLast() {
+        let found = rows([task("wait", "x", "a/Season 1", status: 3), task("done", "x", "a/Season 1", progress: 100), task("run", "x", "a/Season 1")])
+        #expect(found.map(\.id) == ["run", "wait"] && found.map(\.isQueued) == [false, true])
+    }
+
+    @Test func unsubscribingStopsOnlyWhatIsUnfinishedOfThatSeason() {
+        func item(_ hash: String, _ folder: String, _ progress: Double, isChecking: Bool = false) -> AniRssDownloader.Item {
+            .init(hash: hash, folder: "/Movies/番剧/" + folder, progress: progress, name: nil, labels: ["ani-rss"], isChecking: isChecking, isStuck: false)
+        }
+        let items = [item("begun", "番/Season 2", 0.5), item("new", "番/Season 2", 0), item("done", "番/Season 2", 1),
+                     item("checking", "番/Season 2", 0.5, isChecking: true), item("season", "番/Season 1", 0.5), item("other", "别的番/Season 2", 0.5)]
+        #expect(AniRssDownloader.unfinished(items, of: ["番/Season 2"]).map(\.hash) == ["begun", "new"])
+    }
+
+    @Test func onlyThatDownloadsFilesGo() throws {
+        let scratch = Scratch(), mark = "abcd", place = AniRssFiles.unfinished(in: scratch.folder, mark), manager = FileManager.default
+        defer { scratch.remove() }
+        for name in ["one", "two"] { try manager.createDirectory(at: place.appendingPathComponent(name), withIntermediateDirectories: true) }
+        AniRssFiles.removeUnfinished("", in: scratch.folder, mark)
+        AniRssFiles.removeUnfinished("one", in: scratch.folder, mark)
+        #expect(try manager.contentsOfDirectory(atPath: place.path) == ["two"])
     }
 }
 
