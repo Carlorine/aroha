@@ -13,6 +13,8 @@ struct LibraryFile: Codable, Hashable, Sendable {
 
 /// What a library is known to hold. Kept on this Mac, so that it can be looked at while its disk is away.
 struct LibraryIndex: Codable, Sendable {
+    /// How the id of every library's account starts.
+    static let accountPrefix = "aroha-library-"
     /// Raised when names are read differently, so that everything is read again.
     static let version = 1
 

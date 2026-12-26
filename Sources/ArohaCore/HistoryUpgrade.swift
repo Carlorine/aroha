@@ -8,9 +8,11 @@ public enum HistoryUpgrade {
     private static let retryAfter: TimeInterval = 7 * 86400
 
     public static func run(clients: [any MediaServerClient], history: ViewingHistory = .shared, store: WorkStore = .shared) async {
+        // Nothing of earlier versions can be in a library.
+        let clients = clients.filter { !$0.account.kind.isLibrary }
         // Keys of the oldest versions name no server. With one account there is only one they can mean.
         if clients.count == 1, let only = clients.first,
-           await MainActor.run(body: { ServerManager.shared.accounts.count == 1 }),
+           await MainActor.run(body: { ServerManager.shared.accounts.count { !$0.kind.isLibrary } == 1 }),
            let data = try? Data(contentsOf: ArohaPaths.appSupport.appendingPathComponent("bangumi_map.json")),
            let map = try? JSONDecoder().decode([String: Int].self, from: data) {
             store.importLegacy(map, server: only.account.id)

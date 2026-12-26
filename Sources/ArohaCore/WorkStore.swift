@@ -261,6 +261,24 @@ public final class WorkStore: @unchecked Sendable {
         }
     }
 
+    /// State and length of many items at once, by everything known about them.
+    func known(_ items: [MediaItem]) -> [(user: UserState, length: Double?)] {
+        read { state in
+            state.refreshUnits()
+            return items.map { item in
+                let length = state.unit(item).flatMap { found in
+                    state.facts(found.unit).compactMap(\.fact.progress).filter { $0.duration > 0 }.max { $0.date < $1.date }?.duration
+                }
+                var item = item
+                item.runtime = length
+                return (state.merged(item, item.user), length)
+            }
+        }
+    }
+
+    /// The shows, films and unnumbered episodes of a source that anything is known about.
+    func touched(server: String) -> Set<String> { read { state in Set(state.facts.keys.lazy.filter { $0.server == server }.map(\.series)) } }
+
     /// Finished sessions of the viewing history, with their own dates, so anything decided at that time or later stands.
     /// `watched` false: the server shows that the user took it back.
     func importFinished(_ sessions: [(media: ViewingMedia, date: Date, watched: Bool)]) {

@@ -99,7 +99,7 @@ public final class LocalShows: MediaServerClient, @unchecked Sendable {
         !name.hasPrefix(".") && formats.contains((name as NSString).pathExtension.lowercased())
     }
 
-    private static func real(_ path: String) -> String? {
+    static func real(_ path: String) -> String? {
         guard let found = realpath(path, nil) else { return nil }
         defer { free(found) }
         return String(cString: found)
@@ -210,6 +210,18 @@ public final class LocalShows: MediaServerClient, @unchecked Sendable {
         return show
     }
 
+    /// The subject of a season that a library found too: real paths, each with its number. Known once one of them was
+    /// played from the downloads; nil when they belong to more than one.
+    func knownSubject(of files: [String: Int]) -> (id: Int, title: String, year: Int?)? {
+        let (shows, root) = lock.withLock { (self.shows, folder) }
+        guard let root, let base = Self.real(root.path) else { return nil }
+        let found = shows.filter { _, show in
+            show.seasons.values.contains { $0.picks.contains { number, path in files[base + "/" + path] == number } }
+        }
+        guard found.count == 1, let (id, show) = found.first else { return nil }
+        return (id, show.title, show.year)
+    }
+
     // MARK: Items
 
     private func item(_ key: Key, _ show: Show, _ file: File? = nil) -> MediaItem {
@@ -310,6 +322,12 @@ public final class LocalShows: MediaServerClient, @unchecked Sendable {
     public func report(_ report: PlaybackReport, source: PlaybackSource, position: Double, paused: Bool) async {}
     public func setPlayed(_ itemId: String, _ played: Bool) async throws {}
     public func setFavorite(_ itemId: String, _ favorite: Bool) async throws { throw Failure.noFavorites }
+}
+
+public extension ItemRef {
+    /// On a media server, which other devices reach too and which keeps marks of its own. Not a file of `LocalShows` or a library.
+    var isOnServer: Bool { Self.isServer(serverId) }
+    static func isServer(_ id: String) -> Bool { id != LocalShows.serverId && !id.hasPrefix(LibraryIndex.accountPrefix) }
 }
 
 public extension MediaItem {

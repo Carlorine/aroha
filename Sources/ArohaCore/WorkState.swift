@@ -578,9 +578,9 @@ struct WorkDraft {
 
     // MARK: Server writes
 
-    /// `LocalShows` has no server that could be told: a row for it would wait for ever.
+    /// Files have no server that could be told: a row for them would wait for ever.
     mutating func enqueue(_ ref: ItemRef, _ watched: Bool, isContainer: Bool = false, at date: Date) {
-        guard ref.serverId != LocalShows.serverId else { return }
+        guard ref.isOnServer else { return }
         state.lastPending += 1
         set(PendingWatch(ref: ref, watched: watched, isContainer: isContainer, date: date, attempts: 0, revision: state.lastPending))
     }
