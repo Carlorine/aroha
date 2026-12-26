@@ -399,11 +399,10 @@ private struct LibraryMatchRow: View {
                 }
                 .modifier(LibraryFieldBox())
                 if model.asksForStart(group) {
-                    HStack(spacing: 5) {
-                        Text("从第").foregroundStyle(Theme.secondaryText)
-                        TextField("起始集", text: Bindable(model).start, prompt: Text("自动"))
-                            .textFieldStyle(.plain).multilineTextAlignment(.center).frame(width: 34)
-                        Text("集算起").foregroundStyle(Theme.secondaryText)
+                    HStack(spacing: 8) {
+                        Text("起始集").foregroundStyle(Theme.secondaryText)
+                        TextField("起始集", text: Bindable(model).start, prompt: .example("自动"))
+                            .textFieldStyle(.plain).frame(width: 34)
                     }
                     .font(.system(size: 12.5))
                     .fixedSize()

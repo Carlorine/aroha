@@ -82,7 +82,7 @@ struct LibrarySourceForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(spacing: 0) {
-                row("显示名称") { TextField("显示名称", text: $draft.name, prompt: Text(draft.folder?.lastPathComponent ?? "可选")) }
+                row("显示名称") { TextField("显示名称", text: $draft.name, prompt: .example(draft.folder?.lastPathComponent ?? "可选")) }
                 ArohaHairline()
                 switch draft.kind {
                 case .folder:
@@ -94,16 +94,16 @@ struct LibrarySourceForm: View {
                         Button("选择…", action: choose).controlSize(.small)
                     }
                 case .smb:
-                    row("地址") { TextField("地址", text: $draft.address, prompt: Text("nas.local")) }
+                    row("地址") { TextField("地址", text: $draft.address, prompt: .example("nas.local")) }
                     ArohaHairline()
                     // A saved address contains it.
                     if isNew {
-                        row("共享文件夹") { TextField("共享文件夹", text: $draft.share, prompt: Text("media")) }
+                        row("共享文件夹") { TextField("共享文件夹", text: $draft.share, prompt: .example("media")) }
                         ArohaHairline()
                     }
                     account
                 default:
-                    row("地址") { TextField("地址", text: $draft.address, prompt: Text(verbatim: "https://nas.example.com/dav")) }
+                    row("地址") { TextField("地址", text: $draft.address, prompt: .example("https://nas.example.com/dav")) }
                     ArohaHairline()
                     account
                 }
@@ -132,9 +132,9 @@ struct LibrarySourceForm: View {
     }
 
     @ViewBuilder private var account: some View {
-        row("用户名") { TextField("用户名", text: $draft.user, prompt: Text("可选")) }
+        row("用户名") { TextField("用户名", text: $draft.user, prompt: .example("可选")) }
         ArohaHairline()
-        row("密码") { SecureField("密码", text: $draft.password, prompt: Text(isNew ? "可选" : "不改就留空")) }
+        row("密码") { SecureField("密码", text: $draft.password, prompt: .example(isNew ? "可选" : "不改就留空")) }
     }
 
     private func row<Field: View>(_ title: String, @ViewBuilder _ field: () -> Field) -> some View {
@@ -216,6 +216,18 @@ struct LibraryEditSheet: View {
     private var draft: LibrarySourceDraft {
         let name = account.displayName ?? ""
         return LibraryCenter.shared.form(account.id).map { LibrarySourceDraft($0, name: name) } ?? LibrarySourceDraft(account.kind)
+    }
+}
+
+// MARK: - A film's file
+
+enum LibraryFileText {
+    /// `path` is below the source. The folder of a share or an address is given without where that is.
+    static func rows(_ path: String, size: Int64, in account: ServerAccount) -> [(String, String)] {
+        let inner = (path as NSString).deletingLastPathComponent
+        let folder = account.kind == .folder ? ((account.url as NSString).appendingPathComponent(inner) as NSString).abbreviatingWithTildeInPath
+            : inner.isEmpty ? account.url.removingPercentEncoding ?? account.url : inner
+        return [("文件名", (path as NSString).lastPathComponent), ("所在文件夹", folder), ("大小", Format.bytes(size))]
     }
 }
 
@@ -303,7 +315,7 @@ struct LibrarySourceRow<Order: View>: View {
                     Text(activity).monospacedDigit()
                 }
             } else if state.isOffline {
-                Text("离线")
+                Text("暂时连不上")
             } else if let problem = state.problem {
                 Text(problem).foregroundStyle(Theme.error).lineLimit(1)
             } else if state.scanned == nil {

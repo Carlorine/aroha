@@ -90,16 +90,9 @@ struct SignInForm: View {
                 Spacer()
                 let canSubmit = !(busy || url.trimmingCharacters(in: .whitespaces).isEmpty || user.isEmpty)
                 Button(action: signIn) {
-                    Group {
-                        if busy { ProgressView().controlSize(.small).tint(Theme.onAccent).frame(width: 40) } else { Text("登录").frame(width: 40) }
-                    }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.onAccent)
-                    .padding(.horizontal, 12)
-                    .frame(height: 28)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    if busy { ProgressView().controlSize(.small).tint(Theme.onAccent).frame(width: 40) } else { Text("登录").frame(width: 40) }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SettingsAccentButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .opacity(canSubmit ? 1 : 0.45)
                 .disabled(!canSubmit)
@@ -111,7 +104,7 @@ struct SignInForm: View {
     private func field(_ title: String, _ prompt: String, text: Binding<String>, _ f: Field, next: Field) -> some View {
         HStack {
             Text(title).frame(width: 82, alignment: .leading).foregroundStyle(Theme.secondaryText)
-            TextField(prompt, text: text).textFieldStyle(.plain).focused($focus, equals: f)
+            TextField(title, text: text, prompt: .example(prompt)).textFieldStyle(.plain).focused($focus, equals: f)
                 .onSubmit { focus = next }
         }
         .padding(.horizontal, 12).frame(height: 38)
@@ -153,6 +146,11 @@ struct SignInForm: View {
             }
         }
     }
+}
+
+extension Text {
+    /// What could stand in an empty field.
+    @MainActor static func example(_ words: String) -> Text { Text(verbatim: words).foregroundStyle(Theme.tertiaryText) }
 }
 
 /// No server yet, on the first launches. Files and links open over it all the same.
