@@ -68,9 +68,12 @@ final class ScriptPage: Identifiable {
     /// When the next redraw for a new width may start.
     @ObservationIgnored private var nextDraw = ContinuousClock.now
 
+    /// Of a page in a place that never changes its size.
+    @ObservationIgnored private let ownWidth: Double?
+
     /// `left`: the page is no longer shown, so clicks made on it are void.
-    init(id: String, event: @escaping ([Any]) -> Void, clicked: @escaping () -> Void, left: @escaping () -> Void) {
-        self.id = id; self.event = event; self.clicked = clicked; self.left = left
+    init(id: String, width: Double? = nil, event: @escaping ([Any]) -> Void, clicked: @escaping () -> Void, left: @escaping () -> Void) {
+        self.id = id; ownWidth = width; self.event = event; self.clicked = clicked; self.left = left
     }
 
     // MARK: From the shell
@@ -176,7 +179,7 @@ final class ScriptPage: Identifiable {
 
     /// false: still the same width as far as the script can tell.
     private func measure(_ container: CGFloat) -> Bool {
-        let room = (Double(container - 2 * PageView.margin) / 20).rounded(.down) * 20
+        let room = ownWidth ?? (Double(container - 2 * PageView.margin) / 20).rounded(.down) * 20
         guard room > 0, room != width else { return false }
         width = room
         return true

@@ -113,7 +113,12 @@ final class ScriptPlugin: ArohaPlugin {
     private var overlay: ScriptOverlayModel?
     private var filters: [VideoFilter] = []
     private(set) var pages: [ScriptPage] = []
-    private var isStarting = false
+    /// Its tab in the subtitle popover.
+    var panel: ScriptPage?
+    private(set) lazy var subtitles = ScriptSubtitles(module: manifest.id)
+    var danmakuHandlers: [JSValue] = []
+    var replacesDanmaku = false
+    private(set) var isStarting = false
     /// The last click on a page that hasn't been used by `aroha.open` or `aroha.share`, and the page.
     var lastClick: ContinuousClock.Instant?
     private var clickedPage: String?
@@ -216,6 +221,10 @@ final class ScriptPlugin: ArohaPlugin {
         ai = nil
         pages.forEach { $0.close() }
         pages = []
+        panel?.close()
+        panel = nil
+        subtitles.close()
+        closeDanmaku()
         artwork.close()
         opening?.cancel()
         lastClick = nil
@@ -299,6 +308,7 @@ final class ScriptPlugin: ArohaPlugin {
                 case "speed": return JSValue(double: p.speed, in: js)
                 case "playing": return JSValue(bool: p.isActive, in: js)
                 case "title": return p.request.map { JSValue(object: $0.title, in: js) } ?? JSValue(nullIn: js)
+                case "film": return p.request.map { JSValue(object: ScriptSubtitles.film($0), in: js) } ?? JSValue(nullIn: js)
                 default: return JSValue(undefinedIn: js)
                 }
             }
@@ -458,6 +468,9 @@ final class ScriptPlugin: ArohaPlugin {
         def("share", share)
         installService(def)
         installAI(def)
+        installSubtitles(def)
+        installDanmaku(def)
+        installCache(def)
 
         let manifestObject: Any = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest))) ?? [:]
         // The built-ins are kept in constants: a script may replace the globals later.
@@ -491,15 +504,18 @@ final class ScriptPlugin: ArohaPlugin {
             if (unknown.size < 20 && !unknown.has(type)) { unknown.add(type); native.log("unknown part skipped: " + type); }
             return false;
           });
-          const addPage = (info, open) => {
+          const addPage = (info, open, add) => {
             const { id: key, title, symbol } = info || {};
-            if (!isFunction(open)) throw new TypeError("pages.add: the second argument must be a function");
+            if (!isFunction(open)) throw new TypeError("the second argument must be a function");
             const id = optional(key);
             let draw = null, handlers = [], revision = 0;
             const render = (f, isNew) => {
               const next = [];
-              const json = stringify(pageParts(f()), (key, value) =>
-                isFunction(value) ? next.push(value) - 1 : key === "children" ? pageParts(value) : value);
+              const json = stringify(pageParts(f()), function (key, value) {
+                // Clicks come back as text.
+                if (isFunction(value)) return next.push(this.type === "switch" ? (on) => value(on === "true") : value) - 1;
+                return key === "children" ? pageParts(value) : value;
+              });
               const problem = native.pageShow(id, revision + 1, json, isNew);
               if (problem) throw new Error(problem);
               // Only now: the page on screen keeps its buttons and its way to draw until another one takes its place.
@@ -517,7 +533,7 @@ final class ScriptPlugin: ArohaPlugin {
             const settle = (work, run) => {
               new Promise((ok) => ok(work())).then(() => { if (run) native.pageDone(id, null, run); }, (e) => native.pageDone(id, reason(e), run));
             };
-            native.pageAdd(id, optional(title), optional(symbol), (event, from, index, value) => {
+            add(id, optional(title), optional(symbol), (event, from, index, value) => {
               if (event === "open") settle(() => open(page, { refresh: index === true }), from);
               else if (event === "draw") { try { page.redraw(); } catch (e) { native.pageDone(id, reason(e), 0); } }
               else if (from === revision && isFunction(handlers[index])) {
@@ -554,6 +570,7 @@ final class ScriptPlugin: ArohaPlugin {
               get speed() { return native.playerGet("speed"); },
               get playing() { return native.playerGet("playing"); },
               get title() { return native.playerGet("title"); },
+              get film() { return native.playerGet("film"); },
               seek: (s) => native.playerCmd("seek", Number(s)),
               pause: () => native.playerCmd("pause"),
               play: () => native.playerCmd("play"),
@@ -571,7 +588,7 @@ final class ScriptPlugin: ArohaPlugin {
             tracks: { provide: (f) => { if (isFunction(f)) native.provideTracks(provider(f)); } },
             markers: { provide: (f) => { if (isFunction(f)) native.provideMarkers(provider(f)); } },
             filters: { add: (item) => { const { id, title, note, shader } = item || {}; native.filterAdd(id, title, note, shader); } },
-            pages: { add: addPage },
+            pages: { add: (info, open) => addPage(info, open, native.pageAdd) },
             library: {
               following: () => asked((ok, no) => native.following(ok, no)),
               watched: (subjects) => asked((ok, no) => native.watched(stringify(Array.from(subjects || [], Number)), ok, no)),
@@ -617,6 +634,32 @@ final class ScriptPlugin: ArohaPlugin {
               transcribe: (options) => asked((ok, no) => native.aiAsk("transcribe", stringify(options || {}), ok, no)),
               cancel: () => native.aiCancel(),
             },
+            subtitles: {
+              panel: (info, open) => addPage({ title: (info || {}).title, id: "Subtitles" }, open, native.subtitlesPanel),
+              list: () => {
+                const list = native.subtitlesList();
+                if (list == null) throw new Error('manifest.json 的 requires 里没有 "subtitles"');
+                return parse(list);
+              },
+              read: (id) => asked((ok, no) => native.subtitlesRead(String(id), ok, no)),
+              add: (track) => {
+                const problem = native.subtitlesAdd(stringify(track) || "");
+                if (problem) throw new Error(problem);
+              },
+              remove: (id) => native.subtitlesRemove(String(id)),
+              onChange: (f) => { if (isFunction(f)) native.subtitlesOnChange(f); },
+            },
+            danmaku: {
+              texts: () => parse(native.danmakuTexts()),
+              replace: (words) => native.danmakuReplace(words == null ? null
+                : stringify(Object.fromEntries(Object.entries(words).map(([k, v]) => [k, String(v)])))),
+              onChange: (f) => { if (isFunction(f)) native.danmakuOnChange(f); },
+            },
+            cache: {
+              get: (key) => asked((ok, no) => native.cache("get", String(key), null, ok, no)).then((found) => found[0]),
+              set: (key, value) => asked((ok, no) => native.cache("set", String(key), stringify(value), ok, no)).then(() => {}),
+              remove: (key) => asked((ok, no) => native.cache("remove", String(key), null, ok, no)).then(() => {}),
+            },
             // The script learns nothing from these two, not even that they failed.
             open: (target) => {
               let from = 0, to = null;
@@ -657,13 +700,25 @@ final class ScriptPlugin: ArohaPlugin {
 
     private func page(_ id: JSValue) -> ScriptPage? {
         guard let id = Self.text(id) else { return nil }
-        return pages.first { $0.id == id }
+        return id == ScriptSubtitles.panelId ? panel : pages.first { $0.id == id }
     }
 
     /// Tells the author in the log. The script itself learns nothing.
     func refuse(_ message: String) {
         lastError = message
         Log.warn(tag, message)
+    }
+
+    /// `width`: of a page that doesn't follow the window.
+    func makePage(_ id: String, _ event: JSValue, width: Double? = nil) -> ScriptPage {
+        ScriptPage(id: id, width: width, event: { [weak self] in self?.call(event, $0) }, clicked: { [weak self] in
+            self?.lastClick = .now
+            self?.clickedPage = id
+        }, left: { [weak self] in
+            guard let self, clickedPage == nil || clickedPage == id else { return }
+            lastClick = nil
+            opening?.cancel()
+        })
     }
 
     private func addPage(id: String?, title: String?, symbol: String?, _ event: JSValue) {
@@ -673,14 +728,7 @@ final class ScriptPlugin: ArohaPlugin {
               !title.isEmpty, title.count <= 40, title.unicodeScalars.count <= 160 else {
             return refuse("pages.add(\((id ?? "").prefix(100))): needs its own id like \"week\" and a title, at most 3 pages, only while the script starts")
         }
-        let page = ScriptPage(id: id, event: { [weak self] in self?.call(event, $0) }, clicked: { [weak self] in
-            self?.lastClick = .now
-            self?.clickedPage = id
-        }, left: { [weak self] in
-            guard let self, clickedPage == nil || clickedPage == id else { return }
-            lastClick = nil
-            opening?.cancel()
-        })
+        let page = makePage(id, event)
         pages.append(page)
         let known = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil ? nil : $0 }
         let manifest = manifest, artwork = artwork, host = context.host, usesService = usesService

@@ -38,6 +38,13 @@ public final class PluginContext {
     public func add(_ c: PlayerOverlay) { guard !isInvalidated else { return }; var c = c; c.pluginId = pluginId; host.playerOverlays.append(c) }
     public func add(_ c: ItemAction) { guard !isInvalidated else { return }; var c = c; c.pluginId = pluginId; host.itemActions.append(c) }
     public func add(_ c: Watchlist) { guard !isInvalidated else { return }; var c = c; c.pluginId = pluginId; host.watchlists.append(c) }
+    public func add(_ c: SubtitlePanel) {
+        guard !isInvalidated, host.subtitlePanels.count < ScriptSubtitles.maxPanels else { return }
+        var c = c
+        c.pluginId = pluginId
+        host.subtitlePanels.append(c)
+        host.subtitlePanels.sort { $0.id > $1.id }
+    }
 
     // MARK: Player hooks
     fileprivate var filtersChanged: (() -> Void)?
@@ -155,6 +162,10 @@ public final class PluginHost {
     public internal(set) var playerOverlays: [PlayerOverlay] = []
     public internal(set) var itemActions: [ItemAction] = []
     public internal(set) var watchlists: [Watchlist] = []
+    /// Tabs in the player's subtitle popover, the first `ScriptSubtitles.maxPanels` of them.
+    public internal(set) var subtitlePanels: [SubtitlePanel] = []
+    /// The danmaku module, while it is on.
+    public var danmaku: (any DanmakuText)?
     public internal(set) var videoFilters: [VideoFilter] = [] {
         didSet {
             guard oldValue != videoFilters else { return }
@@ -400,7 +411,7 @@ public final class PluginHost {
     /// Is one of its module pages on screen, or its script still waiting for answers?
     func isBusy(_ id: String) -> Bool {
         guard let script = instances[id] as? ScriptPlugin else { return false }
-        return script.hasRecentRequests || script.pages.contains(where: \.isOpen)
+        return script.hasRecentRequests || script.pages.contains(where: \.isOpen) || script.panel?.isOpen == true
     }
 
     /// Removes a script plugin from disk (built-ins can only be switched off).
@@ -410,6 +421,8 @@ public final class PluginHost {
         catch { return false }
         let usedService = usesService(id)
         deactivate(id)
+        let cache = ScriptCache.folder(of: id, in: caches)
+        ScriptCache.queue.async { try? FileManager.default.removeItem(at: cache) }
         entries.removeAll { $0.id == id && $0.manifest.kind == .script }
         // The program goes with the last module that gets it. One that only claims to need it doesn't count.
         if usedService, !entries.contains(where: { usesService($0.id) }) { Task { await service.uninstall() } }
@@ -459,6 +472,7 @@ public final class PluginHost {
         playerOverlays.removeAll { $0.pluginId == id }
         itemActions.removeAll { $0.pluginId == id }
         watchlists.removeAll { $0.pluginId == id }
+        subtitlePanels.removeAll { $0.pluginId == id }
         videoFilters.removeAll { $0.pluginId == id }
     }
 

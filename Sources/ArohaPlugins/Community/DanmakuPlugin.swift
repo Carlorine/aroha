@@ -43,9 +43,11 @@ final class DanmakuPlugin: BuiltinPlugin {
         }
         // Already playing when switched on.
         if let request = context.player.request { dm.play(request) }
+        context.host.danmaku = dm
     }
 
     func deactivate() {
+        PluginHost.shared.danmaku = nil
         DanmakuStore.shared.stop()
         DanmakuS2T.set(false)
         PlayerModel.shared.danmakuSnapshotProvider = nil

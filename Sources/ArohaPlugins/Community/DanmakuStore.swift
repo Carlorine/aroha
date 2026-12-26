@@ -111,7 +111,7 @@ final class DanmakuStore {
 
     // MARK: State
     var status: Status = .idle
-    /// What is shown: `original`, or its simplified-Chinese conversion while 弹幕繁转简 is on.
+    /// What is shown: `original` in the words of `replaced`, or its simplified-Chinese conversion while 弹幕繁转简 is on.
     private(set) var comments: [DanmakuComment] = []
     @ObservationIgnored private var original: [DanmakuComment] = []
     var target: DanmakuTarget?
@@ -123,6 +123,10 @@ final class DanmakuStore {
     var bannerShown = false
     /// Bumped whenever what is on screen must be laid out again (new list, conversion switched).
     private(set) var resetToken = 0
+    /// Counts lists, not changes to their words.
+    private(set) var loaded = 0
+    /// Other words for the originals, from a module.
+    @ObservationIgnored private var replaced: [String: String]?
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var source: DanmakuSource = .dandanMirror
 
@@ -258,16 +262,30 @@ final class DanmakuStore {
         }
     }
 
-    private func setComments(_ list: [DanmakuComment]) {
+    func setComments(_ list: [DanmakuComment]) {
         original = list
-        comments = DanmakuS2T.isOn ? DanmakuS2T.convert(list) : list
+        replaced = nil
+        loaded &+= 1
+        comments = shown(list)
         resetToken &+= 1
+    }
+
+    private func shown(_ list: [DanmakuComment]) -> [DanmakuComment] {
+        var list = list
+        if let replaced {
+            list = list.map { c in
+                guard let words = replaced[c.text] else { return c }
+                return DanmakuComment(id: c.id, time: c.time, mode: c.mode, color: c.color, text: words)
+            }
+        }
+        return DanmakuS2T.isOn ? DanmakuS2T.convert(list) : list
     }
 
     /// 弹幕繁转简 switched: convert (or restore) what is loaded, and redraw what is on screen.
     func refreshConversion() {
         guard !original.isEmpty else { return }
-        setComments(original)
+        comments = shown(original)
+        resetToken &+= 1
     }
 
     var statusLine: String {
@@ -305,6 +323,28 @@ final class DanmakuStore {
         default:
             return nil
         }
+    }
+}
+
+/// For modules that translate. Not while the comments are hidden: nobody would read them.
+extension DanmakuStore: DanmakuText {
+    func texts() -> [(text: String, count: Int)] {
+        guard enabled else { return [] }
+        var places: [String: Int] = [:]
+        var found: [(text: String, count: Int)] = []
+        for comment in original {
+            if let place = places[comment.text] { found[place].count += 1 } else {
+                places[comment.text] = found.count
+                found.append((comment.text, 1))
+            }
+        }
+        return found
+    }
+
+    /// What is on screen flies on in its old words: starting over at every batch would make all of it flicker.
+    func replace(_ words: [String: String]?) {
+        replaced = words
+        comments = shown(original)
     }
 }
 

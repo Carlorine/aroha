@@ -14,7 +14,7 @@
 | `platforms` | 适用平台：`macos` `ios` `android` `windows` `linux`，省略表示不限 |
 | `minAppVersion` | 最低 Aroha 版本，省略表示不限 |
 
-能力名：`settings` `fetch` `playback` `menu` `overlay.text` `tracks` `markers` `mpv` `video.filters` `pages` `service` `ai`。
+能力名：`settings` `fetch` `playback` `menu` `overlay.text` `tracks` `markers` `mpv` `video.filters` `pages` `service` `ai` `subtitles` `danmaku` `cache`。
 
 可有可无的能力在脚本里判断：`aroha.capabilities.includes("markers")`。接口版本是 `aroha.apiVersion`，清单内容是 `aroha.manifest`。
 
@@ -182,8 +182,9 @@ const r = await aroha.fetch(url, { method: "POST", headers: { "X-Key": "…" }, 
 
 ## 播放控制
 
-- 只读：`aroha.player.position` `duration` `paused` `speed` `playing` `title`
+- 只读：`aroha.player.position` `duration` `paused` `speed` `playing` `title` `film`
 - 操作：`aroha.player.seek(秒)` `play()` `pause()`。宿主把跳转限制在 0 到 10⁹ 秒之间。
+- `film` 是一段文字，同一个来源的同一部影片总是一样，没有在播放时是 `null`。用来[存东西](#缓存)时区分影片，不要解析。
 
 ## 菜单、提示、浮层
 
@@ -270,6 +271,8 @@ aroha.pages.add({ id: "week", title: "时间表", symbol: "calendar" }, async (p
 | `poster` | 圆角海报，固定 2:3 | `image` 见[图片](#图片)。`width` 默认 138，范围 16–480。`badge` 左下角的小标签 |
 | `button` | 按钮 | `title` `symbol` `onTap`。`style` 见下表。`disabled` 变淡，不能点。`busy` 正在处理，不能点 |
 | `picker` | 一排选项，选一个 | `options: [{ value, label }]`。`selected` 当前的 `value`。`onChange(value)` |
+| `select` | 左边是名称，右边是下拉菜单，适合选项多的时候 | `title`，`text` 名称下面的小字。`options` `selected` `onChange` 同 `picker`，选项可以带 `disabled: true`，列出来但不能选。`disabled` 整个变淡，不能点 |
+| `switch` | 左边是名称，右边是开关 | `title`，`text` 名称下面的小字。`on` 是否打开。`onChange(on)` 得到 `true` 或 `false`。`disabled` 变淡，不能点 |
 | `week` | 一排日期 | `days`，每天是 `{ weekday, day, dots, today, past, onTap }` |
 | `bars` | 柱状图，占满宽度，最高的一根突出显示 | `values`，`null` 表示还没到。`labels` 每根下面的字。`height` 默认 132，范围 40–320 |
 | `clock` | 一圈 24 小时，0 点在上，看得多的时段突出显示 | `hours` 24 个数。`text` 中间的字。`caption` 它下面的小字 |
@@ -291,7 +294,7 @@ aroha.pages.add({ id: "week", title: "时间表", symbol: "calendar" }, async (p
 | `plain` | 只有图标和文字。`busy` 时图标换成转圈 |
 | `more` | 小字，图标在文字后面。不写 `symbol` 就是向右的箭头 |
 
-- `picker` 选中哪个由脚本决定：在 `onChange` 里记下新值，再调用 `page.redraw()`。点已选中的那个不会触发。
+- `picker`、`select` 和 `switch` 选中哪个由脚本决定：在 `onChange` 里记下新值，再调用 `page.redraw()`。点已选中的那个不会触发。
 - `week` 的 `weekday` 是文字，如 `"周一"`，`day` 是几号，这两项必填。`dots` 是日期下的圆点，最多 4 个。`today` 突出显示，`past` 变淡。没有 `onTap` 的日子不能点。
 - `lines`、`day` 和 `dots` 必须是整数。
 
@@ -615,6 +618,99 @@ for (;;) {
 6. 时间要和播放器显示的一致，算上影片和音轨各自的起始时间。
 7. 每次上传不超过 25 MB。模型不返回时间时，直接说明要换哪一类模型。
 
+## 正在播放的字幕
+
+需要能力 `subtitles`。读取影片的字幕，加上自己生成的字幕，并在播放器的字幕面板里加一栏。
+
+### 面板
+
+```js
+aroha.subtitles.panel({ title: "翻译" }, async (page) => {
+  page.show(() => [{ type: "button", title: "开始", onTap: start }]);
+});
+```
+
+- 只能在脚本启动时加，每个模块一栏，`title` 最多 4 个字。面板里最多显示 3 个模块的栏。
+- `page` 和[页面](#page)的用法一样，零件、上限和出错时的处理也一样。`page.width` 固定是 276。
+- 用户切到这一栏时调用页面函数，面板里没有 ⌘R。
+
+### 读取
+
+```js
+const tracks = aroha.subtitles.list();
+const { cues, language, title } = await aroha.subtitles.read(tracks[0].id);   // cues: [{ start, end, text }]
+```
+
+| `list()` 的字段 | 含义 |
+|---|---|
+| `id` | 编号，是文字，换片后失效 |
+| `title` `language` `codec` | 名称、语言和格式，没有就是 `null` |
+| `text` | `false` 是图片字幕，如 PGS 和 VobSub，读不出文字 |
+| `external` | 是不是外挂字幕 |
+| `selected` `secondary` | 是不是当前的主字幕、第二字幕 |
+| `own` | 本模块加的，就是当时的 `id`，否则是 `null` |
+
+- `read` 得到整条字幕。时间是影片里的秒数，精确到毫秒，按先后排好。文字去掉了样式、绘图和逐字特效，多行用 `\n` 分开，同一句话叠了几层时只留一句。
+- 影片里自带的字幕可能要等几分钟：宿主要读完整部影片才找得齐。媒体服务器能单独给出时会快很多。
+- 图片字幕、读不到和换片时 Promise 失败，错误是一句给用户看的话。
+
+### 添加
+
+```js
+aroha.subtitles.add({
+  id: "zh", title: "中文 · AI", language: "zh", select: "primary",
+  cues: [{ start: 12.5, end: 14.2, text: "早上好", note: "おはよう" }],
+});
+aroha.subtitles.remove("zh");
+```
+
+- 加好后和别的字幕一样，可以选作主字幕或第二字幕，样式跟随用户的设置。换片或停用模块后消失。
+- `note` 可省略，是 `text` 上面一行较小的字，双语字幕用它放原文。
+- `select` 是 `"primary"` 或 `"secondary"`，第一次出现时直接选上，省略就不动用户的选择。
+- 用同一个 `id` 再加一次就是替换：选在哪里、开着还是关着都不变，所以可以边生成边更新。每条每秒最多换一次，中间的跳过，最后一次一定生效。
+- 影片还在加载时也可以加，开始播放后出现。
+- 每个模块最多 8 条，每条最多 20,000 行、8 MB，每行最多 2,000 字。写错时抛错。
+
+`aroha.subtitles.onChange(fn)`：字幕的列表或选择变了，或者换了影片时调用，没有参数。
+
+### 宿主必须做到
+
+1. 没有模块加栏时，字幕面板和原来一样。停用模块时，如果正停在它那一栏，回到字幕列表。
+2. 替换时先加好新的再去掉旧的，画面上的字幕不能闪。用户为这部作品记住的字幕选择不受影响。
+3. 字幕里的 `{`、`\` 和 `<` 原样显示，不能当成样式或命令。
+4. 读取用自己的连接，不影响播放。时间要和播放器显示的一致，算上影片的起始时间。影片的请求头只发给影片所在的服务器。
+5. 换片时取消读取，等着替换的字幕也作废。临时文件用完就删。
+
+## 弹幕
+
+需要能力 `danmaku`。替换正在显示的弹幕文字，如翻译。
+
+```js
+const list = aroha.danmaku.texts();   // [{ text: "草", count: 12 }]
+aroha.danmaku.replace({ "草": "哈哈" });
+aroha.danmaku.replace(null);          // 恢复原文
+aroha.danmaku.onChange(() => { });    // 载入了另一批弹幕
+```
+
+- `texts()` 是载入时的原文，去掉重复，按第一次出现的先后排，`count` 是出现的次数。没有弹幕，或者用户关掉了弹幕时，是空数组。
+- `replace` 每次都是完整的一份：没写到的显示原文。已经在画面上的不变，之后出现的用新文字。
+- 换一集或重新载入后回到原文，停用模块后也是。
+- 用户开着繁转简时，替换后的文字也会转换。
+
+## 缓存
+
+需要能力 `cache`。存重新生成很费时间的内容，重启和更新后还在，卸载模块时删除。
+
+```js
+await aroha.cache.set("week", { list });
+const week = await aroha.cache.get("week");   // 没有就是 undefined
+await aroha.cache.remove("week");
+```
+
+- 名字最多 200 个字。值要能用 JSON 表示，每项最多 4 MB。
+- 每个模块最多 64 MB，超过时先删最久没用的。系统清理缓存时也可能删掉，所以取不到时要能重新生成。
+- 每个模块只能读写自己的。
+
 ## 外挂字幕
 
 ```js
@@ -695,7 +791,7 @@ vec4 hook() {
 
 ## 出错与停用
 
-脚本抛出的错误只进日志，不影响播放。页面里的错误[另有说明](#出错)。启动时出错则安装或更新取消，保留原来的版本。停用后，宿主移除模块的页面、菜单、浮层、字幕和片段提供方、滤镜、定时器和临时文件。
+脚本抛出的错误只进日志，不影响播放。页面里的错误[另有说明](#出错)。启动时出错则安装或更新取消，保留原来的版本。停用后，宿主移除模块的页面、字幕面板里的栏、菜单、浮层、生成的字幕、替换的弹幕文字、字幕和片段提供方、滤镜、定时器和临时文件。
 
 ## macOS 版
 

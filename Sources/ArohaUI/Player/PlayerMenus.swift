@@ -285,7 +285,7 @@ struct PlayerSubtitleButton: View {
     }
 }
 
-private struct PlayerSubtitlePopover: View {
+struct PlayerSubtitlePopover: View {
     let model: PlayerModel
     let chrome: PlayerChrome
     let closePopover: () -> Void
@@ -293,6 +293,11 @@ private struct PlayerSubtitlePopover: View {
     @Namespace private var tabNS
     @Namespace private var primarySubNS
     @Namespace private var secondarySubNS
+    /// The module whose tab is open.
+    @State private var panel: String?
+
+    private var panels: [SubtitlePanel] { PluginHost.shared.subtitlePanels }
+    private var shownPanel: SubtitlePanel? { panels.first { $0.id == panel } }
 
     var body: some View {
         let _ = ThemeState.shared.accent
@@ -301,12 +306,19 @@ private struct PlayerSubtitlePopover: View {
                 HStack(spacing: 2) {
                     tabPill("轨道", index: 0)
                     tabPill("样式", index: 1)
+                    ForEach(panels) { item in
+                        // Once its module is off, the tracks come back.
+                        tabPill(item.title, isActive: shownPanel?.id == item.id) { tab = 0; panel = item.id }
+                    }
                 }
                 .padding(2)
                 .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .animation(.spring(response: 0.24, dampingFraction: 0.85), value: tab)
+                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: shownPanel?.id)
                 Spacer()
-                if tab == 1 {
+                if shownPanel != nil {
+                    // Nothing to reset in a module's tab.
+                } else if tab == 1 {
                     Button("重置") {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
                             model.setSubtitleStyle(SubtitleStyle())
@@ -327,7 +339,9 @@ private struct PlayerSubtitlePopover: View {
 
             PopoverDivider()
 
-            if tab == 0 {
+            if let shownPanel {
+                shownPanel.content()
+            } else if tab == 0 {
                 tracksTab
             } else {
                 PlayerSubtitleStyleContent(model: model, chrome: chrome)
@@ -338,16 +352,21 @@ private struct PlayerSubtitlePopover: View {
     }
 
     private func tabPill(_ title: String, index: Int) -> some View {
+        tabPill(title, isActive: shownPanel == nil && tab == index) { tab = index; panel = nil }
+    }
+
+    private func tabPill(_ title: String, isActive: Bool, _ choose: @escaping () -> Void) -> some View {
         Button {
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) { tab = index }
+            withAnimation(.spring(response: 0.24, dampingFraction: 0.85), choose)
         } label: {
             Text(title)
-                .font(.system(size: 12, weight: tab == index ? .semibold : .medium))
-                .foregroundStyle(tab == index ? Color(rgb: 0xF5F5F7) : Color(rgb: 0xF5F5F7, opacity: 0.60))
-                .padding(.horizontal, 12)
+                .font(.system(size: 12, weight: isActive ? .semibold : .medium))
+                .foregroundStyle(isActive ? Color(rgb: 0xF5F5F7) : Color(rgb: 0xF5F5F7, opacity: 0.60))
+                .lineLimit(1)
+                .padding(.horizontal, panels.count > 2 ? 8 : 12)
                 .frame(height: 24)
                 .background {
-                    if tab == index {
+                    if isActive {
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(.white.opacity(0.14))
                             .matchedGeometryEffect(id: "subTabActive", in: tabNS)
@@ -358,8 +377,25 @@ private struct PlayerSubtitlePopover: View {
         .buttonStyle(.plain)
     }
 
+    private struct SubtitleRow: Identifiable { let id: String; let track: Track }
+
+    /// A subtitle that a module is still making is a new track every second. Its row stays the same.
+    private var subtitleRows: [SubtitleRow] {
+        var rows: [SubtitleRow] = []
+        for track in model.tracks where track.kind == .subtitle {
+            rows.append(SubtitleRow(id: model.subtitleKey(of: track) ?? String(track.id), track: track))
+        }
+        return rows
+    }
+
+    private func title(of track: Track) -> String {
+        model.subtitleKey(of: track) == nil ? track.displayTitle : track.title ?? track.displayTitle
+    }
+
+    private func badge(of track: Track) -> String? { track.isExternal && model.subtitleKey(of: track) == nil ? "外挂" : nil }
+
     private var tracksTab: some View {
-        let subs = model.tracks.filter { $0.kind == .subtitle }
+        let rows = subtitleRows
         return VStack(alignment: .leading, spacing: 6) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
@@ -375,10 +411,11 @@ private struct PlayerSubtitlePopover: View {
                                 model.selectTrack(.subtitle, id: nil)
                             }
                         }
-                        ForEach(subs) { track in
+                        ForEach(rows) { row in
+                            let track = row.track
                             PopoverOptionRow(
-                                title: track.displayTitle,
-                                badge: track.isExternal ? "外挂" : nil,
+                                title: title(of: track),
+                                badge: badge(of: track),
                                 selected: track.isSelected,
                                 selectionNamespace: primarySubNS,
                                 selectionID: "primarySubSelected"
@@ -391,7 +428,7 @@ private struct PlayerSubtitlePopover: View {
                     }
                     .animation(.spring(response: 0.26, dampingFraction: 0.84), value: model.selectedSubtitle?.id)
 
-                    if !subs.isEmpty {
+                    if !rows.isEmpty {
                         PopoverDivider().padding(.vertical, 4)
                         PopoverSectionHeader(title: "第二字幕 · 上方")
                         VStack(alignment: .leading, spacing: 2) {
@@ -405,11 +442,11 @@ private struct PlayerSubtitlePopover: View {
                                     model.selectSecondarySubtitle(nil)
                                 }
                             }
-                            ForEach(subs) { track in
-                                let isPrimary = track.isSelected
+                            ForEach(rows) { row in
+                                let track = row.track, isPrimary = track.isSelected
                                 PopoverOptionRow(
-                                    title: track.displayTitle,
-                                    badge: isPrimary ? "主" : (track.isExternal ? "外挂" : nil),
+                                    title: title(of: track),
+                                    badge: isPrimary ? "主" : badge(of: track),
                                     selected: model.secondarySubtitleId == track.id,
                                     disabled: isPrimary,
                                     selectionNamespace: secondarySubNS,
