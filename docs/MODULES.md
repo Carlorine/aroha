@@ -253,6 +253,7 @@ Aroha 2.0.4 到 2.0.8 仍会读取官方目录，但不认识 `hosts`、`access`
 - `modules/community-ids.json`：登记表，记着每个 ID 归哪个仓库、发布过的最高版本和内容校验值
 - `modules/community/<ID>/<commit>/`：脚本和许可证
 - `data/schedule.json`：番剧时间表的数据，每天更新一次。更新失败时沿用官网上的那一份，不影响模块目录
+- `data/ratings/`：动画评分排行的数据，每天更新一次，更新失败时同样沿用上一份。来源和算法见 [RATINGS.md](RATINGS.md)
 
 **Settings → Pages 的 Source 必须一直是 GitHub Actions。** 改回分支发布会清掉这些文件。
 

@@ -98,6 +98,39 @@
     },
     {
       "manifest": {
+        "id": "aroha.ratings",
+        "name": "动画评分排行",
+        "summary": "对比 Bangumi、AniList 和 IMDb 对每季动画的评分",
+        "symbol": "chart.bar.xaxis",
+        "tint": "#E8A23D",
+        "version": "1.0.0",
+        "apiVersion": 1,
+        "requires": [
+          "settings",
+          "fetch",
+          "pages",
+          "cache"
+        ],
+        "hosts": [
+          "aroha.win",
+          "bgm.tv",
+          "lain.bgm.tv",
+          "anilist.co",
+          "myanimelist.net",
+          "www.imdb.com"
+        ],
+        "author": "Aroha",
+        "kind": "script",
+        "enabledByDefault": true,
+        "category": "追番",
+        "homepageURL": "https://aroha.win/",
+        "config": []
+      },
+      "path": "modules/ratings.arohaplugin",
+      "sha256": "29ed3e5be6f0a20756c57cf02e180a2971a876789a1a51c41345b49e50074ca4"
+    },
+    {
+      "manifest": {
         "id": "aroha.schedule",
         "name": "番剧时间表",
         "summary": "一周番剧播出时间，在追的排在前面",
@@ -137,6 +170,35 @@
     },
     {
       "manifest": {
+        "id": "aroha.speech",
+        "name": "语音识别字幕",
+        "summary": "把影片里的对白识别成原文字幕",
+        "symbol": "waveform",
+        "tint": "#3FA796",
+        "version": "1.0.0",
+        "apiVersion": 1,
+        "requires": [
+          "settings",
+          "playback",
+          "subtitles",
+          "cache",
+          "ai"
+        ],
+        "ai": [
+          "transcribe"
+        ],
+        "author": "Aroha",
+        "kind": "script",
+        "enabledByDefault": true,
+        "category": "字幕",
+        "homepageURL": "https://aroha.win/",
+        "config": []
+      },
+      "path": "modules/speech-subtitles.arohaplugin",
+      "sha256": "4d5eacc47fd9ed88deaaa78b860f7c94dfff149d799a6e20db963bbc748c0bfe"
+    },
+    {
+      "manifest": {
         "id": "aroha.stats",
         "name": "观看统计",
         "summary": "看了什么、看了多久，还能生成分享图",
@@ -160,6 +222,36 @@
       },
       "path": "modules/stats.arohaplugin",
       "sha256": "f018791b8361422f332cb1f44a0f3ca71630e7207ff61de696bc31e7c9b77281"
+    },
+    {
+      "manifest": {
+        "id": "aroha.translate",
+        "name": "字幕翻译",
+        "summary": "用你的 AI 服务把字幕翻译成别的语言，可以显示双语",
+        "symbol": "character.bubble",
+        "tint": "#5B8DEF",
+        "version": "1.0.0",
+        "apiVersion": 1,
+        "requires": [
+          "settings",
+          "playback",
+          "subtitles",
+          "danmaku",
+          "cache",
+          "ai"
+        ],
+        "ai": [
+          "chat"
+        ],
+        "author": "Aroha",
+        "kind": "script",
+        "enabledByDefault": true,
+        "category": "字幕",
+        "homepageURL": "https://aroha.win/",
+        "config": []
+      },
+      "path": "modules/subtitle-translate.arohaplugin",
+      "sha256": "23d211024bd6579bbd7dd19b4e4d7b61a0b58ca66ddd613103e956904f9a1ea6"
     }
   ]
 }

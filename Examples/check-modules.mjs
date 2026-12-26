@@ -124,7 +124,7 @@ for (const name of ["catalog-v2.json", "catalog.json"]) {
     assert.equal(sha256(await readFile(new URL("../" + path + "/main.js", import.meta.url))), hash);
   }
   // 2.0.4–2.0.8 show a module with pages as incompatible, so it is in their lists too.
-  for (const id of ["aroha.anirss", "aroha.schedule", "aroha.stats"]) {
+  for (const id of ["aroha.anirss", "aroha.ratings", "aroha.schedule", "aroha.stats"]) {
     assert(feed.plugins.some(({ manifest }) => manifest.id === id), `${id} in ${name}`);
   }
 }
@@ -627,4 +627,6 @@ for (const [name, check] of Object.entries(checks)) {
 }
 console.log(`PASS module rules and collector (${Object.keys(checks).length} scenarios)`);
 await import("./check-schedule.mjs");
+await import("./check-ratings.mjs");
+await import("./check-ratings-page.mjs");
 await import("./check-subtitle-modules.mjs");

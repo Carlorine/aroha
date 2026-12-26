@@ -41,6 +41,39 @@
     },
     {
       "manifest": {
+        "id": "aroha.ratings",
+        "name": "动画评分排行",
+        "summary": "对比 Bangumi、AniList 和 IMDb 对每季动画的评分",
+        "symbol": "chart.bar.xaxis",
+        "tint": "#E8A23D",
+        "version": "1.0.0",
+        "apiVersion": 1,
+        "requires": [
+          "settings",
+          "fetch",
+          "pages",
+          "cache"
+        ],
+        "hosts": [
+          "aroha.win",
+          "bgm.tv",
+          "lain.bgm.tv",
+          "anilist.co",
+          "myanimelist.net",
+          "www.imdb.com"
+        ],
+        "author": "Aroha",
+        "kind": "script",
+        "enabledByDefault": true,
+        "category": "追番",
+        "homepageURL": "https://aroha.win/",
+        "config": []
+      },
+      "path": "modules/ratings.arohaplugin",
+      "sha256": "29ed3e5be6f0a20756c57cf02e180a2971a876789a1a51c41345b49e50074ca4"
+    },
+    {
+      "manifest": {
         "id": "aroha.schedule",
         "name": "番剧时间表",
         "summary": "一周番剧播出时间，在追的排在前面",
