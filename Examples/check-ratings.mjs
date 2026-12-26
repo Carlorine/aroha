@@ -8,7 +8,7 @@ import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compare, fits, links, reference } from "../Tools/rating-score.mjs";
+import { compare, fits, isAmong, links, match, reference } from "../Tools/rating-score.mjs";
 
 const row = (bgm_id, mal_id = "", anilist_id = "", imdb_id = "", tmdb_id = "") => ({ bgm_id: String(bgm_id), mal_id, anilist_id, imdb_id, tmdb_id });
 const item = (bangumi, mal, aniList) => ({ sites: Object.entries({ bangumi, mal, aniList }).filter(([, id]) => id).map(([site, id]) => ({ site, id: String(id) })) });
@@ -28,8 +28,7 @@ const awkward = links({ items: [item(55770, 16498, 16498), item(415, 1, 7), item
 const idsOf = (subject) => ["mal", "anilist", "imdb"].map((site) => awkward[site].get(subject) ?? null);
 assert.deepEqual(idsOf(55770), [16498, 16498, null], "IMDb rates the whole series, not its first season");
 assert.deepEqual(idsOf(118335), [25777, 20958, null]);
-assert.deepEqual(idsOf(285666), [null, null, null], "an id that two parts share belongs to neither");
-assert.deepEqual(idsOf(331752), [null, null, null]);
+assert.equal(idsOf(285666)[2], null, "two parts, one series on IMDb");
 assert.deepEqual(idsOf(554779), [61578, 191656, "tt43650242"]);
 assert.deepEqual(idsOf(3375), [7311, 7311, "tt1572781"]);
 assert.deepEqual(idsOf(10380), [9253, 9253, "tt1910272"], "a special doesn't make a second season");
@@ -53,28 +52,58 @@ for (const [work, entry, expected] of [
   [film, { type: "movie", years: [2026, null] }, true],
 ]) assert.equal(fits(work, entry), expected, JSON.stringify([work, entry]));
 
+// The dates of 星际牛仔: Bangumi has the full run, AniList the one that was cut short.
+const bebop = [{ type: "TV", date: "1998-10-23" }, { type: "TV", date: "1998-4-3" }];
+assert.equal(fits(...bebop), false);
+assert.equal(fits(...bebop, []), true, "the ids prove it");
+assert.equal(fits(...bebop, ["1998-04"]), false, "another entry of the series is closer");
+assert.equal(fits({ type: "TV", date: "1999-03-07" }, { type: "MOVIE", date: "1999-3-6" }, []), false, "数码宝贝大冒险: both lists name the film");
+const proof = links({ items: [item(253, 1, 1), item(2, 5, 6)] }, [row(253, "1", "1", "", "tv/30991/season/1"), row(9, "", "", "", "tv/30991/season/0/episode/1"), row(2, "5")]);
+assert.deepEqual([...proof.agreed], [253]);
+assert.equal(proof.siblings(253).length, 0, "an entry without a date says nothing");
+
+// One id for two entries: the one that fits gets the score, if it is the only one.
+const dated = (id, date, anilist, tmdb) => ({ ...row(id, "", anilist, "", tmdb), date });
+const twice = links({ items: [] }, [
+  dated(321, "1993-08", "1096", "movie/14572"), dated(8696, "1988-04", "1096", "tv/21738/season/1"), // 机动警察
+  dated(1704, "1999-10", "136", "tv/45952/season/1"), dated(559902, "", "136", "tv/45952/season/1"), // 猎人, and an empty entry
+  dated(10, "2026-10", "50", "tv/1/season/1"), dated(11, "2027-01", "50", "tv/1/season/2"), // two parts, close to each other
+]);
+const there = new Map([[1096, { score: 80, votes: 900, type: "MOVIE", date: "1993-8-7" }], [136, { score: 84, votes: 900, type: "TV", date: "1999-10-16" }],
+  [50, { score: 70, votes: 900, type: "TV", date: "2026-10-3" }]]);
+const both = [[321, "1993-08-07", "剧场版"], [8696, "1988-04-25", "OVA"], [1704, "1999-10-16", "TV"], [10, "2026-10-03", "TV"], [11, "2027-01-09", "TV"]]
+  .map(([id, date, type]) => ({ id, date, type }));
+assert.deepEqual([...match(both, "anilist", twice, there).keys()], [321, 1704]);
+
 // AniList gives everything one point more and half the distance: 5 → 65, 9 → 85.
-const works = Array.from({ length: 41 }, (_, n) => ({ scores: { bangumi: [5 + n / 10, 1000], anilist: [65 + n / 2, 1000] } }));
-const ref = reference(works);
-assert.deepEqual(Object.keys(ref), ["bangumi", "anilist"], "MAL and IMDb have nothing to be converted by");
-const same = compare(works[40], ref);
-assert.equal(same.common.bangumi, same.common.anilist, "the top of one site is the top of the other");
-assert.equal(same.apart, 0);
-assert(same.total > 7.9 && same.total < 8.1, "as many votes as usual: half way to the average of 7");
-const by = (bangumi, anilist, more) => compare({ scores: { bangumi, ...(anilist && { anilist }), ...more } }, ref);
-assert(by([9, 100], [85, 100]).total < by([8, 50000], [80, 50000]).total, "a few enthusiasts don't lead");
-assert.equal(by([9, 5000]).total, undefined, "one site makes no combined score");
-assert.equal(by([9, 5000], [85, 99]).total, undefined, "too few votes");
-assert.deepEqual(by([9, 5000], [85, 99]).common, by([9, 5000]).common, "and they aren't shown on the scale either");
-assert.equal(by([9, 5000], null, { mal: [9, 5000] }).total, undefined, "a site that can't be converted is left out");
-assert(by([5, 50000], [85, 50000]).apart > 3.5);
-assert.deepEqual(reference(works.slice(0, 29)), {});
+const works = Array.from({ length: 401 }, (_, n) => ({ id: n, scores: { bangumi: [5 + n / 100, 1000], anilist: [65 + n / 20, 1000] } }));
+const ref = reference({ a: works.slice(0, 200), b: works.slice(150) });
+assert.deepEqual(Object.keys(ref), ["bangumi", "anilist"], "MAL and IMDb have nothing to be compared by");
+assert.deepEqual(reference({ a: works.slice(0, 299) }), {}, "too few works to know how a site rates");
+const by = (scores) => compare({ scores }, ref);
+const same = by({ bangumi: [9, 1000], anilist: [85, 1000] });
+assert.deepEqual([same.common.bangumi, same.common.anilist, same.total, same.apart], [8.75, 8.75, 8.75, 0], "the top of one site is the top of the other");
+assert.equal(by({ bangumi: [9, 5000] }).total, undefined, "one site makes no combined score");
+assert.equal(by({ bangumi: [9, 5000], anilist: [85, 1] }).total, undefined, "too few votes");
+assert.equal(by({ bangumi: [9, 5000], mal: [9, 5000] }).total, undefined, "a site that can't be compared yet is left out");
+assert(by({ bangumi: [5, 5000], anilist: [85, 5000] }).apart > 2.9);
+assert.equal(by({ bangumi: [5, 999], anilist: [85, 5000] }).apart, undefined, "fewer votes than usual make no disagreement");
+// Never outside of the scores it is made of, whatever they are.
+for (let a = 1; a <= 10; a += 0.7) for (let b = 10; b <= 100; b += 7) {
+  const scores = { bangumi: [Math.round(a * 10) / 10, 1000], anilist: [b, 1000] };
+  assert(isAmong({ scores, ...by(scores) }), JSON.stringify([scores, by(scores)]));
+}
+assert.equal(isAmong({ scores: { bangumi: [9.1, 1], imdb: [8.9, 1] }, common: { bangumi: 9, imdb: 9.6 }, total: 9.3 }), false);
+// A site that agrees with the others moves nothing.
+const three = works.map((w) => ({ ...w, scores: { ...w.scores, imdb: [w.scores.bangumi[0] * 0.8 + 2, 1000] } })), all = reference({ a: three });
+const shift = three.map((w) => compare(w, all).total - compare({ scores: { bangumi: w.scores.bangumi, anilist: w.scores.anilist } }, all).total);
+assert(Math.abs(shift.reduce((a, b) => a + b) / shift.length) < 0.05);
 
 // Runs before the script. CASE says which sites are down and what is online.
 const address = "https://aroha.invalid/data/ratings";
 const hook = `
 import { gzipSync } from "node:zlib";
-const { down = [], online, few, partial } = JSON.parse(process.env.CASE);
+const { down = [], online, few } = JSON.parse(process.env.CASE);
 globalThis.setTimeout = (done) => setImmediate(done);
 const year = new Date(Date.now() + 10 * 86400000).getUTCFullYear();
 const seen = [];
@@ -90,18 +119,20 @@ globalThis.fetch = async (url, options = {}) => {
   }
   seen.push([host, options.headers?.["User-Agent"] ?? ""]);
   if (down.includes(host)) return new Response("", { status: host === "api.jikan.moe" ? 403 : 502 });
-  const works = Array.from({ length: few ?? 40 }, (_, n) => n + 1);
+  // Every list has works of its own: 1, 2 … of all time, 10001 … of the season that starts around January.
+  const works = Array.from({ length: few ?? 200 }, (_, n) => n + 1), every = [0, 1, 2, 3, 4].flatMap((list) => works.map((n) => list * 10000 + n));
   if (host === "unpkg.com") return Response.json({ items: [] });
-  if (host === "raw.githubusercontent.com") return Response.json(works.map((n) => ({ bgm_id: String(n), mal_id: String(n + 100), anilist_id: String(n + 200), imdb_id: "tt" + n, tmdb_id: "" })));
+  if (host === "raw.githubusercontent.com") return Response.json(every.map((n) => ({ bgm_id: String(n), mal_id: n + "1", anilist_id: n + "2", imdb_id: "tt" + n, tmdb_id: "" })));
   if (host === "api.bgm.tv") {
-    const offset = Number(new URL(url).searchParams.get("offset")), date = listed = (body.filter.air_date?.[0] ?? ">=" + year + "-01-01").slice(2);
-    return Response.json({ total: works.length, data: works.slice(offset, offset + 20).map((n) => ({ id: n, name: "A &amp; B " + n, date, platform: "TV", eps: 12, rating: { rank: n, score: 9 - n / 10, total: 1000 } })) });
+    const offset = Number(new URL(url).searchParams.get("offset")), from = body.filter.air_date?.[0].slice(2);
+    const date = listed = from ?? year + "-01-01", base = from ? (Math.floor((Number(from.slice(5, 7)) % 12) / 3) + 1) * 10000 : 0;
+    return Response.json({ total: works.length, data: works.slice(offset, offset + 20).map((n) => ({ id: base + n, name: "A &amp; B " + n, date, platform: "TV", eps: 12, rating: { rank: n, score: (90 - n % 40) / 10, total: 1000 } })) });
   }
-  if (host === "graphql.anilist.co") return Response.json({ data: { Page: { media: body.variables.ids.filter((id) => !partial || id < 206).map((id) =>
-    ({ id, idMal: id === 203 ? 999 : id - 100, averageScore: 95 - (id - 200), format: "TV", stats: { scoreDistribution: [{ amount: 400 }, { amount: 600 }] },
-      startDate: { year: id === 204 ? null : Number(listed.slice(0, 4)), month: Number(listed.slice(5, 7)), day: null } })) } } });
-  if (url.includes("title.ratings")) return tsv(works.map((n) => ["tt" + n, "8.0", "5000"]));
-  if (url.includes("title.basics")) return tsv(works.map((n) => ["tt" + n, "tvSeries", "", "", "0", String(year), "\\\\N", "", ""]));
+  if (host === "graphql.anilist.co") return Response.json({ data: { Page: { media: body.variables.ids.map((id) =>
+    ({ id, idMal: id === 32 ? 999 : id - 1, averageScore: 95 - (Math.floor(id / 10) % 40), format: "TV", stats: { scoreDistribution: [{ amount: 400 }, { amount: 600 }] },
+      startDate: { year: id === 42 ? null : Number(listed.slice(0, 4)), month: Number(listed.slice(5, 7)), day: null } })) } } });
+  if (url.includes("title.ratings")) return tsv(every.map((n) => ["tt" + n, "8.0", "5000"]));
+  if (url.includes("title.basics")) return tsv(every.map((n) => ["tt" + n, "tvSeries", "", "", "0", String(year), "\\\\N", "", ""]));
   return Response.json({ data: [], pagination: { has_next_page: false } });
 };`;
 
@@ -139,7 +170,10 @@ try {
   const list = first.files["top.json"].lists.top, work = (id, l = list) => l.works.find((w) => w.id === id);
   assert.equal(work(1).title, "A & B 1");
   assert.deepEqual(work(1).scores, { bangumi: [8.9, 1000], anilist: [94, 1000], imdb: [8, 5000] });
-  assert(work(1).total > work(5).total && work(1).apart >= 0);
+  assert(work(1).total > work(5).total && work(1).total <= 9.4 && work(1).apart >= 0);
+  assert(every(first.files).every((l) => l.works.every((w) => isAmong(w) && w.limited === undefined)));
+  assert.equal(index.lists.top, 200, "how many have a combined score");
+  assert(index.sources.every((s) => s.firm > 0));
   assert.equal(work(3).scores.anilist, undefined, "AniList names another MAL entry than the lists");
   assert.equal(work(4).scores.anilist, undefined, "without a date nothing says that it is this season");
   assert(first.asked.every(([, agent]) => agent.startsWith("asashiki/Aroha")));
@@ -155,7 +189,7 @@ try {
   for (const l of every(noImdb.files)) {
     if (l.checked.bangumi.startsWith("2026-01-02")) continue;
     assert.equal(l.checked.imdb, "2026-01-02T00:00:00.000Z");
-    assert.deepEqual(work(5, l).scores.imdb, [8, 5000]);
+    assert.deepEqual(l.works[4].scores.imdb, [8, 5000]);
   }
   assert.match(noImdb.stdout, /::warning::.*IMDb/);
 

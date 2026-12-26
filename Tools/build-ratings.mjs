@@ -1,16 +1,17 @@
 // Scores of several sites for the ranking module, once a day here instead of from every user.
 //
 //   node Tools/build-ratings.mjs <folder> [<address of the published folder>] [--older <n>] [--from <year>]
+//   node Tools/build-ratings.mjs <folder> --score   compares the files in the folder again, after a change of the rule
 //
 // Writes index.json, one file a year and top.json. Every site stands alone: when one can't be read, its last scores stay
 // with their own date. The current and the last season are read every day, of the others a few a run (`--older`).
 // MAL_CLIENT_ID in the environment: MAL's own interface. Without it the public Jikan is asked for the same numbers.
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import { createGunzip } from "node:zlib";
-import { compare, fits, links, reference, sources } from "./rating-score.mjs";
+import { compare, isAmong, links, match, reference, sources } from "./rating-score.mjs";
 import { json, wait } from "./site-data.mjs";
 
 const agent = "asashiki/Aroha (https://github.com/asashiki/aroha)";
@@ -149,19 +150,6 @@ async function imdb(ids) {
 
 // MARK: One season
 
-/** The scores of a site for these works, by id and checked. `malOf`: what AniList says the MAL entry of a work is. */
-function match(works, site, ids, found, malOf) {
-  const scores = new Map();
-  for (const work of works) {
-    const entry = found.get(ids[site].get(work.id)), mal = ids.mal.get(work.id), other = malOf?.get(work.id);
-    if (!entry?.score || !entry.votes || !fits(work, entry)) continue;
-    // One of the two ids is wrong, and nothing says which.
-    if (mal && other && mal !== other) continue;
-    scores.set(work.id, [entry.score, entry.votes]);
-  }
-  return scores;
-}
-
 const now = () => new Date().toISOString();
 
 async function refresh(bucket, old, ids, log) {
@@ -203,7 +191,9 @@ async function refresh(bucket, old, ids, log) {
 
 const args = process.argv.slice(2);
 const option = (name, standard) => (args.includes(name) ? Number(args.splice(args.indexOf(name), 2)[1]) : standard);
-const older = option("--older", 4), first = option("--from", 1990);
+const flag = (name) => args.includes(name) && args.splice(args.indexOf(name), 1).length > 0;
+// Four a day: every season since 1990 is read once in five weeks.
+const older = option("--older", 4), first = option("--from", 1990), scoreOnly = flag("--score");
 const [folder, published] = args;
 
 async function save(name, content) {
@@ -216,19 +206,24 @@ async function save(name, content) {
 const key = ({ year, season }) => (year ? `${year}-${season}` : "top");
 const fileOf = (name) => (name === "top" ? "top" : name.split("-")[0]);
 
-/** What is online, copied first: a run that fails must not take it offline. Not being able to read it ends the run. */
+/** What there is already: online, or in the folder when no address is given. Online files are copied first, a run that
+ *  fails must not take them offline. Not being able to read one of them ends the run. */
 async function load() {
-  const kept = new Map(), index = published ? await json(`${published}/index.json`) : null;
-  if (index?.schema !== 1) return { kept, age: Infinity };
+  const local = async (name) => JSON.parse(await readFile(join(folder, `${name}.json`), "utf8").catch(() => "null"));
+  const read = published ? (name) => json(`${published}/${name}.json`) : local;
+  const kept = new Map(), index = await read("index");
+  if (index?.schema !== 1) return { kept, updated: null };
   const files = {};
   for (const name of index.files) {
-    files[name] = await json(`${published}/${name}.json`);
-    if (files[name]?.schema !== 1) throw new Error(`${name}.json is missing from ${published}`);
+    files[name] = await read(name);
+    if (files[name]?.schema !== 1) throw new Error(`${name}.json is missing from ${published ?? folder}`);
     for (const [bucket, content] of Object.entries(files[name].lists)) kept.set(bucket, content);
   }
-  for (const [name, file] of Object.entries(files)) await save(`${name}.json`, file);
-  await save("index.json", index);
-  return { kept, age: Date.now() - Date.parse(index.updated) };
+  if (published) {
+    for (const [name, file] of Object.entries(files)) await save(`${name}.json`, file);
+    await save("index.json", index);
+  }
+  return { kept, updated: index.updated };
 }
 
 /** Today's seasons, then the ones that were never read, then those that weren't for the longest time. */
@@ -242,8 +237,37 @@ function plan(kept) {
   return [at(current), at(current - 1), ...(Date.now() - read({}) > 7 * day ? [{}] : []), ...due.slice(0, older)];
 }
 
-const { kept, age } = await load();
-if (!(age < 20 * hour)) {
+/** Compares everything by the same rule and writes the files. */
+async function finish(kept, updated, quiet = false) {
+  const lists = [...kept.values()], works = lists.flatMap((l) => l.works);
+  const ref = reference(Object.fromEntries([...kept].map(([name, l]) => [name, l.works])));
+  const limited = [];
+  for (const l of lists) {
+    l.works = l.works.map(({ common, total, apart, ...w }) => {
+      const { limited: by, ...result } = compare(w, ref), done = { ...w, ...result };
+      if (!isAmong(done)) throw new Error(`${w.id} ${w.title}: ${done.total} is not among ${JSON.stringify(w.scores)}`);
+      if (by) limited.push(by);
+      return done;
+    }).sort((a, b) => a.id - b.id);
+  }
+  const files = {};
+  for (const [name, content] of kept) (files[fileOf(name)] ??= { schema: 1, lists: {} }).lists[name] = content;
+  for (const [name, file] of Object.entries(files)) await save(`${name}.json`, file);
+  const used = Object.entries(sources).filter(([s]) => works.some((w) => w.scores[s])).map(([id, { name, url, max }]) => ({ id, name, url, max, firm: ref[id]?.firm }));
+  // `lists`: how many works have a combined score.
+  await save("index.json", { schema: 1, updated, sources: used, files: Object.keys(files).sort().reverse(),
+    lists: Object.fromEntries([...kept].map(([name, l]) => [name, l.works.filter((w) => w.total !== undefined).length])),
+    credits: "ids: bangumi-data, BangumiExtLinker (CC BY 4.0)" });
+  if (quiet) return;
+  const total = lists.flatMap((l) => l.works).filter((w) => w.total !== undefined).length;
+  console.log(`${kept.size} lists, ${works.length} works, ${total} with a combined score, ${limited.length} of them limited by at most ${Math.max(0, ...limited)};`,
+    Object.entries(ref).map(([s, { here, firm }]) => `${s} ${here.length} shared, firm from ${firm} votes`).join(", "));
+}
+
+const { kept, updated } = await load();
+if (scoreOnly) {
+  await finish(kept, updated);
+} else if (!published || !(Date.now() - Date.parse(updated) < 20 * hour)) {
   const [data, ext] = [await json("https://unpkg.com/bangumi-data@0.3/dist/data.json"),
     await json("https://raw.githubusercontent.com/Rhilip/BangumiExtLinker/main/data/anime_map.json")];
   const ids = links(data, ext);
@@ -252,40 +276,37 @@ if (!(age < 20 * hour)) {
     failures.add(e.message);
     console.log(`::warning::${key(bucket)}: ${e.message}`);
   };
+
+  let ratings = null;
+  const rate = (list) => {
+    if (!ratings) return;
+    const scores = match(list.works, "imdb", ids, ratings);
+    for (const w of list.works) if (scores.has(w.id)) w.scores.imdb = scores.get(w.id); else delete w.scores.imdb;
+    list.checked.imdb = now();
+  };
+  try {
+    ratings = await imdb([...ids.imdb.values()]);
+    const works = [...kept.values()].flatMap((l) => l.works), had = works.filter((w) => w.scores.imdb);
+    const left = match(had, "imdb", ids, ratings).size, all = new Set(had.map((w) => w.id)).size;
+    if (left < all * 0.7) throw new Error(`IMDb: only ${left} of ${all} scores`);
+    for (const list of kept.values()) rate(list);
+  } catch (e) {
+    ratings = null;
+    log({}, e);
+  }
+
   let fresh = 0;
   for (const bucket of plan(kept)) {
     const content = await refresh(bucket, kept.get(key(bucket)), ids, log);
     if (!content?.works.length) continue;
+    rate(content);
     kept.set(key(bucket), content);
-    if (Date.now() - Date.parse(content.checked.bangumi) < hour) fresh++;
     console.log(key(bucket), content.works.length, "works,", Object.keys(sources).map((s) => `${s} ${content.works.filter((w) => w.scores[s]).length}`).join(", "));
+    if (Date.now() - Date.parse(content.checked.bangumi) >= hour) continue;
+    fresh++;
+    // At once: a run that is cut off keeps what it has read.
+    await finish(kept, now(), true);
   }
   if (!fresh) throw new Error(`nothing new: ${[...failures].join("; ")}`);
-
-  const lists = [...kept.values()], works = lists.flatMap((l) => l.works);
-  try {
-    const found = await imdb(works.map((w) => ids.imdb.get(w.id)).filter(Boolean));
-    const scores = match(works, "imdb", ids, found);
-    const had = new Set(works.filter((w) => w.scores.imdb).map((w) => w.id)).size;
-    if (scores.size < had * 0.7) throw new Error(`IMDb: only ${scores.size} of ${had} scores`);
-    for (const w of works) if (scores.has(w.id)) w.scores.imdb = scores.get(w.id); else delete w.scores.imdb;
-    for (const l of lists) l.checked.imdb = now();
-  } catch (e) {
-    log({}, e);
-  }
-
-  // The same rule for every list, so that a year can be shown as one. The best of all time would not be an average.
-  const ref = reference([...kept].filter(([name]) => name !== "top").flatMap(([, l]) => l.works));
-  for (const l of lists) {
-    l.works = l.works.map(({ common, total, apart, ...w }) => ({ ...w, ...compare(w, ref) })).sort((a, b) => a.id - b.id);
-  }
-  const files = {};
-  for (const [name, content] of kept) (files[fileOf(name)] ??= { schema: 1, lists: {} }).lists[name] = content;
-  for (const [name, file] of Object.entries(files)) await save(`${name}.json`, file);
-  const used = Object.entries(sources).filter(([s]) => works.some((w) => w.scores[s]))
-    .map(([id, { name, url, max }]) => ({ id, name, url, max }));
-  await save("index.json", { schema: 1, updated: now(), sources: used, files: Object.keys(files).sort().reverse(),
-    lists: Object.fromEntries([...kept].map(([name, l]) => [name, l.works.length])),
-    reference: ref, credits: "ids: bangumi-data, BangumiExtLinker (CC BY 4.0)" });
-  console.log(`${kept.size} lists, ${works.length} works`, JSON.stringify(ref));
+  await finish(kept, now());
 }
