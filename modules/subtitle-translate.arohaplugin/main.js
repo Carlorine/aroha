@@ -304,13 +304,16 @@ const lineCount = (work) => work.cues.reduce((n, _, i) => n + (work.done[i] !== 
 /** 重新翻译时，新的还没到就先用旧的。 */
 const lineOf = (work, i) => work.done[i] ?? work.old?.[i];
 
+/** 中文和日文字幕句末不写句号。显示时才去掉，以前存下的也一样。 */
+const shown = (text, { target }) => /^(zh|ja)/.test(target.value) ? text.replace(/(?<!。)。$/u, "") : text;
+
 /** 还没译到的地方先放原文，拖到哪里都有字幕看。取消以后也能改显示，所以只看是不是同一部片子。 */
 function publish(work) {
   if (work.film !== aroha.player.film) return;
   const both = bilingual();
   const cues = work.cues.map(({ start, end, text }, i) => {
     const done = lineOf(work, i);
-    return done === undefined || done === text ? { start, end, text } : { start, end, text: done, note: both ? text.replace(/\n/g, " ") : undefined };
+    return done === undefined || done === text ? { start, end, text } : { start, end, text: shown(done, work), note: both ? text.replace(/\n/g, " ") : undefined };
   });
   aroha.subtitles.add({
     id: TRACK, title: `${work.target.label} · ${both ? "双语" : "AI 翻译"}`, language: work.target.value, cues, select: work.select,
@@ -411,7 +414,8 @@ function plain(text, language) {
 const commentKey = (id, to) => `comments:${VERSION}:${hash(id)}:${to.value}`;
 
 function showComments() {
-  if (comments?.film === aroha.player.film && Object.keys(comments.done).length) aroha.danmaku.replace(comments.done);
+  if (comments?.film !== aroha.player.film || !Object.keys(comments.done).length) return;
+  aroha.danmaku.replace(Object.fromEntries(Object.entries(comments.done).map(([text, done]) => [text, shown(done, comments)])));
 }
 
 /** 要译的弹幕，出现多的在前。 */

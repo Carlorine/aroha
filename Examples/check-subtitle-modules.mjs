@@ -481,7 +481,7 @@ const checks = {
     p.tap("翻译");
     await p.finish();
     const texts = p.last.cues.map((cue) => cue.text);
-    assert.equal(texts[1], "第2句的译文。");
+    assert.equal(texts[1], "第2句的译文");
     assert.equal(texts[60], "第2句的译文！", "the mark at the end is its own");
     assert.notEqual(texts[3], texts[61], "short lines mean something else each time");
     assert("Captain" in p.chats[0].terms, "not crowded out by everyday words");
@@ -496,8 +496,42 @@ const checks = {
     p.answer = (lines) => ({ lines: Object.fromEntries(Object.keys(lines).map((n) => [n, given[n - 1]])) });
     p.tap("翻译");
     await p.finish();
-    assert.deepEqual(p.last.cues.map((cue) => cue.text), ["你为什么不承认你害怕了？", "这句话实在太长了，\n一行无论如何也放不下，所以要换行。", "- 你好\n- 再见",
+    assert.deepEqual(p.last.cues.map((cue) => cue.text), ["你为什么不承认你害怕了？", "这句话实在太长了，\n一行无论如何也放不下，所以要换行", "- 你好\n- 再见",
       "这一句没有任何标点而且实在太长了所以只好让播放器自己换行", "我爱 New York"]);
+  },
+
+  async "no full stop at the end of a line, also in what was stored before"() {
+    const given = ["我知道。", "真的？", "等等……", "不！", "他说。然后走了。", "“走吧。”", "我说啊，", "其实——", "。。。"], source = cues(9);
+    source[0].text = "分かった。";
+    const answer = (lines) => ({ lines: Object.fromEntries(Object.entries(lines).map(([n, text]) => [n, text === "いいね。" ? "真好。" : given[n - 1]])) });
+    const wanted = ["我知道", "真的？", "等等……", "不！", "他说。然后走了", "“走吧。”", "我说啊，", "其实——", "。。。"];
+    const p = new Player(translate);
+    p.subtitle(source);
+    p.comments = [{ text: "いいね。", count: 1 }];
+    p.part("双语").onChange(true);
+    p.part("同时翻译弹幕").onChange(true);
+    p.answer = answer;
+    p.tap("翻译");
+    await p.finish();
+    assert.deepEqual(p.last.cues.map((cue) => cue.text), wanted);
+    assert.equal(p.last.cues[0].note, "分かった。", "the original keeps its own");
+    assert.deepEqual(p.replaced, { "いいね。": "真好" });
+    // Stored as it was answered, so older results are shown without it, too.
+    assert([...p.kept.cache.values()].some((value) => value.includes("我知道。")));
+    const next = new Player(translate, p.kept);
+    next.comments = p.comments;
+    await next.event("started");
+    assert.equal(next.chats.length, 0);
+    assert.deepEqual(next.last.cues.map((cue) => cue.text), wanted);
+    assert.deepEqual(next.replaced, { "いいね。": "真好" });
+
+    const english = new Player(translate);
+    english.subtitle(cues(1));
+    english.part("翻译成").onChange("en");
+    english.answer = () => ({ lines: { 1: "I know." } });
+    english.tap("翻译");
+    await english.finish();
+    assert.equal(english.last.cues[0].text, "I know.");
   },
 
   async "pictures are refused, and it says where to fill in the service"() {
