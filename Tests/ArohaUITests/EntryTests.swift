@@ -68,3 +68,26 @@ private final class Builtin: BuiltinPlugin {
     install("check.page", ["pages"])
     #expect(host.hasInstalledPages)
 }
+
+@Test func aNewEntryGoesBehindItsDefaultNeighbour() {
+    let current = ["home", "a", "b", "new", "modules"]
+    #expect(SidebarOrder.shown([], current: current) == current)
+    #expect(SidebarOrder.shown(["b", "home", "a", "modules"], current: current) == ["b", "new", "home", "a", "modules"])
+}
+
+@Test func aRemovedEntryLeavesNoGapAndComesBackToItsPlace() {
+    let saved = ["home", "modules", "a", "b"]
+    #expect(SidebarOrder.shown(saved, current: ["home", "b", "modules"]) == ["home", "modules", "b"])
+    #expect(SidebarOrder.shown(saved, current: ["home", "a", "b", "modules"]) == saved)
+}
+
+@Test func aDraggedEntryTakesTheTargetsPlace() {
+    let current = ["home", "a", "b", "modules"]
+    #expect(SidebarOrder.moved([], current: current, "home", to: "b") == ["a", "b", "home", "modules"])
+    #expect(SidebarOrder.moved([], current: current, "modules", to: "a") == ["home", "modules", "a", "b"])
+}
+
+@Test func aMoveKeepsThePlaceOfAnEntryThatIsGone() {
+    let order = SidebarOrder.moved(["home", "a", "b", "modules"], current: ["home", "b", "modules"], "modules", to: "home")
+    #expect(order == ["modules", "home", "a", "b"])
+}

@@ -1234,6 +1234,7 @@ struct StorageSettings: View {
             PlayerModel.shared.setSubtitleStyle(.load())
             ArtworkPipeline.updateCacheLimit(megabytes: Settings.int(.artworkCacheMB, default: 1024))
             LibraryStore.shared.reloadPreferences()
+            AppState.shared.sidebarOrder = LibraryStore.readStringList(.sidebarOrder)
             Task { await LibraryStore.shared.load(force: true) }
             AppState.shared.refresh()
             let serverPart = summary.serversImported > 0 ? "、\(summary.serversImported) 台服务器" : ""

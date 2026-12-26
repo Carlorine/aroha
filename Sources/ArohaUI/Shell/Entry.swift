@@ -22,6 +22,32 @@ enum Entry {
     }
 }
 
+/// The user's order of the sidebar entries from 首页 to 模块. `saved` keeps the ids of modules that are gone for now,
+/// so they return to their place; `current` is what there is, in the default order.
+enum SidebarOrder {
+    static func shown(_ saved: [String], current: [String]) -> [String] {
+        merged(saved, current).filter(Set(current).contains)
+    }
+
+    /// The order to save after `id` was dragged to where `target` is.
+    static func moved(_ saved: [String], current: [String], _ id: String, to target: String) -> [String] {
+        var order = merged(saved, current)
+        guard let from = order.firstIndex(of: id), let to = order.firstIndex(of: target) else { return saved }
+        order.remove(at: from)
+        order.insert(id, at: to)
+        return order
+    }
+
+    /// An id nobody has placed yet goes behind its neighbour in the default order.
+    private static func merged(_ saved: [String], _ current: [String]) -> [String] {
+        var order = saved
+        for (i, id) in current.enumerated() where !order.contains(id) {
+            order.insert(id, at: i == 0 ? 0 : order.firstIndex(of: current[i - 1]).map { $0 + 1 } ?? order.count)
+        }
+        return order
+    }
+}
+
 extension PluginHost {
     /// Something the user installed brings pages. True from launch on, before any of it has started. The pages of
     /// built-in modules don't count: every Mac has one.

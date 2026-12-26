@@ -7,7 +7,7 @@ import ArohaPluginSDK
 /// Restrained, opaque matte Midnight Tube macOS sidebar:
 /// - Clean traffic-light top band (zero top-left brand/toggle clutter)
 /// - AppKit-backed search field (`⌘K` / `⌘F` reliably grabs macOS keyboard focus)
-/// - Strict-subtraction primary navigation (首页, active plugin pages, 模块)
+/// - Strict-subtraction primary navigation (首页, active plugin pages, 模块), reordered by dragging
 /// - Uniformly spaced collapsible multi-server library sections with ordering & hiding
 /// - Honest two-button utility footer (服务器 popover + 设置)
 struct SidebarView: View {
@@ -25,16 +25,27 @@ struct SidebarView: View {
     @State private var managingServerId: String?
     @State private var showServersPopover = false
     @State private var hoveredFooterButton: String?
+    @State private var entriesWidth: CGFloat = 0
+    /// Resets itself when the drag ends or is cancelled.
+    @GestureState(resetTransaction: Transaction(animation: SidebarView.reorderMotion)) private var drag: EntryDrag?
 
     @Environment(\.openSettings) private var openSettings
 
     private static let collapsedDefaultsKey = "sidebar.collapsedServers"
+    private static let entrySpace = "sidebar.entries"
+    private static let rowHeight: CGFloat = 30
+    private static let rowSpacing: CGFloat = 2
+    private static let reorderMotion = Animation.spring(response: 0.24, dampingFraction: 0.85)
+
+    private struct EntryDrag {
+        let entry: SidebarItem
+        let translation: CGFloat
+    }
 
     var body: some View {
         let _ = ThemeState.shared.accent
         let store = LibraryStore.shared
         let accounts = ServerManager.shared.accounts
-        let pluginPages = PluginHost.shared.sidebarPages
 
         let metrics = WindowChromeMetrics.shared
         let topBarHeight = metrics.topBarHeight
@@ -62,13 +73,7 @@ struct SidebarView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 0) {
                     // Primary navigation
-                    VStack(alignment: .leading, spacing: 2) {
-                        navRow("首页", symbol: "house", item: .home)
-                        ForEach(pluginPages) { page in
-                            navRow(page.title, symbol: page.symbol, item: .plugin(page.id))
-                        }
-                        navRow("模块", symbol: "puzzlepiece.extension", item: .modules)
-                    }
+                    primaryNavigation
 
                     // Uniformly spaced multi-server library sections
                     if !accounts.isEmpty {
@@ -180,6 +185,78 @@ struct SidebarView: View {
                 app.searchFocusTick &+= 1
             }
         }
+    }
+
+    // MARK: - Primary navigation (drag to reorder)
+
+    private var primaryNavigation: some View {
+        let entries = app.sidebarEntries
+        let from = drag.flatMap { entries.firstIndex(of: $0.entry) }
+        let to = from.flatMap { start in drag.map { dropIndex(from: start, translation: $0.translation, count: entries.count) } }
+
+        return VStack(alignment: .leading, spacing: Self.rowSpacing) {
+            ForEach(entries, id: \.self) { entry in
+                let dragged = drag?.entry == entry
+                entryRow(entry)
+                    .offset(y: dragOffset(of: entry, in: entries, from: from, to: to))
+                    .zIndex(dragged ? 1 : 0)
+                    // The dragged row follows the pointer as is; the others slide out of its way.
+                    .animation(dragged ? nil : Self.reorderMotion, value: to)
+                    // A press that stays put never becomes a drag, so the row's button gets the click as before.
+                    .highPriorityGesture(reorderGesture(entry, in: entries))
+            }
+        }
+        .coordinateSpace(.named(Self.entrySpace))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { entriesWidth = $0 }
+    }
+
+    private func dragOffset(of entry: SidebarItem, in entries: [SidebarItem], from: Int?, to: Int?) -> CGFloat {
+        guard let drag, let from, let to, let index = entries.firstIndex(of: entry) else { return 0 }
+        let pitch = Self.rowHeight + Self.rowSpacing
+        if index == from {
+            return min(max(drag.translation, -CGFloat(from) * pitch), CGFloat(entries.count - 1 - from) * pitch)
+        }
+        if index > from && index <= to { return -pitch }
+        if index >= to && index < from { return pitch }
+        return 0
+    }
+
+    @ViewBuilder
+    private func entryRow(_ entry: SidebarItem) -> some View {
+        switch entry {
+        case .home: navRow("首页", symbol: "house", item: entry)
+        case .modules: navRow("模块", symbol: "puzzlepiece.extension", item: entry)
+        case .plugin(let id):
+            if let page = PluginHost.shared.sidebarPages.first(where: { $0.id == id }) {
+                navRow(page.title, symbol: page.symbol, item: entry)
+            }
+        case .search, .library, .liveTV: EmptyView()
+        }
+    }
+
+    private func reorderGesture(_ entry: SidebarItem, in entries: [SidebarItem]) -> some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.entrySpace))
+            .updating($drag) { value, drag, _ in
+                drag = EntryDrag(entry: entry, translation: value.translation.height)
+            }
+            .onEnded { value in
+                guard let from = entries.firstIndex(of: entry) else { return }
+                let to = dropIndex(from: from, translation: value.translation.height, count: entries.count)
+                guard to == from else {
+                    withAnimation(Self.reorderMotion) {
+                        app.moveSidebarEntry(entry, to: entries[to])
+                    }
+                    return
+                }
+                // A press that slipped is still a click: the drag took it from the button.
+                let row = CGRect(x: 0, y: CGFloat(from) * (Self.rowHeight + Self.rowSpacing),
+                                 width: entriesWidth, height: Self.rowHeight)
+                if row.contains(value.location) { select(entry) }
+            }
+    }
+
+    private func dropIndex(from: Int, translation: CGFloat, count: Int) -> Int {
+        min(max(from + Int((translation / (Self.rowHeight + Self.rowSpacing)).rounded()), 0), count - 1)
     }
 
     // MARK: - Server library section (uniform 16pt section gap, 4pt header-to-row gap, 2pt row gap)
@@ -384,11 +461,7 @@ struct SidebarView: View {
         let hovered = hoveredItem == item
 
         return Button {
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
-                app.selection = item
-                app.path = []
-            }
-            listFocused = true
+            select(item)
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: symbol)
@@ -404,7 +477,7 @@ struct SidebarView: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
-            .frame(height: 30)
+            .frame(height: Self.rowHeight)
             .background {
                 if selected {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -430,6 +503,15 @@ struct SidebarView: View {
             }
         }
         .animation(.easeOut(duration: 0.12), value: hovered)
+    }
+
+    /// A click on a row.
+    private func select(_ item: SidebarItem) {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+            app.selection = item
+            app.path = []
+        }
+        listFocused = true
     }
 
     // MARK: - Honest two-button utility footer
@@ -523,9 +605,7 @@ struct SidebarView: View {
     // MARK: - Keyboard navigation & collapse persistence
 
     private var visibleNavigableItems: [SidebarItem] {
-        var items: [SidebarItem] = [.home]
-        items += PluginHost.shared.sidebarPages.map { .plugin($0.id) }
-        items.append(.modules)
+        var items = app.sidebarEntries
         let store = LibraryStore.shared
         for account in ServerManager.shared.accounts where !collapsed.contains(account.id) {
             items += store.orderedLibraries(of: account.id, includeHidden: false).map { .library($0) }

@@ -5,6 +5,7 @@ public enum SettingKey: String, CaseIterable, Sendable {
     // General
     case startPage = "general.startPage"               // "home" | "library:<id>"
     case language = "general.language"
+    case sidebarOrder = "general.sidebarOrder"         // JSON string list: 首页…模块 as dragged
     case skipSignIn = "general.skipSignIn"             // Bool: 「先不登录，直接进入」 was chosen
     // Appearance
     case appearanceMode = "appearance.mode"            // "system" | "light" | "dark"

@@ -12,6 +12,16 @@ enum SidebarItem: Hashable {
     case liveTV(serverId: String)
     case plugin(String)
     case modules
+
+    /// What `SidebarOrder` knows this entry by. Only those from 首页 to 模块 can be reordered.
+    var orderId: String {
+        switch self {
+        case .home: "home"
+        case .modules: "modules"
+        case .plugin(let id): "page:" + id
+        case .search, .library, .liveTV: ""
+        }
+    }
 }
 
 /// Pages pushed on the detail column's stack.
@@ -81,6 +91,26 @@ final class AppState {
     /// The page that is shown for `selection`.
     var page: SidebarItem {
         Entry.page(selection, hasServer: !ServerManager.shared.accounts.isEmpty, pages: PluginHost.shared.sidebarPages.map(\.id))
+    }
+
+    /// Saved order of the sidebar entries from 首页 to 模块; empty until one was dragged.
+    var sidebarOrder = LibraryStore.readStringList(.sidebarOrder)
+
+    /// 首页 to 模块 as the sidebar lists them.
+    var sidebarEntries: [SidebarItem] {
+        let entries = defaultSidebarEntries
+        let byId = Dictionary(entries.map { ($0.orderId, $0) }, uniquingKeysWith: { first, _ in first })
+        return SidebarOrder.shown(sidebarOrder, current: entries.map(\.orderId)).compactMap { byId[$0] }
+    }
+
+    func moveSidebarEntry(_ entry: SidebarItem, to target: SidebarItem) {
+        sidebarOrder = SidebarOrder.moved(sidebarOrder, current: defaultSidebarEntries.map(\.orderId),
+                                          entry.orderId, to: target.orderId)
+        LibraryStore.writeStringList(.sidebarOrder, sidebarOrder)
+    }
+
+    private var defaultSidebarEntries: [SidebarItem] {
+        [.home] + PluginHost.shared.sidebarPages.map { SidebarItem.plugin($0.id) } + [.modules]
     }
 
     /// The last server is gone, and with it what was opened or searched for there.
