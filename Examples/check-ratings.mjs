@@ -211,6 +211,14 @@ try {
   const blind = await run({ online: "unreachable" });
   assert.deepEqual([blind.code, blind.files], [1, {}], "without the published files nothing may replace them");
 
+  // What the workflow runs first. When it fails, nothing is deployed.
+  const none = await run({}, "--keep"), cutOff = await run({ online: "unreachable" }, "--keep"), copied = await run({ online: old }, "--keep");
+  assert.deepEqual([none.code, none.files, none.asked], [0, {}, []], "404: no ratings yet");
+  assert.deepEqual([cutOff.code, cutOff.files], [1, {}], "refused connection");
+  assert.deepEqual([copied.code, copied.files, copied.asked], [0, old, []], copied.stderr);
+  const { "top.json": _, ...partly } = old, holed = await run({ online: partly }, "--keep");
+  assert.deepEqual([holed.code, holed.files], [1, {}], "one file is missing: all of them or none");
+
   // A first run that is cut off: what it has read is there, and the next one only reads the rest, on the same day too.
   const since = ["--from", String(new Date().getUTCFullYear() - 2)], names = (r) => Object.keys(r.files["index.json"].lists).sort();
   const kept = (r) => every(r.files).filter((l) => l.checked.bangumi === "2026-01-02T00:00:00.000Z").length;

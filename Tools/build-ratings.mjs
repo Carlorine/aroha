@@ -1,6 +1,8 @@
 // Scores of several sites for the ranking module, once a day here instead of from every user.
 //
 //   node Tools/build-ratings.mjs <folder> [<address of the published folder>] [--older <n>] [--from <year>]
+//   node Tools/build-ratings.mjs <folder> <address> --keep   only copies what is published; fails unless that worked or
+//                                                            there is nothing yet (404)
 //   node Tools/build-ratings.mjs <folder> --score   compares the files in the folder again, after a change of the rule
 //
 // Writes index.json, one file a year and top.json. Every site stands alone: when one can't be read, its last scores stay
@@ -194,7 +196,7 @@ const args = process.argv.slice(2);
 const option = (name, standard) => (args.includes(name) ? Number(args.splice(args.indexOf(name), 2)[1]) : standard);
 const flag = (name) => args.includes(name) && args.splice(args.indexOf(name), 1).length > 0;
 // Four a day: every season since 1990 is read once in five weeks. The ones since 2016 are there from the start.
-const older = option("--older", 4), first = option("--from", 1990), basic = Math.max(first, 2016), scoreOnly = flag("--score");
+const older = option("--older", 4), first = option("--from", 1990), basic = Math.max(first, 2016), scoreOnly = flag("--score"), keepOnly = flag("--keep");
 const [folder, published] = args;
 
 async function save(name, content) {
@@ -208,12 +210,14 @@ const key = ({ year, season }) => (year ? `${year}-${season}` : "top");
 const fileOf = (name) => (name === "top" ? "top" : name.split("-")[0]);
 
 /** What there is already: online, or in the folder when no address is given. Online files are copied first, a run that
- *  fails must not take them offline. Not being able to read one of them ends the run. */
+ *  fails must not take them offline. Only a missing index (404) means that there is nothing yet, anything else that
+ *  can't be read ends the run. */
 async function load() {
   const local = async (name) => JSON.parse(await readFile(join(folder, `${name}.json`), "utf8").catch(() => "null"));
   const read = published ? (name) => json(`${published}/${name}.json`) : local;
   const kept = new Map(), index = await read("index");
-  if (index?.schema !== 1) return { kept, updated: null };
+  if (!index) return { kept, updated: null };
+  if (index.schema !== 1) throw new Error(`index.json in ${published ?? folder} can't be read`);
   const files = {};
   for (const name of index.files) {
     files[name] = await read(name);
@@ -271,7 +275,7 @@ async function finish(kept, updated, quiet = false) {
 
 const { kept, updated } = await load();
 const young = published !== undefined && Date.now() - Date.parse(updated) < 20 * hour;
-const buckets = scoreOnly ? [] : plan(kept, young);
+const buckets = scoreOnly || keepOnly ? [] : plan(kept, young);
 if (scoreOnly) {
   await finish(kept, updated);
 } else if (buckets.length) {
