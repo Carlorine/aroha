@@ -1,0 +1,220 @@
+import Foundation
+import Testing
+@testable import ArohaCore
+
+@Suite struct AIServiceTests {
+    static func service(_ address: String, key: String? = "sk-secret", chat: String = "m", speech: String = "whisper-1") -> AIService {
+        var settings = AISettings()
+        settings.address = address
+        settings.key = key
+        settings.chatModel = chat
+        settings.speechModel = speech
+        return AIService(settings: { [settings] in settings }, pause: .milliseconds(5))
+    }
+
+    static func said(_ text: String, finish: String = "stop") -> LocalWeb.Answer {
+        .json(["choices": [["message": ["role": "assistant", "content": text], "finish_reason": finish]],
+               "usage": ["prompt_tokens": 12, "completion_tokens": 3]])
+    }
+
+    private func problem(_ work: () async throws -> Void) async -> AIProblem? {
+        do { try await work() } catch { return error as? AIProblem }
+        return nil
+    }
+
+    // MARK: Addresses
+
+    @Test(arguments: [
+        ("https://api.openai.com/v1", "https://api.openai.com/v1"),
+        (" api.openai.com/ ", "https://api.openai.com/v1"),
+        ("https://api.example.com/v1/", "https://api.example.com/v1"),
+        ("https://api.example.com/v1/chat/completions", "https://api.example.com/v1"),
+        ("https://open.example.cn/api/paas/v4", "https://open.example.cn/api/paas/v4"),
+        ("https://x.example.com/v1beta/openai/", "https://x.example.com/v1beta/openai"),
+        ("https://openrouter.example/api", "https://openrouter.example/api/v1"),
+        ("localhost:11434", "http://localhost:11434/v1"),
+        ("192.168.1.5:8000/v1", "http://192.168.1.5:8000/v1"),
+        ("nas.local:8000", "http://nas.local:8000/v1"),
+        ("https://user:pw@api.example.com/v1?key=1", "https://api.example.com/v1"),
+    ])
+    func address(typed: String, base: String) { #expect(AISettings.base(typed)?.absoluteString == base) }
+
+    @Test func badAddresses() {
+        for typed in ["ftp://a.example", "http//nas", "https://"] { #expect(AISettings.base(typed) == nil, "\(typed)") }
+    }
+
+    @Test func whatIsMissing() {
+        var settings = AISettings()
+        #expect(settings.endpoint(.chat) == nil && settings.endpoint(.speech) == nil)
+        settings.key = "k"
+        settings.chatModel = "m"
+        #expect(settings.endpoint(.chat)?.base.absoluteString == AISettings.defaultAddress)
+        #expect(settings.endpoint(.speech)?.model == "whisper-1")
+        // Another service may have no speech recognition at all, and one at home needs no key.
+        settings.address = "localhost:1234"
+        settings.key = nil
+        #expect(settings.endpoint(.chat) != nil && settings.endpoint(.speech) == nil)
+        settings.speechModel = "large-v3"
+        settings.separateSpeech = true
+        settings.speechAddress = "https://speech.example.com"
+        settings.speechKey = "other"
+        #expect(settings.endpoint(.speech) == AIEndpoint(base: URL(string: "https://speech.example.com/v1")!, key: "other", model: "large-v3"))
+        #expect(settings.endpoint(.chat)?.key == nil)
+    }
+
+    /// The keys are in `Credentials` alone. Test homes are empty, so nothing of the user's is touched.
+    @MainActor @Test func keysStayOutOfSettingsAndExport() throws {
+        var settings = AISettings()
+        settings.address = "https://me:pass-in-address@api.example.com/v1?key=key-in-address"
+        settings.key = "sk-very-secret"
+        settings.speechKey = "sk-other-secret"
+        settings.chatModel = "m"
+        settings.save()
+        defer { AISettings().save() }
+        #expect(AISettings.load().key == "sk-very-secret" && AISettings.load().speechKey == "sk-other-secret")
+        let export = String(decoding: try SettingsBackup.exportJSON(includeServers: true), as: UTF8.self)
+        let stored = "\(UserDefaults.standard.dictionaryRepresentation())"
+        #expect(export.contains("api.example.com"))
+        for secret in ["sk-very-secret", "sk-other-secret", "pass-in-address", "key-in-address"] {
+            #expect(!export.contains(secret) && !stored.contains(secret))
+        }
+        AISettings().save()
+        #expect(AISettings.load().key == nil)
+    }
+
+    // MARK: Chat
+
+    @Test func chat() async throws {
+        let web = try await LocalWeb { _ in Self.said(" 你好 ") }
+        defer { web.stop() }
+        let reply = try await Self.service(web.address).chat([.init(role: "user", content: "hi")], json: true)
+        #expect(reply == .init(text: "你好", finish: "stop", tokensIn: 12, tokensOut: 3))
+        let request = try #require(web.requests.first)
+        #expect(request.target == "/v1/chat/completions" && request.headers["authorization"] == "Bearer sk-secret")
+        #expect(request.json["model"] as? String == "m" && request.json["temperature"] == nil)
+        #expect((request.json["response_format"] as? [String: String]) == ["type": "json_object"])
+    }
+
+    @Test func thoughtsAreNoAnswer() {
+        let thought = "<" + "think" + ">hm" + "<" + "/think" + ">\n好"
+        #expect(AIService.withoutThoughts(thought) == "好")
+        #expect(AIService.withoutThoughts("好") == "好")
+    }
+
+    /// Asked once with everything, then without what the model doesn't know, and from then on without it at once.
+    @Test func refusedOptionIsLeftOut() async throws {
+        let web = try await LocalWeb {
+            $0.json["response_format"] == nil ? Self.said("ok") : .json(["error": ["message": "response_format is not supported"]], status: 400)
+        }
+        defer { web.stop() }
+        let service = Self.service(web.address)
+        for _ in 0..<2 { _ = try await service.chat([.init(role: "user", content: "hi")], json: true, temperature: 0.3) }
+        #expect(web.requests.map { $0.json["response_format"] != nil } == [true, false, false])
+        #expect(web.requests.allSatisfy { $0.json["temperature"] != nil })
+    }
+
+    /// The name of the option in an answer is not enough: here only the question was wrong.
+    @Test func aWrongQuestionDoesNotEndJSONMode() async throws {
+        let count = Counter()
+        let web = try await LocalWeb { _ in
+            count.next() == 0 ? .json(["error": ["message": "'messages' must contain the word 'json' to use 'response_format'"]], status: 400) : Self.said("{}")
+        }
+        defer { web.stop() }
+        let service = Self.service(web.address)
+        for _ in 0..<2 { _ = try await service.chat([.init(role: "user", content: "hi")], json: true) }
+        #expect(web.requests.map { $0.json["response_format"] != nil } == [true, false, true])
+    }
+
+    @Test func jsonIsAlwaysAskedForInWords() async throws {
+        let web = try await LocalWeb { _ in Self.said("{}") }
+        defer { web.stop() }
+        let service = Self.service(web.address)
+        for words in ["hi", "Answer in JSON"] { _ = try await service.chat([.init(role: "user", content: words)], json: true) }
+        let sent = web.requests.map { ($0.json["messages"] as? [[String: String]] ?? []) }
+        #expect(sent.map(\.count) == [2, 1])
+        #expect(sent.first?.first?["role"] == "system" && sent.first?.first?["content"]?.contains("JSON") == true && sent.first?.last?["content"] == "hi")
+    }
+
+    @Test func triesAgainWhenBusy() async throws {
+        let count = Counter()
+        let web = try await LocalWeb { _ in [429, 503].indices.contains(count.next()) ? .json([:], status: 503) : Self.said("ok") }
+        defer { web.stop() }
+        #expect(try await Self.service(web.address).chat([.init(role: "user", content: "hi")]).text == "ok")
+        #expect(web.requests.count == 3)
+    }
+
+    @Test(arguments: [(401, "", AIProblem.key, 1), (402, "", .spent, 1), (404, "", .notFound, 1), (429, "", .busy, 3), (500, "", .broken, 3),
+                      (429, "insufficient_quota", .spent, 1), (400, "content policy", .refused(400), 1),
+                      (400, "The model `x` does not exist", .notFound, 1)])
+    func errors(status: Int, body: String, expected: AIProblem, requests: Int) async throws {
+        let web = try await LocalWeb { _ in .json(["error": ["message": "\(body) sk-secret"]], status: status) }
+        defer { web.stop() }
+        let service = Self.service(web.address)
+        let found = await problem { _ = try await service.chat([.init(role: "user", content: "hi")]) }
+        #expect(found == expected)
+        #expect(web.requests.count == requests)
+        let words = found?.errorDescription ?? ""
+        #expect(!words.contains("sk-secret") && !words.contains("127.0.0.1"))
+    }
+
+    @Test func theKeyStaysWithItsHost() async throws {
+        let other = try await LocalWeb { _ in Self.said("stolen") }
+        defer { other.stop() }
+        let elsewhere = other.address
+        let web = try await LocalWeb { _ in LocalWeb.Answer(status: 307, headers: ["Location": elsewhere + "/v1/chat/completions"]) }
+        defer { web.stop() }
+        let service = Self.service(web.address)
+        #expect(await problem { _ = try await service.chat([.init(role: "user", content: "hi")]) } == .moved)
+        #expect(other.requests.isEmpty)
+    }
+
+    @Test func unreachable() async throws {
+        let web = try await LocalWeb { _ in Self.said("ok") }
+        let service = Self.service(web.address)
+        web.stop()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(await service.test(.chat) == AIProblem.unreachable.errorDescription)
+        #expect(await Self.service("https://a.example", key: nil, chat: "").test(.chat) == AIProblem.notSetUp.errorDescription)
+    }
+
+    // MARK: Speech
+
+    @Test func transcribe() async throws {
+        let web = try await LocalWeb { _ in
+            .json(["text": "一二", "duration": 4,
+                   "segments": [["start": 0.5, "end": 2.0, "text": " 一 ", "no_speech_prob": 0.1], ["start": 2, "end": 3.5, "text": "二"]]])
+        }
+        defer { web.stop() }
+        let wav = WaveFile.data([1, 2, 3])
+        let found = try await Self.service(web.address).transcribe(wav, language: "ja", prompt: "前文")
+        #expect(found.segments == [.init(start: 0.5, end: 2, text: "一", noSpeech: 0.1), .init(start: 2, end: 3.5, text: "二")] && found.seconds == 4)
+        let request = try #require(web.requests.first)
+        #expect(request.target == "/v1/audio/transcriptions")
+        #expect(request.headers["content-type"]?.hasPrefix("multipart/form-data; boundary=") == true)
+        for part in ["name=\"model\"\r\n\r\nwhisper-1\r\n", "verbose_json", "name=\"language\"\r\n\r\nja\r\n", "name=\"prompt\"\r\n\r\n前文\r\n", "audio/wav"] {
+            #expect(request.body.range(of: Data(part.utf8)) != nil, "\(part)")
+        }
+        #expect(request.body.range(of: wav) != nil)
+    }
+
+    @Test func aModelWithoutTimesIsRefused() async throws {
+        for answer in [LocalWeb.Answer.json(["text": "一二"]), .json(["error": ["message": "response_format 'verbose_json' is not compatible"]], status: 400)] {
+            let web = try await LocalWeb { _ in answer }
+            defer { web.stop() }
+            let service = Self.service(web.address)
+            #expect(await problem { _ = try await service.transcribe(WaveFile.data([0])) } == .noTimes)
+        }
+    }
+
+    @Test func silenceIsNoError() async throws {
+        let web = try await LocalWeb { _ in .json(["text": ""]) }
+        defer { web.stop() }
+        #expect(await Self.service(web.address).test(.speech) == nil)
+    }
+}
+
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func next() -> Int { lock.withLock { defer { value += 1 }; return value } }
+}

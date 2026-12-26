@@ -23,7 +23,7 @@ public extension SettingsRootView {
 /// ⌘, window: spacious macOS sidebar-style Settings center.
 struct SettingsWindow: View {
     enum Category: String, CaseIterable, Identifiable {
-        case servers, appearance, playback, subtitles, screenshots, storage, about
+        case servers, appearance, playback, subtitles, ai, screenshots, storage, about
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -31,6 +31,7 @@ struct SettingsWindow: View {
             case .appearance: "外观"
             case .playback: "播放"
             case .subtitles: "字幕"
+            case .ai: "AI 服务"
             case .screenshots: "截图"
             case .storage: "存储与备份"
             case .about: "关于"
@@ -42,6 +43,7 @@ struct SettingsWindow: View {
             case .appearance: "paintbrush"
             case .playback: "play.rectangle"
             case .subtitles: "captions.bubble"
+            case .ai: "sparkles"
             case .screenshots: "camera"
             case .storage: "internaldrive"
             case .about: "info.circle"
@@ -103,6 +105,7 @@ struct SettingsWindow: View {
         case .appearance: AppearanceSettings()
         case .playback: PlaybackSettings()
         case .subtitles: SubtitleSettings()
+        case .ai: AIServiceSettings()
         case .screenshots: ScreenshotSettings()
         case .storage: StorageSettings()
         case .about: AboutSettings()
@@ -197,7 +200,7 @@ private struct SettingsSegmentedControl<T: Hashable>: View {
 
 // MARK: - Shared Settings Primitives
 
-private struct SettingsSection<Content: View>: View {
+struct SettingsSection<Content: View>: View {
     let title: String?
     @ViewBuilder let content: Content
 
@@ -219,7 +222,7 @@ private struct SettingsSection<Content: View>: View {
     }
 }
 
-private struct SettingsRow<Trailing: View>: View {
+struct SettingsRow<Trailing: View>: View {
     let title: String
     var subtitle: String? = nil
     @ViewBuilder let trailing: Trailing

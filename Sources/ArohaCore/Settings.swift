@@ -43,6 +43,12 @@ public enum SettingKey: String, CaseIterable, Sendable {
     case screenshotIncludeDanmaku = "screenshot.includeDanmaku"       // Bool, default false
     case screenshotWatermark = "screenshot.watermark"
     case screenshotFolder = "screenshot.folder"
+    // AI service (the keys are in `Credentials`)
+    case aiAddress = "ai.address"
+    case aiChatModel = "ai.chatModel"
+    case aiSpeechModel = "ai.speechModel"
+    case aiSeparateSpeech = "ai.separateSpeech"         // Bool: speech recognition has its own address and key
+    case aiSpeechAddress = "ai.speechAddress"
 }
 
 public enum Settings {
