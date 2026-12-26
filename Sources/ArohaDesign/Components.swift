@@ -286,12 +286,13 @@ public struct EmptyStateView: View {
 /// Inline error banner (stale content stays visible under it).
 public struct ErrorBanner: View {
     let message: String
+    let lineLimit: Int?
     var retry: (() -> Void)?
-    public init(_ message: String, retry: (() -> Void)? = nil) { self.message = message; self.retry = retry }
+    public init(_ message: String, lineLimit: Int? = 2, retry: (() -> Void)? = nil) { self.message = message; self.lineLimit = lineLimit; self.retry = retry }
     public var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.error)
-            Text(message).font(.callout).foregroundStyle(Theme.secondaryText).lineLimit(2)
+            Text(message).font(.callout).foregroundStyle(Theme.secondaryText).lineLimit(lineLimit)
             Spacer(minLength: 8)
             if let retry { ArohaPill("重试", symbol: "arrow.clockwise", action: retry) }
         }

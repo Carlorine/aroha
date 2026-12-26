@@ -27,6 +27,7 @@ final class HomeModel {
     @ObservationIgnored private var activeFetchTask: Task<Void, Never>?
     @ObservationIgnored private var stopObserver: NSObjectProtocol?
     @ObservationIgnored private var fetchGeneration = 0
+    @ObservationIgnored private var retrying: Set<String> = []
 
     private static let staleInterval: TimeInterval = 30
 
@@ -114,6 +115,26 @@ final class HomeModel {
         if !Task.isCancelled, generation == fetchGeneration {
             lastFetchedAt = Date()
         }
+    }
+
+    /// Retries only the failed servers. Keeps the current generation so in-flight results from the others still land.
+    /// A server already being retried is left out: an older attempt timing out late would overwrite a newer success.
+    func reconnect() async {
+        let failed = ServerManager.shared.accounts.map(\.id).filter { servers[$0]?.error != nil && !retrying.contains($0) }
+        guard !failed.isEmpty else { return }
+        retrying.formUnion(failed)
+        let generation = fetchGeneration
+        showingRefreshIndicator = true
+        await withTaskGroup(of: String.self) { group in
+            for id in failed {
+                group.addTask {
+                    await self.fetch(id, silent: true, generation: generation)
+                    return id
+                }
+            }
+            for await id in group { retrying.remove(id) }
+        }
+        if retrying.isEmpty { showingRefreshIndicator = false }
     }
 
     private func fetch(_ id: String, silent: Bool, generation: Int) async {
@@ -417,14 +438,30 @@ struct HomeView: View {
         }
     }
 
+    /// One banner however many servers fail, so their retries don't pile up.
     @ViewBuilder private var errors: some View {
-        let failed = ServerManager.shared.accounts.filter { model.servers[$0.id]?.error != nil }
-        ForEach(failed) { a in
-            ErrorBanner("\(a.effectiveName)：\(model.servers[a.id]?.error ?? "")") {
-                Task { await model.load(force: true) }
+        let accounts = ServerManager.shared.accounts
+        let failed = accounts.compactMap { a in model.servers[a.id]?.error.map { (name: a.effectiveName, reason: $0) } }
+        if !failed.isEmpty {
+            ErrorBanner(Self.failureMessage(failed, configured: accounts.count), lineLimit: accounts.count > 1 ? nil : 2) {
+                Task { await model.reconnect() }
             }
             .padding(.horizontal, dimens.screenPadding)
         }
+    }
+
+    /// Servers sharing a reason share a line; names are dropped only when they would list every server.
+    private static func failureMessage(_ failed: [(name: String, reason: String)], configured: Int) -> String {
+        var groups: [(reason: String, names: [String])] = []
+        for f in failed {
+            if let i = groups.firstIndex(where: { $0.reason == f.reason }) {
+                groups[i].names.append(f.name)
+            } else {
+                groups.append((f.reason, [f.name]))
+            }
+        }
+        if configured > 1, failed.count == configured, groups.count == 1 { return "所有服务器：\(groups[0].reason)" }
+        return groups.map { "\($0.names.joined(separator: "、"))：\($0.reason)" }.joined(separator: "\n")
     }
 
     @ViewBuilder private func shelf(_ section: HomeSection, server: String?) -> some View {
