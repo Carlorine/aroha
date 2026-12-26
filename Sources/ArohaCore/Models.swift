@@ -305,12 +305,25 @@ public struct Marker: Codable, Sendable, Hashable {
     public init(kind: Kind, start: Double, end: Double) { self.kind = kind; self.start = start; self.end = end }
 }
 
+/// What a server asks for before it hands out a film. Apart from the address and the headers, which are shown, stored and
+/// passed on, and never printed.
+public struct StreamLogin: Sendable, Hashable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public let user: String
+    public let password: String
+    public init(user: String, password: String) { self.user = user; self.password = password }
+    public var description: String { "StreamLogin" }
+    public var debugDescription: String { description }
+    public var customMirror: Mirror { Mirror(self, children: []) }
+}
+
 /// Everything the player needs to play one item, resolved by the server client.
 public struct PlaybackSource: Sendable, Hashable {
     public var item: MediaItem
     public var url: URL
-    /// HTTP headers mpv should send (auth).
+    /// HTTP headers mpv should send. No secrets: they follow every redirect.
     public var headers: [String: String] = [:]
+    /// For the server in `url` alone.
+    public var login: StreamLogin?
     public var mediaSourceId: String?
     public var playSessionId: String?
     public var isDirectPlay: Bool = true

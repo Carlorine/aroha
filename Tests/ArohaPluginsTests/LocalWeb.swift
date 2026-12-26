@@ -9,6 +9,8 @@ final class LocalWeb: @unchecked Sendable {
         var target: String
         /// Lower-case names.
         var headers: [String: String]
+        /// The names as they came, one for every line.
+        var names: [String] = []
         var body: Data
         var text: String { String(decoding: body, as: UTF8.self) }
         var json: [String: Any] { (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:] }
@@ -19,6 +21,8 @@ final class LocalWeb: @unchecked Sendable {
         var body = Data()
         /// Keeps the connection open without ever sending the rest.
         var stalls = false
+        /// Hangs up half-way.
+        var isCut = false
 
         static func json(_ object: Any, status: Int = 200, headers: [String: String] = [:]) -> Answer {
             Answer(status: status, headers: headers, body: try! JSONSerialization.data(withJSONObject: object))
@@ -88,14 +92,15 @@ final class LocalWeb: @unchecked Sendable {
         let lines = String(decoding: data[..<end.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
         let first = lines[0].split(separator: " ")
         guard first.count >= 2 else { return nil }
-        var headers: [String: String] = [:]
+        var headers: [String: String] = [:], names: [String] = []
         for line in lines.dropFirst() {
             guard let colon = line.firstIndex(of: ":") else { continue }
+            names.append(line[..<colon].lowercased())
             headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
         }
         let body = data[end.upperBound...]
         guard body.count >= Int(headers["content-length"] ?? "0") ?? 0 else { return nil }
-        return Request(method: String(first[0]), target: String(first[1]), headers: headers, body: Data(body))
+        return Request(method: String(first[0]), target: String(first[1]), headers: headers, names: names, body: Data(body))
     }
 
     private func reply(_ request: Request, _ connection: NWConnection) {
@@ -103,7 +108,7 @@ final class LocalWeb: @unchecked Sendable {
         let answer = answer(request)
         var head = "HTTP/1.1 \(answer.status) X\r\nContent-Length: \(answer.body.count)\r\nConnection: close\r\n"
         for (name, value) in answer.headers { head += "\(name): \(value)\r\n" }
-        let body = answer.stalls ? answer.body.prefix(answer.body.count / 2) : answer.body
+        let body = answer.stalls || answer.isCut ? answer.body.prefix(answer.body.count / 2) : answer.body
         connection.send(content: Data((head + "\r\n").utf8) + body, completion: .contentProcessed { _ in
             if !answer.stalls { connection.cancel() }
         })

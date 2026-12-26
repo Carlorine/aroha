@@ -352,8 +352,7 @@ extension PlayerModel {
             self.emit(.willLoad(request))
             engine.load(MpvEngine.Load(
                 token: token,
-                url: request.url.isFileURL ? request.url.path : request.url.absoluteString,
-                headers: request.headers,
+                access: FilmAccess(request),
                 startPosition: request.startPosition,
                 title: [request.title, request.subtitle].compactMap { $0 }.joined(separator: " · "),
                 properties: Self.perFileProperties(),

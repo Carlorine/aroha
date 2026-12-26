@@ -56,17 +56,18 @@ enum FilmSubtitles {
 
     static func cues(of track: Track, in request: PlaybackRequest, tracks: [Track], startTime: Double?,
                      gate: ReadGate = ReadGate()) async throws -> [SubtitleCue] {
+        let access = FilmAccess(request)
         if track.isExternal {
             guard let file = track.file else { throw SubtitleProblem.gone }
             let isRemote = file.contains("://")
             guard let url = isRemote ? URL(string: file) : URL(fileURLWithPath: file) else { throw SubtitleProblem.unreadable }
-            if let cues = SubtitleText.cues(try await load(url, request)) { return cues }
+            if let cues = SubtitleText.cues(try await load(url, access)) { return cues }
             // One of the rarer formats, which FFmpeg knows.
-            return try await extract(url.isFileURL ? "file:" + url.path : file, headers(for: url, request), nil, 0, gate)
+            return try await extract(url.isFileURL ? "file:" + url.path : access.address(file), access.headers, nil, 0, gate)
         }
         if let url = served(track, in: request, tracks) {
             do {
-                if let cues = SubtitleText.cues(try await load(url, request)), !cues.isEmpty { return cues }
+                if let cues = SubtitleText.cues(try await load(url, access)), !cues.isEmpty { return cues }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -74,7 +75,7 @@ enum FilmSubtitles {
             }
         }
         guard let film = FilmAudio.source(of: request), let stream = track.stream else { throw SubtitleProblem.unreadable }
-        return try await extract(film, request.headers, stream, startTime, gate)
+        return try await extract(access.address(film), access.headers, stream, startTime, gate)
     }
 
     /// Where the media server has an embedded track as a file. Servers number streams their own way, so both lists are
@@ -89,11 +90,6 @@ enum FilmSubtitles {
 
     // MARK: Files
 
-    /// The film's headers may hold a password: they go to its own server only.
-    private static func headers(for url: URL, _ request: PlaybackRequest) -> [String: String] {
-        url.host == request.url.host && url.port == request.url.port && url.scheme == request.url.scheme ? request.headers : [:]
-    }
-
     /// Servers take a subtitle out of a film while we wait, which can last minutes.
     private static let session: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
@@ -102,7 +98,7 @@ enum FilmSubtitles {
         return URLSession(configuration: cfg)
     }()
 
-    private static func load(_ url: URL, _ request: PlaybackRequest) async throws -> Data {
+    private static func load(_ url: URL, _ access: FilmAccess) async throws -> Data {
         if url.isFileURL {
             return try await Task.detached(priority: .userInitiated) {
                 let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
@@ -111,9 +107,9 @@ enum FilmSubtitles {
             }.value
         }
         var get = URLRequest(url: url)
-        for (name, value) in headers(for: url, request) { get.setValue(value, forHTTPHeaderField: name) }
+        for (name, value) in access.headers { get.setValue(value, forHTTPHeaderField: name) }
         do {
-            let (data, response) = try await session.data(for: get)
+            let (data, response) = try await session.data(for: get, delegate: FilmSignIn(access))
             guard (response as? HTTPURLResponse)?.statusCode == 200, data.count <= maxBytes else { throw SubtitleProblem.unreadable }
             return data
         } catch let error as URLError where error.code == .cancelled {

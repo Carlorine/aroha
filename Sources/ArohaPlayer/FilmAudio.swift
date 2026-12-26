@@ -65,19 +65,18 @@ public final class FilmAudio: @unchecked Sendable {
 
     /// `startTime`: mpv's `demuxer-start-time`, which it takes off every time stamp.
     public init(_ request: PlaybackRequest, tracks: [Track], startTime: Double?) throws {
+        let access = FilmAccess(request)
         let own = tracks.filter { $0.kind == .audio && !$0.isExternal }.sorted { $0.id < $1.id }
         if let track = Self.dialogue(own) {
             guard let source = Self.source(of: request) else { throw Problem.live }
             number = own.firstIndex(of: track) ?? 0
-            address = source
-            headers = request.headers
+            (address, headers) = (access.address(source), access.headers)
             self.startTime = startTime
             self.track = [track.title, track.language].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
         } else if let file = request.externalSubtitles.first(where: { $0.kind == .audio }) {
             // A picture without sound, and the sound in a file of its own.
             number = 0
-            address = Self.address(file.url)
-            headers = file.url.isFileURL ? [:] : request.headers
+            (address, headers) = (access.address(Self.address(file.url)), access.headers)
             self.startTime = nil
             track = file.title
         } else {

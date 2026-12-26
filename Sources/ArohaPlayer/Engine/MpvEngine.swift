@@ -69,6 +69,10 @@ final class MpvEngine: @unchecked Sendable {
     private var isPausedState = true
     private var presentedFormat: DisplayFormat?
     private var pendingExternal: [ExternalTrack] = []
+    private var access: FilmAccess?
+    /// Of every login this mpv was given: a late message can still be about the film before.
+    private var traces: Set<String> = []
+    private var isRefused = false
     private var lastErrorLine: String?
     private var pending: [String: MpvValue] = [:]
     private var pendingObserved: [(UInt64, String?)] = []
@@ -128,8 +132,7 @@ final class MpvEngine: @unchecked Sendable {
 
     struct Load: Sendable {
         var token: Int
-        var url: String
-        var headers: [String: String]
+        var access: FilmAccess
         var startPosition: Double
         var title: String
         /// Per-file properties (hwdec, alang …), skipped where the user's mpv.conf sets the name.
@@ -168,16 +171,20 @@ final class MpvEngine: @unchecked Sendable {
                 command(["af", "remove", "@aroha-room"], description: nil)
             }
             lastErrorLine = nil
+            isRefused = false
             pendingExternal = load.external
+            access = load.access
+            traces.formUnion(load.access.traces)
             setProperty("pause", "yes")
             setAppProperty("force-media-title", load.title)
             setAppProperty("start", load.startPosition > 0 ? String(format: "%.3f", load.startPosition) : "none")
             for (name, value) in load.properties { setAppProperty(name, value) }
-            command(["change-list", "http-header-fields", "clr", ""])
-            for (name, value) in load.headers.sorted(by: { $0.key < $1.key }) {
+            command(["change-list", "http-header-fields", "clr", ""], description: nil)
+            for (name, value) in load.access.headers.sorted(by: { $0.key < $1.key }) {
                 command(["change-list", "http-header-fields", "append", "\(name): \(value)"], description: "header \(name)")
             }
-            command(["loadfile", load.url, "replace"], description: "loadfile") { [weak self] status, result in
+            let film = load.access.film
+            command(["loadfile", film.isFileURL ? film.path : load.access.address(film), "replace"], description: "loadfile") { [weak self] status, result in
                 guard let self, self.loadToken == load.token, !self.released else { return }
                 guard status >= 0, let id = result?.int else {
                     self.gate = nil
@@ -549,7 +556,7 @@ final class MpvEngine: @unchecked Sendable {
 
     private func add(_ track: ExternalTrack) {
         let verb = track.kind == .subtitle ? "sub-add" : "audio-add"
-        let location = track.url.isFileURL ? track.url.path : track.url.absoluteString
+        let location = track.url.isFileURL ? track.url.path : access?.address(track.url) ?? track.url.absoluteString
         command([verb, location, track.select ? "select" : "auto", track.title, track.language ?? ""],
                 description: "\(verb) \(track.title)")
     }
@@ -584,6 +591,12 @@ final class MpvEngine: @unchecked Sendable {
         scheduleFlush()
     }
 
+    /// mpv repeats the addresses it was given. The login in them stays here.
+    private func cleaned(_ value: MpvValue) -> MpvValue {
+        guard let string = value.string else { return value }
+        return MpvValue(string: FilmAccess.cleaned(string, of: traces))
+    }
+
     private func handle(_ event: mpv_event) {
         switch event.event_id {
         case MPV_EVENT_PROPERTY_CHANGE:
@@ -591,7 +604,7 @@ final class MpvEngine: @unchecked Sendable {
             let property = data.assumingMemoryBound(to: mpv_event_property.self).pointee
             let name = mpvString(property.name)
             guard activeEntry != nil || name == "speed" || name == "mute" || name == "volume" else { return }
-            let value = MpvValue(property)
+            let value = cleaned(MpvValue(property))
             if event.reply_userdata != 0 {
                 pendingObserved.append((event.reply_userdata, value.text))
             } else {
@@ -603,7 +616,7 @@ final class MpvEngine: @unchecked Sendable {
         case MPV_EVENT_GET_PROPERTY_REPLY:
             var value: MpvValue?
             if event.error >= 0, let data = event.data {
-                value = MpvValue(data.assumingMemoryBound(to: mpv_event_property.self).pointee)
+                value = cleaned(MpvValue(data.assumingMemoryBound(to: mpv_event_property.self).pointee))
             }
             complete(event.reply_userdata, event.error, value)
         case MPV_EVENT_START_FILE:
@@ -640,7 +653,7 @@ final class MpvEngine: @unchecked Sendable {
             }
             if end.reason == MPV_END_FILE_REASON_ERROR {
                 let reason = Self.localized(Self.errorString(end.error))
-                let message = lastErrorLine.map { "\(reason)（\($0)）" } ?? reason
+                let message = isRefused ? "用户名或密码不对，或者没有权限" : lastErrorLine.map { "\(reason)（\($0)）" } ?? reason
                 Log.error("mpv", "file ended with an error: \(message)")
                 gate = nil
                 flush()
@@ -657,7 +670,8 @@ final class MpvEngine: @unchecked Sendable {
             guard let data = event.data, activeEntry != nil else { return }
             let message = data.assumingMemoryBound(to: mpv_event_log_message.self).pointee
             let prefix = message.prefix.map(mpvString) ?? ""
-            let text = (message.text.map(mpvString) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = FilmAccess.cleaned(message.text.map(mpvString) ?? "", of: traces).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !fileLoaded, text.contains("HTTP error 401") { isRefused = true }
             let error = message.log_level.rawValue <= MPV_LOG_LEVEL_ERROR.rawValue
             // Stream URLs carry tokens: never into the message the player shows.
             if error { lastErrorLine = text.replacingOccurrences(of: #"[a-z]+://\S+"#, with: "<地址>", options: .regularExpression) }

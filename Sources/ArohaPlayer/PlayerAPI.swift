@@ -55,7 +55,10 @@ public struct PlaybackStats: Sendable, Hashable {
 /// What to play. Built from a server `PlaybackSource` or a local file.
 public struct PlaybackRequest: Sendable, Hashable {
     public var url: URL
+    /// No secrets: they follow every redirect.
     public var headers: [String: String] = [:]
+    /// For the server in `url` alone.
+    public var login: StreamLogin?
     public var title: String
     public var subtitle: String?
     public var startPosition: Double = 0

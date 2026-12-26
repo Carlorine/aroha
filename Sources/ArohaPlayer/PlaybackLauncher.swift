@@ -314,6 +314,7 @@ public final class PlaybackLauncher {
         var request = PlaybackRequest(url: source.url, title: title)
         request.subtitle = subtitle?.isEmpty == false ? subtitle : nil
         request.headers = source.headers
+        request.login = source.login
         request.startPosition = startAt
         request.chapters = source.chapters
         request.markers = source.markers
