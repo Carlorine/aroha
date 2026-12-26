@@ -103,7 +103,7 @@ struct LibrarySourceForm: View {
                     }
                     account
                 default:
-                    row("地址") { TextField("地址", text: $draft.address, prompt: Text("https://nas.example.com/dav")) }
+                    row("地址") { TextField("地址", text: $draft.address, prompt: Text(verbatim: "https://nas.example.com/dav")) }
                     ArohaHairline()
                     account
                 }
