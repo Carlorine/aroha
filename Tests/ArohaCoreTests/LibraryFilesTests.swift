@@ -6,6 +6,13 @@ private func open(_ web: LibraryWeb, password: String = LibraryWeb.password) thr
     try #require(WebDAVFiles(address: web.address, user: LibraryWeb.user, password: password))
 }
 
+private final class Count: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.withLock { count } }
+    func add() { lock.withLock { count += 1 } }
+}
+
 @Suite struct LibraryFilesTests {
     @Test(arguments: [LibraryWeb.Style.path, .whole, .relative, .unencoded, .otherRoot]) func listsWhateverTheServerWrites(_ style: LibraryWeb.Style) async throws {
         let web = try await LibraryWeb(style: style)
@@ -64,6 +71,22 @@ private func open(_ web: LibraryWeb, password: String = LibraryWeb.password) thr
         #expect(share.flatMap { ShareMount.Address(url: $0.url) } == share)
         #expect(ShareMount.Address("nas.local", share: "media") == ShareMount.Address("\\\\nas.local\\media"))
         #expect(ShareMount.Address("nas.local") == nil)
+    }
+
+    /// Several readers ask at once while the share is still being mounted.
+    @Test func everyReaderGetsTheFolderInTheShare() async throws {
+        let mounts = Count(), address = try #require(ShareMount.Address("smb://nas/media/Anime"))
+        let mount = ShareMount(address) {
+            mounts.add()
+            Thread.sleep(forTimeInterval: 0.1)
+            return URL(fileURLWithPath: "/tmp/media", isDirectory: true)
+        }
+        let folders = try await withThrowingTaskGroup(of: String.self) { group in
+            for _ in 0..<8 { group.addTask { try await mount.folder().path } }
+            return try await group.reduce(into: Set<String>()) { $0.insert($1) }
+        }
+        #expect(folders == ["/tmp/media/Anime"])
+        #expect(mounts.value == 1)
     }
 
     @Test func foldersLeaveOutLinksAndHiddenFiles() async throws {

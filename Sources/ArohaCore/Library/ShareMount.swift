@@ -38,29 +38,30 @@ actor ShareMount {
         }
     }
 
-    private let address: Address, user: String, password: String, point: URL
+    private let address: Address, step: @Sendable () throws -> URL
     private var running: Task<URL, any Error>?
 
     init(_ address: Address, user: String, password: String, id: String) {
-        self.address = address; self.user = user; self.password = password
-        point = ArohaPaths.appSupport.appendingPathComponent("Mounts/\(id)", isDirectory: true)
+        let point = ArohaPaths.appSupport.appendingPathComponent("Mounts/\(id)", isDirectory: true)
+        self.init(address) { try Self.mount(address, user, password, at: point) }
     }
+
+    /// `step`: mounts the share if it isn't, and says where its root is.
+    init(_ address: Address, step: @escaping @Sendable () throws -> URL) { self.address = address; self.step = step }
 
     /// The folder to read, mounted now if it isn't.
     func folder() async throws -> URL {
         if let running { return try await running.value }
-        let address = address, user = user, password = password, point = point
+        let folder = address.folder, step = step
         let task = Task.detached {
-            try await withCheckedThrowingContinuation { (done: CheckedContinuation<URL, any Error>) in
-                DispatchQueue.global(qos: .utility).async {
-                    done.resume(with: Result { try Self.mount(address, user, password, at: point) })
-                }
+            let root = try await withCheckedThrowingContinuation { (done: CheckedContinuation<URL, any Error>) in
+                DispatchQueue.global(qos: .utility).async { done.resume(with: Result(catching: step)) }
             }
+            return folder.isEmpty ? root : root.appendingPathComponent(folder, isDirectory: true)
         }
         running = task
         defer { running = nil }
-        let root = try await task.value
-        return address.folder.isEmpty ? root : root.appendingPathComponent(address.folder, isDirectory: true)
+        return try await task.value
     }
 
     private static func mount(_ address: Address, _ user: String, _ password: String, at point: URL) throws -> URL {
