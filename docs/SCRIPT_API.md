@@ -262,7 +262,7 @@ aroha.pages.add({ id: "week", title: "时间表", symbol: "calendar" }, async (p
 
 | `type` | 样子 | 字段 |
 |---|---|---|
-| `column` | 从上往下排 | `children`。`gap` 间距，默认 8。`align`：`start`（默认）`center` `end` |
+| `column` | 从上往下排 | `children`。`gap` 间距，默认 8。`align`：`start`（默认）`center` `end`，设了 `width` 或 `grow` 时也决定内容靠哪边 |
 | `row` | 从左往右排 | `children`。`gap` 间距，默认 8。`align`：`top` `center`（默认）`bottom` `baseline`（文字底边对齐） |
 | `spacer` | 占满剩余空间，把两边推开 | 无 |
 | `divider` | 一条细线 | 无 |
@@ -276,6 +276,7 @@ aroha.pages.add({ id: "week", title: "时间表", symbol: "calendar" }, async (p
 | `week` | 一排日期 | `days`，每天是 `{ weekday, day, dots, today, past, onTap }` |
 | `bars` | 柱状图，占满宽度，最高的一根突出显示 | `values`，`null` 表示还没到。`labels` 每根下面的字。`height` 默认 132，范围 40–320 |
 | `clock` | 一圈 24 小时，0 点在上，看得多的时段突出显示 | `hours` 24 个数。`text` 中间的字。`caption` 它下面的小字 |
+| `scale` | 一条线上标出几个数值各在哪里，最低和最高的写上名称，占满宽度 | `values`。`labels` 每个数值的名称，`hints` 鼠标停在那一点上时显示的字，都和 `values` 一样多。`min` `max` 两端代表的数，默认 0 和 1 |
 | `progress` | 细进度条，占满宽度 | `value`，0–1。`track` 画出还没完成的部分 |
 | `empty` | 没有内容时的提示，居中 | `symbol` `title` `text`。`children` 排在文字下面，如按钮 |
 
@@ -283,7 +284,7 @@ aroha.pages.add({ id: "week", title: "时间表", symbol: "calendar" }, async (p
 
 | 字段 | 值 |
 |---|---|
-| `style` | `number` 特大数字，`heading` 小标题，`body` 正文（默认），`label` 较小，`small` 最小 |
+| `style` | `number` 特大数字，`title` 大号，`heading` 小标题，`body` 正文（默认），`label` 较小，`small` 最小 |
 | `tone` | `primary`（默认）`secondary` `tertiary`，依次变淡 |
 
 `button` 的样式：
@@ -306,7 +307,7 @@ aroha.pages.add({ id: "week", title: "时间表", symbol: "calendar" }, async (p
 | `width` | 固定宽度，8–1600 |
 | `grow` | 占满这一行剩下的宽度 |
 | `dim` | 变淡。海报的 `badge` 不变淡 |
-| `label` | 朗读用的说明。图表、图片、只有图标的按钮和整块可点的零件要写 |
+| `label` | 朗读用的说明，可点的零件和文字在鼠标停留时也会显示。图表、图片、只有图标的按钮和整块可点的零件要写 |
 | `onTap` | 点击时调用，整块都能点 |
 
 尺寸的单位是点，不是像素。超出范围的尺寸按最近的边界算。
@@ -327,7 +328,7 @@ aroha.pages.add({ id: "week", title: "时间表", symbol: "calendar" }, async (p
 
 | 项目 | 上限 |
 |---|---|
-| 零件 | 3,000 个。`values` `labels` `hours` `days` `options` 里的每一项也算一个 |
+| 零件 | 3,000 个。`values` `labels` `hints` `hours` `days` `options` 里的每一项也算一个 |
 | 嵌套 | 20 层 |
 | 整页 | 1 MiB，按转成 JSON 后的大小算 |
 | 每段文字 | 500 字，并且不超过 2,000 个 Unicode 码位（防止一个字上叠加大量符号） |

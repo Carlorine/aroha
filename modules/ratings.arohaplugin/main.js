@@ -76,69 +76,76 @@ const open = (w) => aroha.open({ subject: w.id, url: `https://bgm.tv/subject/${w
 const count = (n) => (n >= 10000 ? `${(n / 10000).toFixed(n >= 100000 ? 0 : 1)} 万` : String(n));
 const own = ({ max }, [value]) => (max === 10 ? value.toFixed(1) : String(value));
 
-function facts(w) {
+/** `year` 是这张榜单的年份。作品不是那一年的（元旦前一天开播），就把年份写出来。 */
+function facts(w, year) {
   const [y, m, d] = w.date.split("-").map(Number);
-  const when = mode === "top" ? String(y) : mode === "year" ? `${m} 月` : `${m} 月 ${d} 日`;
+  const when = mode === "top" ? String(y) : `${y === Number(year) ? "" : `${y} 年 `}${m} 月${mode === "year" ? "" : ` ${d} 日`}`;
   return [w.type, when, w.eps && `${w.eps} 集`].filter(Boolean).join(" · ");
 }
 
 /** 排序用的分数，写出来就是主要的那一个。 */
-const main = () => (sort === "apart" ? { key: "apart", name: "差距", of: (w) => w.apart?.toFixed(1) }
+const main = () => (sort === "apart" ? { key: "apart", name: "换算后差距", of: (w) => w.apart?.toFixed(1) }
   : { key: "total", name: "综合", of: (w) => w.total?.toFixed(1) });
 const people = (n) => `${count(n)} 人`;
 
-const spoken = (w, place) => [`第 ${place} 名`, w.title, main().of(w) && `${main().name} ${main().of(w)}`,
-  ...index.sources.filter((s) => w.scores[s.id]).map((s) => `${s.name} ${own(s, w.scores[s.id])}，${people(w.scores[s.id][1])}`)].filter(Boolean).join("，");
+const isMain = (key) => key === sort;
+/** 有分数，但评分人数太少，没有计入综合和差距。 */
+const isThin = (w, key) => w.scores[key] !== undefined && w.common[key] === undefined;
+const THIN = "评分人数太少，未计入";
+const tone = (key) => (isMain(key) ? "primary" : "secondary");
+const note = (w, key) => (isThin(w, key) ? { label: THIN, dim: true } : {});
 
-/** 只在看分歧时画：换算到同一把尺子以后，几家各在哪里。评分人数不够的不算分歧，也不画。 */
+const spoken = (w, place) => [`第 ${place} 名`, w.title, main().of(w) && `${main().name} ${main().of(w)}`,
+  ...index.sources.filter((s) => w.scores[s.id]).map((s) => [`${s.name} ${own(s, w.scores[s.id])}`, people(w.scores[s.id][1]), isThin(w, s.id) && THIN].filter(Boolean).join("，"))].filter(Boolean).join("，");
+
+/** 只在看分歧时画：换算到同一把尺子以后，几家各在哪里。 */
 function scale(w, more) {
-  const list = index.sources.filter((s) => w.common[s.id] !== undefined && w.scores[s.id][1] >= s.firm);
-  return { type: "scale", min: LOW, max: HIGH, values: list.map((s) => w.common[s.id]), labels: list.map((s) => s.name), ...more };
+  const list = index.sources.filter((s) => w.common[s.id] !== undefined);
+  return { type: "scale", min: LOW, max: HIGH, values: list.map((s) => w.common[s.id]), labels: list.map((s) => s.name),
+    hints: list.map((s) => `${s.name} ${own(s, w.scores[s.id])}`), ...more };
 }
 
-const isMain = (key) => key === sort;
-
-function leader(w, place, width, beside) {
+function leader(w, place, width, beside, year) {
   const first = main();
   const lines = [[first.key, first.name, first.of(w), null], ...index.sources.map((s) => [s.id, s.name, w.scores[s.id] && own(s, w.scores[s.id]), w.scores[s.id]?.[1]])]
     .filter(([, , value]) => value).map(([key, name, value, votes]) => ({ type: "row", gap: 6, align: "baseline", children: [
       text(name, "small", isMain(key) ? "primary" : "tertiary", { bold: isMain(key), lines: 1 }),
       votes && text(people(votes), "small", "tertiary", { lines: 1 }), { type: "spacer" },
-      text(value, "heading", isMain(key) ? "primary" : "secondary")] }));
+      text(value, "heading", tone(key), note(w, key))] }));
   const words = { type: "column", gap: 10, ...(beside ? { grow: true } : { width }), children: [
     { type: "column", gap: 3, children: [
       text(String(place), "number", "primary"),
       text(w.title, "heading", "primary", { lines: 2 }),
-      text(facts(w), "small", "tertiary", { lines: 1 })] },
+      text(facts(w, year), "small", "tertiary", { lines: 1 })] },
     sort === "apart" && scale(w), { type: "column", gap: 5, children: lines }] };
   return { type: beside ? "row" : "column", gap: beside ? 18 : 10, align: beside ? "top" : "start", width, label: spoken(w, place), onTap: () => open(w), children: [
     { type: "poster", image: w.image, width: beside ? Math.min(180, Math.floor(width * 0.44)) : width }, words] };
 }
 
-const COLUMN = 72;
-
-function table(list, from, width) {
+function table(list, from, width, year) {
   const wide = width >= 640, first = main(), sites = index.sources.filter((s) => list.some((w) => w.scores[s.id]));
   const columns = [[first.key, first.name], ...sites.map((s) => [s.id, s.name])];
-  const strip = sort === "apart" && width >= 880 ? Math.min(360, Math.floor((width - 120 - (COLUMN + 12) * columns.length) * 0.5)) : 0;
-  const tone = (key) => (isMain(key) ? "primary" : "secondary");
+  // 宽的时候数字列跟着变宽，不然片名和分数隔得太远。
+  const column = width >= 1100 ? Math.floor((width * 0.47) / columns.length) - 12 : 72;
+  const strip = sort === "apart" && width >= 880 ? Math.min(360, Math.floor((width - 120 - (column + 12) * columns.length) * 0.5)) : 0;
+  // 数字靠右，最后一列正好和页面右边对齐。
+  const right = (children) => ({ type: "column", gap: 0, width: column, align: "end", children });
   const head = wide && { type: "row", gap: 12, children: [{ type: "spacer" },
-    ...columns.map(([key, name]) => text(name, "small", isMain(key) ? "primary" : "tertiary", { width: COLUMN, lines: 1, bold: isMain(key) }))] };
+    ...columns.map(([key, name]) => right([text(name, "small", isMain(key) ? "primary" : "tertiary", { lines: 1, bold: isMain(key) })]))] };
   const cell = (w, key) => {
     const site = index.sources.find((s) => s.id === key), score = site ? w.scores[key] : first.of(w);
-    if (score === undefined) return text("–", "title", "tertiary", { width: COLUMN });
-    return { type: "column", gap: 0, width: COLUMN, children: [
-      text(site ? own(site, score) : score, "title", tone(key)), site && text(people(score[1]), "small", "tertiary", { lines: 1 })] };
+    if (score === undefined) return right([text("–", "title", "tertiary")]);
+    return right([text(site ? own(site, score) : score, "title", tone(key), note(w, key)), site && text(people(score[1]), "small", "tertiary", { lines: 1 })]);
   };
   // 窄窗口里各家排成一行小字，分数和人数都在。
   const small = (w) => ({ type: "row", gap: 14, children: index.sources.filter((s) => w.scores[s.id]).map((s) => ({ type: "column", gap: 1, children: [
-    text(`${s.name} ${own(s, w.scores[s.id])}`, "small", tone(s.id), { bold: isMain(s.id), lines: 1 }),
+    text(`${s.name} ${own(s, w.scores[s.id])}`, "small", tone(s.id), { bold: isMain(s.id), lines: 1, ...note(w, s.id) }),
     text(people(w.scores[s.id][1]), "small", "tertiary", { lines: 1 })] })) });
   const row = (w, i) => ({ type: "row", gap: 12, label: spoken(w, from + i), onTap: () => open(w), children: [
     text(String(from + i), "heading", "tertiary", { width: 32 }),
     { type: "poster", image: w.image, width: wide ? 44 : 56 },
     { type: "column", gap: wide ? 4 : 5, grow: true, children: [
-      text(w.title, "body", "primary", { bold: true, lines: 2 }), text(facts(w), "small", "tertiary", { lines: 1 }), !wide && small(w)] },
+      text(w.title, "body", "primary", { bold: true, lines: 2 }), text(facts(w, year), "small", "tertiary", { lines: 1 }), !wide && small(w)] },
     strip > 0 && scale(w, { width: strip }),
     wide ? columns.map(([key]) => cell(w, key)) : cell(w, sites.some((s) => s.id === sort) ? sort : first.key)] });
   return [head, { type: "column", gap: 18, children: list.map(row) }];
@@ -152,9 +159,9 @@ function board(page, now) {
   const visible = list.slice(0, Math.min(shown, LENGTH)), rest = Math.min(list.length, LENGTH) - visible.length;
   const missing = all.length - list.length;
   return [
-    { type: "row", gap: space, align: "top", children: visible.slice(0, 3).map((w, i) => leader(w, i + 1, column, beside)) },
+    { type: "row", gap: space, align: "top", children: visible.slice(0, 3).map((w, i) => leader(w, i + 1, column, beside, now.file)) },
     visible.length > 3 && { type: "divider" },
-    visible.length > 3 && table(visible.slice(3), 4, width),
+    visible.length > 3 && table(visible.slice(3), 4, width, now.file),
     rest > 0 && { type: "button", style: "more", symbol: "chevron.down", title: `还有 ${rest} 部`, onTap: () => { shown += STEP; page.redraw(); } },
     missing > 0 && rest === 0 && list.length <= LENGTH && text(`另有 ${missing} 部评分还不够`, "small", "tertiary"),
   ];

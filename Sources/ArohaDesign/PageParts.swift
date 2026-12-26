@@ -90,6 +90,7 @@ public struct PagePart: Decodable, Sendable {
     // scale
     public var min: Double?
     public var max: Double?
+    public var hints: [String]?
 
     /// What a script handed to `page.show`. Throws in words meant for the module's author.
     public static func decode(_ json: String) throws -> [PagePart] {
@@ -127,13 +128,13 @@ public struct PagePart: Decodable, Sendable {
 
     private func check(depth: Int, left: inout Int) throws {
         // In steps: Xcode 26.3 gives up on these sums as single expressions.
-        let counts: [Int?] = [values?.count, labels?.count, hours?.count, days?.count, options?.count]
+        let counts: [Int?] = [values?.count, labels?.count, hints?.count, hours?.count, days?.count, options?.count]
         left -= counts.reduce(1) { $0 + ($1 ?? 0) }
         guard left >= 0 else { throw PageError("页面零件超过 3000 个") }
         guard depth <= 20 else { throw PageError.depth }
         let own: [String?] = [id, text, label, title, caption, badge, symbol, selected]
         var words = own.compactMap(\.self)
-        words += labels ?? []
+        words += (labels ?? []) + (hints ?? [])
         for day in days ?? [] { words.append(day.weekday) }
         for option in options ?? [] { words += [option.value, option.label] }
         guard words.allSatisfy({ $0.fits(500) }) else { throw PageError("单段文字超过 500 字") }
@@ -307,6 +308,8 @@ private struct PagePartView: View {
             Button { send(action, nil) } label: { framed.contentShape(Rectangle()) }
                 .buttonStyle(CardButtonStyle())
                 .named(part.label)
+        } else if let label = part.label, part.type == "text" {
+            framed.named(label)
         } else if let label = part.label, part.type != "button" {
             // What a chart or a picture shows can only be read from its label. Controls inside stay reachable.
             framed
@@ -318,9 +321,11 @@ private struct PagePartView: View {
     }
 
     private var framed: some View {
-        content
-            .frame(width: part.width.map { $0.within(8...1600) }, alignment: .topLeading)
-            .frame(maxWidth: part.grow == true ? .infinity : nil, alignment: .topLeading)
+        // In a column wider than its content, `align` says where the content goes.
+        let side = Alignment(horizontal: part.type == "column" ? horizontal : .leading, vertical: .top)
+        return content
+            .frame(width: part.width.map { $0.within(8...1600) }, alignment: side)
+            .frame(maxWidth: part.grow == true ? .infinity : nil, alignment: side)
             // A poster dims its picture alone, so that the badge stays readable.
             .opacity(part.dim == true && part.type != "poster" ? 0.45 : 1)
     }
@@ -341,7 +346,7 @@ private struct PagePartView: View {
         case "bars": PageBars(values: part.values ?? [], labels: part.labels ?? [], height: (part.height ?? 132).within(40...320))
         case "clock": PageClock(hours: part.hours ?? [], text: part.text ?? "", caption: part.caption)
         case "progress": progress
-        case "scale": PageScale(values: (part.values ?? []).compactMap(\.self), labels: part.labels ?? [], from: part.min ?? 0, to: part.max ?? 1)
+        case "scale": PageScale(values: (part.values ?? []).compactMap(\.self), labels: part.labels ?? [], hints: part.hints ?? [], from: part.min ?? 0, to: part.max ?? 1)
         case "empty":
             // What the user can do about it goes right under the words.
             VStack(spacing: 10) {
@@ -652,6 +657,7 @@ private struct PageBars: View {
 private struct PageScale: View {
     let values: [Double]
     let labels: [String]
+    let hints: [String]
     let from: Double
     let to: Double
 
@@ -673,6 +679,7 @@ private struct PageScale: View {
                         Circle().fill(isEnd ? Theme.onBackground : Theme.background)
                             .overlay { if !isEnd { Circle().strokeBorder(Theme.onBackground, lineWidth: 2) } }
                             .frame(width: Self.dot, height: Self.dot)
+                            .help(hints.count == values.count ? hints[order[index]] : "")
                             .offset(x: places[index])
                     }
                 }
