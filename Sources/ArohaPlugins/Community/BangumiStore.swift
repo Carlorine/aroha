@@ -343,9 +343,9 @@ final class BangumiStore {
 
     /// Never apply an ambiguous legacy id to a second library whose item numbers happen to be the same.
     func legacySubject(_ place: WorkPlace) -> Int? {
-        guard let season = place.season,
+        guard ItemRef.isServer(place.server), let season = place.season,
               let id = legacyMap["\(place.series)#\(season)"] ?? (season == 1 ? legacyMap[place.series] : nil) else { return nil }
-        if ServerManager.shared.accounts.count > 1 {
+        if ServerManager.shared.accounts.count(where: { !$0.kind.isLibrary }) > 1 {
             let owners = Set(BangumiLibraryIndex.shared.entries.filter { $0.id == place.series }.compactMap(\.serverId))
             guard owners == [place.server] else { return nil }
         }
@@ -416,6 +416,8 @@ final class BangumiStore {
         guard s.season > 0 else { return nil }
         let store = WorkStore.shared, place = s.place
         if store.hasCorrection(place) { return match(s, episode: episode)?.subject }
+        // A library has matched its files by stricter rules, and what it left open is the user's to decide.
+        guard ItemRef.isServer(s.serverId) else { return match(s, episode: episode)?.subject }
         // Saved links first: when the server's id differs from one, the store keeps the saved one as a correction.
         takeOverLegacy(s)
         if s.season == 1 || s.seasonProvider == true, let id = s.bangumiId.flatMap({ Int($0) }), id > 0 {
