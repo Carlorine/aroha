@@ -29,7 +29,7 @@ flowchart TD
 
 | 模块 | 职责 |
 |---|---|
-| ArohaCore | 媒体模型、Emby / Jellyfin / Plex 客户端、账号、观看记录、缓存、设置、AI 服务、日志 |
+| ArohaCore | 媒体模型、Emby / Jellyfin / Plex 客户端、文件夹 / SMB / WebDAV 媒体库、账号、观看记录、缓存、设置、AI 服务、日志 |
 | ArohaDesign | 颜色与尺寸、通用组件、图片加载 |
 | CFFmpegSupport | 只有头文件，补上 FFmpeg 缺的声明，让 Swift 能直接调用它 |
 | ArohaPlayer | libmpv 封装、视频画面、播放状态、进度回报、读取字幕和对白。libmpv 只在自己的串行队列上调用，不占用主线程 |

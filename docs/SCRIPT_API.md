@@ -113,7 +113,7 @@ const list = await aroha.library.following();   // [{ subject: 554779, title: "�
 const seen = await aroha.library.watched([554779, 568244]);   // { "554779": [1, 2, 3], "568244": [] }
 ```
 
-参数是 Bangumi 条目编号的数组，最多 200 个，写错时 Promise 失败。返回的集号是条目里的第几集，从 1 数，由小到大。在哪里看过都算：任何一台媒体服务器、下载好的文件，或 Bangumi 上标记过。后来手动改成没看过的不算。
+参数是 Bangumi 条目编号的数组，最多 200 个，写错时 Promise 失败。返回的集号是条目里的第几集，从 1 数，由小到大。在哪里看过都算：任何一台媒体服务器、用户自己添加的文件夹、下载好的文件，或 Bangumi 上标记过。后来手动改成没看过的不算。
 
 ### 观看统计
 
@@ -176,7 +176,7 @@ const r = await aroha.fetch(url, { method: "POST", headers: { "X-Key": "…" }, 
 | `nearlyFinished` | 播到 90% | 影片信息、`position` |
 | `ended` | 结束或停止 | 影片信息、`position` `completed` |
 
-影片信息有 `title`、`subtitle` 和 `item`。`item` 含 `serverId` `id` `kind` `title` `providerIds`，剧集另有 `seriesTitle` `season` `episode`，还可能有 `year` `originalTitle` `runtime`。没有的字段会省略。不是从媒体服务器播放时没有 `item`，改为 `file`，即本地路径或网址。
+影片信息有 `title`、`subtitle` 和 `item`。`item` 含 `serverId` `id` `kind` `title` `providerIds`，剧集另有 `seriesTitle` `season` `episode`，还可能有 `year` `originalTitle` `runtime`。没有的字段会省略。不是从媒体库播放、而是直接打开视频时没有 `item`，改为 `file`，即本地路径或网址。
 
 新一集开始时清掉上一集的状态。加载失败时可能没有 `started`。
 
