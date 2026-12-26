@@ -45,6 +45,19 @@ import Testing
         ])
     }
 
+    @Test func stripsCommentsAfterAnUnquotedApostrophe() {
+        let config = """
+        osd-msg1=It's on # note
+        title = Say "hi" # note
+        sub-font = 'It' # note
+        """
+        #expect(parse(config) == [
+            ["osd-msg1", "It's on"],
+            ["title", "Say \"hi\""],
+            ["sub-font", "It"],
+        ])
+    }
+
     @Test func handlesStandardCommentsFlagsAndProfiles() {
         let config = """
         # Full-line comment

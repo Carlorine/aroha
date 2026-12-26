@@ -1006,23 +1006,29 @@ enum MpvUserConfig {
         }
     }
 
-    /// Strips a `#` comment outside `"..."` and `'...'` quotes so quoted values like `sub-color="#FFFFFF"` survive.
+    /// Strips a `#` comment, but not from a value in quotes, so that `sub-color="#FFFFFF"` survives. Quotes count only
+    /// at the start of the value: the apostrophe in `osd-msg1=It's on # note` opens nothing.
     private static func stripComment(_ line: String) -> String {
         var quote: Character?
         var escaped = false
+        var seenEquals = false, startsValue = false
         for index in line.indices {
             let ch = line[index]
             if escaped {
                 escaped = false
-                continue
-            }
-            if let q = quote {
+            } else if let q = quote {
                 if q == "\"", ch == "\\" { escaped = true }
                 else if ch == q { quote = nil }
-            } else if ch == "\"" || ch == "'" {
-                quote = ch
             } else if ch == "#" {
                 return String(line[..<index])
+            } else if startsValue, ch == "\"" || ch == "'" {
+                quote = ch
+                startsValue = false
+            } else if ch == "=", !seenEquals {
+                seenEquals = true
+                startsValue = true
+            } else if !ch.isWhitespace {
+                startsValue = false
             }
         }
         return line
