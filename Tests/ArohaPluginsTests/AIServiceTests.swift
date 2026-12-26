@@ -50,10 +50,12 @@ import Testing
         settings.chatModel = "m"
         #expect(settings.endpoint(.chat)?.base.absoluteString == AISettings.defaultAddress)
         #expect(settings.endpoint(.speech)?.model == "whisper-1")
+        #expect(settings.knownSpeechModel == "whisper-1")
         // Another service may have no speech recognition at all, and one at home needs no key.
         settings.address = "localhost:1234"
         settings.key = nil
         #expect(settings.endpoint(.chat) != nil && settings.endpoint(.speech) == nil)
+        #expect(settings.knownSpeechModel == nil)
         settings.speechModel = "large-v3"
         settings.separateSpeech = true
         settings.speechAddress = "https://speech.example.com"

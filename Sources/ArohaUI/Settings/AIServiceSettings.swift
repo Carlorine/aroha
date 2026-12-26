@@ -42,7 +42,7 @@ struct AIServiceSettings: View {
                 }
                 ArohaHairline()
                 field("语音识别", outcome: outcomes[.speech]) {
-                    TextField("语音识别模型", text: $settings.speechModel, prompt: Text(AISettings.defaultSpeechModel))
+                    TextField("语音识别模型", text: $settings.speechModel, prompt: Text(settings.knownSpeechModel ?? "模型名，如 whisper-large-v3"))
                 }
             }
 

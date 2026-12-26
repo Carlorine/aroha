@@ -59,11 +59,18 @@ public struct AISettings: Sendable, Equatable {
 
     public func isFilledIn(_ use: AIService.Use) -> Bool { endpoint(use) != nil }
 
+    private func service(_ use: AIService.Use) -> URL? {
+        let typed = (use == .speech && separateSpeech ? speechAddress : address).trimmingCharacters(in: .whitespacesAndNewlines)
+        return Self.base(typed.isEmpty ? Self.defaultAddress : typed)
+    }
+
+    /// The speech model that is used when none is typed in. nil: only the user knows what this service calls its own.
+    public var knownSpeechModel: String? { service(.speech)?.host == "api.openai.com" ? Self.defaultSpeechModel : nil }
+
     /// Where a request goes, nil while something is missing.
     func endpoint(_ use: AIService.Use) -> AIEndpoint? {
+        guard let base = service(use) else { return nil }
         let own = use == .speech && separateSpeech
-        let typed = (own ? speechAddress : address).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let base = Self.base(typed.isEmpty ? Self.defaultAddress : typed) else { return nil }
         let isOpenAI = base.host == "api.openai.com"
         let key = (own ? speechKey : key).flatMap { $0.isEmpty ? nil : $0 }
         // A service at home often has none.
@@ -71,7 +78,7 @@ public struct AISettings: Sendable, Equatable {
         // It becomes a header.
         if let key, !key.utf8.allSatisfy({ (0x21...0x7E).contains($0) }) { return nil }
         var model = (use == .chat ? chatModel : speechModel).trimmingCharacters(in: .whitespacesAndNewlines)
-        if model.isEmpty, use == .speech, isOpenAI { model = Self.defaultSpeechModel }
+        if model.isEmpty, use == .speech { model = knownSpeechModel ?? "" }
         return model.isEmpty ? nil : AIEndpoint(base: base, key: key, model: model)
     }
 
