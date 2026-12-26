@@ -76,12 +76,12 @@ private extension Site {
     let catalog: PluginCatalog
     let marker: URL
 
-    init(_ root: URL, site: Site = Site(), version: String? = "2.1.0") {
+    init(_ root: URL, site: Site = Site(), version: String? = "2.1.0", host: PluginHost? = nil) {
         self.site = site
         self.root = root
         marker = root.deletingLastPathComponent().appendingPathComponent("starting")
-        host = PluginHost(startMarker: marker)
-        catalog = PluginCatalog(host: host, root: root, app: AppInfo(platform: "macos", version: version), download: site.download)
+        self.host = host ?? PluginHost(startMarker: marker)
+        catalog = PluginCatalog(host: self.host, root: root, app: AppInfo(platform: "macos", version: version), download: site.download)
         if site[officialPath] == nil { site.publish(officialPath, []) }
     }
 
@@ -189,7 +189,7 @@ private extension Site {
         expect(plain == nil && host.isActive(one) && host.source(one) == nil, "an official module installs and starts")
 
         let consent = catalog.consent(for: first)
-        expect(consent?.isUpdate == false && consent?.hosts == ["api.example.com"], "a community install lists its sites")
+        expect(consent?.plugin.manifest.hosts == ["api.example.com"], "a community install lists its sites")
         let refused = await failure { try await catalog.install(first) }
         expect(refused == .consent && !fm.fileExists(atPath: bench.folder(two).path), "without consent nothing is installed")
         site.publish(communityPath, [.community(manifest(two, "1.0", hosts), stars: 99)])
@@ -204,20 +204,16 @@ private extension Site {
         host.setEnabled(two, false)
         while host.isActive(two) { await Task.yield() }
         let same = catalog.community[0]
-        expect(catalog.status(same) == .update && catalog.consent(for: same) == nil, "an update with the same sites asks nothing")
+        expect(catalog.status(same) == .update && catalog.consent(for: same) == nil, "an update asks nothing")
         let updated = await failure { try await catalog.install(same) }
         expect(updated == nil && host.manifest(two)?.version == "1.1" && !host.isActive(two), "an update keeps the switch off")
 
         let more = hosts.merging(["hosts": ["api.example.com", "b.example.com"]]) { $1 }
         site.publish(communityPath, [.community(manifest(two, "1.2", more), commit: "c")])
         await catalog.refresh()
-        let wider = catalog.community[0], added = catalog.consent(for: wider)
-        expect(added?.isUpdate == true && added?.hosts == ["b.example.com"], "an update names only the new site")
-        let silent = await failure { try await catalog.install(wider) }
-        let stale = await failure { try await catalog.install(wider, consent: consent) }
-        expect(silent == .consent && stale == .consent && host.manifest(two)?.version == "1.1", "it needs its own consent")
-        let widened = await failure { try await catalog.install(wider, consent: added) }
-        expect(widened == nil && host.manifest(two)?.version == "1.2", "and installs with it")
+        let wider = catalog.community[0]
+        let widened = await failure { try await catalog.install(wider) }
+        expect(widened == nil && host.manifest(two)?.version == "1.2", "a new site needs no consent either")
 
         site.publish(communityPath, [.community(manifest(two, "9.0", more), repoId: 8, commit: "d")])
         await catalog.refresh()
@@ -258,26 +254,87 @@ private extension Site {
         let checksum = await failure { try await bench.install(prefix + "sha") }
         expect(checksum == .checksum && !fm.fileExists(atPath: bench.folder(prefix + "sha").path), "a wrong SHA-256 writes nothing")
 
-        // A program is asked for like a site, but only when an update brings it.
         let four = prefix + "service"
         site.publish(officialPath, [.official(manifest(four))])
         let before = await failure { try await bench.install(four) }
         let runs = ["requires": ["service"], "service": "ani-rss"] as [String: Any]
-        site.publish(officialPath, [.official(manifest(four, "1.1", runs)), .official(manifest(prefix + "fresh", "1.0", runs))])
+        site.publish(officialPath, [.official(manifest(four, "1.1", runs))])
         await catalog.refresh()
-        if let next = catalog.plugins.first(where: { $0.id == four }), let fresh = catalog.plugins.first(where: { $0.id == prefix + "fresh" }) {
-            let asked = catalog.consent(for: next)
-            expect(before == nil && asked?.isUpdate == true && asked?.service == "ani-rss" && asked?.hosts == [] && asked?.access == [],
-                   "an update that runs a program asks for it")
-            let silent = await failure { try await catalog.install(next) }
-            let partial = await failure {
-                try await catalog.install(next, consent: InstallConsent(plugin: next, isUpdate: true, hosts: [], access: []))
-            }
-            expect(silent == .consent && partial == .consent && host.manifest(four)?.version == "1.0", "and is not installed without a yes to it")
-            expect(catalog.consent(for: fresh) == nil, "a new official module with a program asks nothing")
-        } else {
-            expect(false, "official modules with a program are listed")
-        }
+        await catalog.updateInstalled()
+        expect(before == nil && host.manifest(four)?.service == "ani-rss", "an update that runs a program installs by itself")
+    }
+
+    // MARK: Updating by itself
+    do {
+        let one = prefix + "auto", two = prefix + "autobroken"
+        let bench = Bench(newRoot()), catalog = bench.catalog, site = bench.site, host = bench.host
+        let idle = await catalog.lookForUpdates()
+        expect(idle > 0 && site.requests(officialPath) == 0, "no catalog module, no request for updates")
+
+        let hosts = ["hosts": ["api.example.com"]]
+        site.publish(communityPath, [.community(manifest(one, "1.0", hosts))])
+        let first = await failure { try await bench.install(one) }
+        site.publish(officialPath, [.official(manifest(two))])
+        let second = await failure { try await bench.install(two) }
+        host.setEnabled(one, false)
+        while host.isActive(one) { await Task.yield() }
+        let more = ["hosts": ["api.example.com", "b.example.com"], "access": ["history"]]
+        site.publish(communityPath, [.community(manifest(one, "1.1", more), commit: "b")])
+        let bad = Listing.official(manifest(two, "1.1"), script: "throw new Error('x');")
+        site.publish(officialPath, [bad])
+        await catalog.refresh()
+        await catalog.updateInstalled()
+        expect(first == nil && second == nil && host.manifest(one)?.version == "1.1" && host.manifest(one)?.access == ["history"]
+                && !host.isSwitchedOn(one) && !host.isActive(one), "new sites and reads update silently, the switch stays off")
+        expect(host.manifest(two)?.version == "1.0" && host.isActive(two), "a failed start keeps the old version running")
+        expect(host.entries.map(\.id) == [one, two], "an update keeps the module's place in the list")
+        let script = "\(bad.entry["path"]!)/main.js"
+        let tried = site.requests(script)
+        await catalog.updateInstalled()
+        expect(site.requests(script) == tried, "and the same files are not tried again")
+
+        let good = Listing.official(manifest(two, "1.2"))
+        site.publish(officialPath, [good])
+        site[script] = offline
+        await catalog.refresh()
+        await catalog.updateInstalled()
+        let waiting = host.manifest(two)?.version
+        site[script] = .success(good.script)
+        await catalog.updateInstalled()
+        expect(waiting == "1.0" && host.manifest(two)?.version == "1.2", "other files are, and a network failure again next time")
+
+        let checked = bench.root.appendingPathComponent("checked").path
+        func longAgo() { try? fm.setAttributes([.modificationDate: Date.now.addingTimeInterval(-7 * 3600)], ofItemAtPath: checked) }
+        let lists = site.requests(officialPath)
+        let fresh = await catalog.lookForUpdates()
+        expect(fresh > 5 * 3600 && site.requests(officialPath) == lists, "fresh lists are not asked for again")
+        site.publish(officialPath, [.official(manifest(two, "1.3"))])
+        longAgo()
+        let due = await catalog.lookForUpdates()
+        expect(due > 5 * 3600 && site.requests(officialPath) == lists + 1 && host.manifest(two)?.version == "1.3",
+               "six hours later they are, and the update follows")
+        site[officialPath] = offline
+        longAgo()
+        let away = await catalog.lookForUpdates()
+        expect(away == 3600, "offline it looks again in an hour")
+        for id in [one, two] { host.deactivate(id) }
+
+        // A script with a request out, or one just answered, is not replaced.
+        let queue = prefix + "queue", rig = PageRig(), asking = Bench(newRoot(), host: rig.host)
+        let fetches = ["hosts": ["api.example.com"], "requires": ["fetch"]] as [String: Any]
+        asking.site.publish(officialPath, [.official(manifest(queue, "1.0", fetches), script: "aroha.fetch('https://api.example.com/q');")])
+        let started = await failure { try await asking.install(queue) }
+        asking.site.publish(officialPath, [.official(manifest(queue, "1.1", fetches))])
+        await asking.catalog.refresh()
+        await asking.catalog.updateInstalled()
+        let held = rig.host.manifest(queue)?.version
+        let running = rig.host.instance(ScriptPlugin.self, id: queue)
+        await settle { running?.lastRequestEnd != nil }
+        running?.lastRequestEnd = .now - .seconds(11)
+        await asking.catalog.updateInstalled()
+        expect(started == nil && held == "1.0" && rig.host.manifest(queue)?.version == "1.1",
+               "a request holds the update back, and it goes through afterwards")
+        rig.host.deactivate(queue)
     }
 
     // MARK: Packages written by apps that did not know `hosts`
@@ -347,7 +404,7 @@ private extension Site {
         await host.activate(id)
         expect(!host.isActive(id) && host.isSwitchedOn(id), "it cannot be switched on, the user's switch is untouched")
         host.uninstall(id)
-        let again = await failure { try await catalog.install(listed, consent: InstallConsent(plugin: listed, isUpdate: false, hosts: [], access: [])) }
+        let again = await failure { try await catalog.install(listed, consent: InstallConsent(plugin: listed)) }
         expect(catalog.community.isEmpty && again == .conflict, "it cannot be installed again")
 
         // Next launch, offline: the cached list applies before anything starts.

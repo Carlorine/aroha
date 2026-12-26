@@ -307,40 +307,31 @@ private func near(_ value: Any?, _ want: Double) -> Bool { abs(number(value) - w
     }
     let ask = catalog.consent(for: first)
     expect("an unofficial install asks with its sites and what it reads",
-           ask?.isUpdate == false && ask?.hosts == ["api.example.com"] && ask?.access == ["library"], "\(String(describing: ask?.access))")
+           ask?.plugin.manifest.hosts == ["api.example.com"] && ask?.plugin.manifest.access == ["library"],
+           "\(String(describing: ask?.plugin.manifest.access))")
     let none = await refusal(first, nil)
     expect("no consent, no install", none == .consent && host.manifest(first.id) == nil, "\(String(describing: none))")
     let agreed = await refusal(first, ask)
     expect("with consent it installs", agreed == nil && host.manifest(first.id)?.access == ["library"], "\(String(describing: agreed))")
 
     if let next = await publish("unofficial", "1.1", access: ["library", "history"], community: true) {
-        let added = catalog.consent(for: next)
-        expect("an update asks with only what is new", added?.isUpdate == true && added?.access == ["history"] && added?.hosts == [],
-               "\(String(describing: added?.access)) \(String(describing: added?.hosts))")
         let silent = await refusal(next, nil)
-        expect("an update without consent throws", silent == .consent, "\(String(describing: silent))")
-        let old = await refusal(next, ask)
-        expect("consent from an older version throws", old == .consent && host.manifest(next.id)?.version == "1.0", "\(String(describing: old))")
-        let done = await refusal(next, added)
-        expect("the agreed update installs", done == nil && host.manifest(next.id)?.access == ["library", "history"], "\(String(describing: done))")
+        expect("an update that reads more asks nothing", catalog.consent(for: next) == nil && silent == nil
+               && host.manifest(next.id)?.access == ["library", "history"], "\(String(describing: silent))")
     } else {
         expect("the update is listed", false, "missing")
     }
 
-    // Official modules never ask when new, but do when an update reads more.
+    // Official modules never ask.
     if let plain = await publish("official", "1.0", access: nil, community: false) {
         let done = await refusal(plain, nil)
         expect("an official install asks nothing", catalog.consent(for: plain) == nil && done == nil, "\(String(describing: done))")
         // What an app that did not know `access` left behind: the same version without it.
         if let same = await publish("official", "1.0", access: ["history"], community: false) {
             expect("the same version installed without access is an update", catalog.status(same) == .update, "\(catalog.status(same))")
-            let more = catalog.consent(for: same)
-            let silent = await refusal(same, nil)
-            expect("an official update that reads more asks", more?.isUpdate == true && more?.access == ["history"] && silent == .consent,
-                   "\(String(describing: more?.access)) \(String(describing: silent))")
-            let updated = await refusal(same, more)
-            expect("and then reads it", updated == nil && catalog.status(same) == .installed && host.manifest(same.id)?.access == ["history"],
-                   "\(String(describing: updated))")
+            await catalog.updateInstalled()
+            expect("and it reads it by itself", catalog.status(same) == .installed && host.manifest(same.id)?.access == ["history"],
+                   "\(catalog.status(same))")
         }
     } else {
         expect("the official module is listed", false, "\(catalog.error ?? "not there")")

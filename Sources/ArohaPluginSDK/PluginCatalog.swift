@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import ArohaCore
+import ArohaPlayer
 
 public enum CatalogStatus: Equatable, Sendable {
     case available, installed, update, conflict, unsupported
@@ -39,14 +40,9 @@ struct CatalogReceipt: Codable, Hashable, Sendable {
     let catalogSource: CatalogSource?
 }
 
-/// What the user has to agree to before `plugin` is installed.
+/// What the user has to agree to before an unofficial module is installed for the first time. Updates never ask.
 public struct InstallConsent: Identifiable, Hashable, Sendable {
     public let plugin: CatalogPlugin
-    public let isUpdate: Bool
-    /// Everything it can reach, read and run; for an update only what is new.
-    public let hosts: [String]
-    public let access: [String]
-    public var service: String?
     public var id: String { plugin.id }
 }
 
@@ -85,7 +81,15 @@ public final class PluginCatalog {
     @ObservationIgnored private var officialFeed: [CatalogPlugin] = []
     @ObservationIgnored private var communityFeed: [CatalogPlugin] = []
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
-    @ObservationIgnored private var takedownWatch: Task<Void, Never>?
+    @ObservationIgnored private var watch: Task<Void, Never>?
+    @ObservationIgnored private var updateTask: Task<Void, Never>?
+    /// Waits to try again what could not be replaced while it was in use.
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    /// SHA-256 of updates that are broken in themselves: the same files would fail the same way.
+    @ObservationIgnored private var broken: Set<String> = []
+    private static let updateInterval: TimeInterval = 6 * 3600
+    /// Its modification date is the last time both lists were fetched: restarting the app asks for nothing new.
+    private var checkedFile: URL { root.appendingPathComponent("checked") }
 
     // No public initializer: both the feed and every download are first-party only.
     init(host: PluginHost = .shared, root: URL = ScriptPlugins.catalogRoot, app: AppInfo = .current,
@@ -108,6 +112,10 @@ public final class PluginCatalog {
             async let unofficial: Void = self.loadCommunity()
             async let takedowns: Void = self.loadTakedowns()
             _ = await (official, unofficial, takedowns)
+            if self.error == nil && self.communityError == nil {
+                try? FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
+                try? Data().write(to: self.checkedFile)
+            }
         }
         refreshTask = task
         await task.value
@@ -161,17 +169,22 @@ public final class PluginCatalog {
             host.registerScript(package.manifest, at: folder, receipt: package.receipt)
         }
         host.stopFailedStart()
-        if host.entries.contains(where: { $0.receipt != nil }) { watchTakedowns() }
+        if host.entries.contains(where: { $0.receipt != nil }) { watchInstalled() }
     }
 
-    private func watchTakedowns() {
-        guard takedownWatch == nil else { return }
+    /// Keeps the takedown list and the installed modules current while the app is open.
+    private func watchInstalled() {
+        guard watch == nil else { return }
         let file = takedownFile
-        takedownWatch = Task.detached(priority: .utility) { [weak self] in
+        watch = Task.detached(priority: .utility) { [weak self] in
+            if let list = await file.checkIfDue() { await self?.apply(list) }
+            // Updates are no part of the launch.
+            try? await Task.sleep(for: .seconds(60))
             while !Task.isCancelled {
-                if let list = await file.checkIfDue() { await self?.apply(list) }
+                guard let next = await self?.lookForUpdates() else { return }
                 // Still due means offline: try again in an hour while the app stays open.
-                try? await Task.sleep(for: .seconds(max(file.wait, 3600)))
+                try? await Task.sleep(for: .seconds(min(max(file.wait, 3600), next)))
+                if let list = await file.checkIfDue() { await self?.apply(list) }
             }
         }
     }
@@ -180,6 +193,60 @@ public final class PluginCatalog {
         host.apply(list)
         updateLists()
     }
+
+    // MARK: Updates
+
+    /// One turn of the watch: fetches the lists when the last ones are old enough, then updates. Returns the seconds
+    /// until the next turn.
+    func lookForUpdates() async -> TimeInterval {
+        guard host.entries.contains(where: { $0.receipt != nil }) else { return Self.updateInterval }
+        func wait() -> TimeInterval { CatalogFiles.wait(after: checkedFile, every: Self.updateInterval) }
+        if wait() == 0 { await refresh() }
+        await updateInstalled()
+        let next = wait()
+        return next > 0 ? next : 3600
+    }
+
+    /// Updates every installed module the lists have something newer for, one after another and without asking.
+    public func updateInstalled() async {
+        if let updateTask { await updateTask.value; return }
+        let task = Task { @MainActor in
+            defer { self.updateTask = nil }
+            await self.performUpdates()
+        }
+        updateTask = task
+        await task.value
+    }
+
+    private func performUpdates() async {
+        var waiting = false
+        for plugin in plugins + community where status(plugin) == .update && !broken.contains(plugin.sha256) {
+            do {
+                guard !isInUse(plugin.id) else { throw InUse() }
+                try await install(plugin, consent: nil, unlessInUse: true)
+            } catch is InUse {
+                waiting = true
+            } catch {
+                // Whatever it was, the installed version stays. A wrong checksum is not remembered: while the site is
+                // being published the list can be ahead of the script, which the same sha256 then matches.
+                if let reason = error as? CatalogError, [.activation, .script, .limit, .invalid].contains(reason) {
+                    broken.insert(plugin.sha256)
+                }
+                Log.warn("plugins", "\(plugin.id) not updated: \(error.localizedDescription)")
+            }
+        }
+        guard waiting, retry == nil else { return }
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            self?.retry = nil
+            await self?.updateInstalled()
+        }
+    }
+
+    private struct InUse: Error {}
+
+    /// Replacing it now would interrupt playback, the page the user is looking at or what the script is in the middle of.
+    private func isInUse(_ id: String) -> Bool { PlayerModel.shared.isActive || host.isBusy(id) }
 
     // MARK: Install
 
@@ -193,7 +260,8 @@ public final class PluginCatalog {
         let new = plugin.manifest
         let entry = host.entries.first { $0.id == plugin.id }
         if let entry, !owns(plugin, entry) { return .conflict }
-        guard app.unsupportedReason(new) == nil else { return .unsupported }
+        // An installed module stays as it is when the listed version needs a newer app.
+        guard app.unsupportedReason(new) == nil else { return entry == nil ? .unsupported : .installed }
         guard let entry else { return .available }
         let local = entry.manifest
         // Whatever the versions say: the author of the unofficial one picks its number.
@@ -208,14 +276,7 @@ public final class PluginCatalog {
 
     /// nil: installs with one click.
     public func consent(for plugin: CatalogPlugin) -> InstallConsent? {
-        let hosts = plugin.manifest.hosts ?? [], access = plugin.manifest.access ?? []
-        guard let local = host.manifest(plugin.id) else {
-            return plugin.source == nil ? nil : InstallConsent(plugin: plugin, isUpdate: false, hosts: hosts, access: access)
-        }
-        let newHosts = hosts.filter { local.hosts?.contains($0) != true }, newAccess = access.filter { local.access?.contains($0) != true }
-        let service = plugin.manifest.service, newService = service == local.service ? nil : service
-        return newHosts.isEmpty && newAccess.isEmpty && newService == nil ? nil
-            : InstallConsent(plugin: plugin, isUpdate: true, hosts: newHosts, access: newAccess, service: newService)
+        plugin.source != nil && host.manifest(plugin.id) == nil ? InstallConsent(plugin: plugin) : nil
     }
 
     private func destination(_ plugin: CatalogPlugin) -> URL {
@@ -227,13 +288,13 @@ public final class PluginCatalog {
     }
 
     public func install(_ plugin: CatalogPlugin, consent: InstallConsent? = nil) async throws {
+        try await install(plugin, consent: consent, unlessInUse: false)
+    }
+
+    private func install(_ plugin: CatalogPlugin, consent: InstallConsent?, unlessInUse: Bool) async throws {
         let action = status(plugin)
         guard action == .available || action == .update, lists(plugin) else { throw CatalogError.conflict }
-        if let needed = self.consent(for: plugin) {
-            guard let consent, consent.plugin.isSame(plugin), consent.isUpdate == needed.isUpdate,
-                  Set(needed.hosts).isSubset(of: consent.hosts), Set(needed.access).isSubset(of: consent.access),
-                  needed.service == nil || needed.service == consent.service else { throw CatalogError.consent }
-        }
+        if self.consent(for: plugin) != nil, consent?.plugin.isSame(plugin) != true { throw CatalogError.consent }
         guard installing.insert(plugin.id).inserted else { throw CatalogError.conflict }
         defer { installing.remove(plugin.id) }
         let old = host.manifest(plugin.id)
@@ -245,6 +306,8 @@ public final class PluginCatalog {
         guard lists(plugin), status(plugin) == action, host.manifest(plugin.id) == old else {
             throw CatalogError.conflict
         }
+        // Playback may have started, or the page been opened, during the fetch.
+        if unlessInUse && isInUse(plugin.id) { throw InUse() }
         let enabled = old == nil || host.isSwitchedOn(plugin.id)
         do {
             try CatalogFiles.stage(plugin, data: data, into: destination(plugin), replacing: old) {
@@ -254,6 +317,6 @@ public final class PluginCatalog {
             if old != nil && enabled { await host.activate(plugin.id) }
             throw CatalogError.activation
         }
-        watchTakedowns()
+        watchInstalled()
     }
 }

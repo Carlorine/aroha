@@ -2,27 +2,22 @@ import SwiftUI
 import ArohaDesign
 import ArohaPluginSDK
 
-/// Asked before an unofficial module is installed, and before any update that reaches new sites, reads more or runs a program.
+/// Asked before an unofficial module is installed.
 struct InstallConsentSheet: View {
     let consent: InstallConsent
     let confirm: () -> Void
     let close: () -> Void
 
     private var manifest: PluginManifest { consent.plugin.manifest }
-    private var action: String { consent.isUpdate ? "更新" : "安装" }
 
-    /// What it reads can leave this Mac. Names what the rows above don't list.
+    /// What it reads can leave this Mac.
     private var warning: String? {
-        let hosts = manifest.hosts ?? [], access = manifest.access ?? []
-        guard !hosts.isEmpty, !access.isEmpty else { return nil }
-        let data = access.compactMap { ["library": "你在追的作品", "history": "你的观看记录"][$0] }.joined(separator: "和")
-        let sites = manifest.hostLabels(hosts).joined(separator: "、")
-        return "能把\(consent.access.count == access.count ? "这些内容" : data)发到\(consent.hosts.count == hosts.count ? "上面的网站" : " \(sites)")"
+        manifest.hosts?.isEmpty == false && manifest.access?.isEmpty == false ? "能把这些内容发到上面的网站" : nil
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SheetHeader(symbol: manifest.symbol, title: "\(action)「\(manifest.name)」", close: close)
+            SheetHeader(symbol: manifest.symbol, title: "安装「\(manifest.name)」", close: close)
             ArohaListBox {
                 if let repo = consent.plugin.source?.repo, let url = moduleHomepageURL("https://github.com/\(repo)") {
                     row("仓库") {
@@ -30,18 +25,13 @@ struct InstallConsentSheet: View {
                     }
                     ArohaHairline()
                 }
-                if !consent.hosts.isEmpty || !consent.isUpdate {
-                    row(consent.isUpdate ? "新增访问" : "可访问") {
-                        list(consent.hosts.isEmpty ? ["不联网"] : manifest.hostLabels(consent.hosts))
-                    }
+                row("可访问") {
+                    let hosts = manifest.hosts ?? []
+                    list(hosts.isEmpty ? ["不联网"] : manifest.hostLabels(hosts))
                 }
-                if !consent.access.isEmpty {
-                    if !consent.hosts.isEmpty || !consent.isUpdate { ArohaHairline() }
-                    row(consent.isUpdate ? "新增读取" : "可读取") { list(manifest.accessLabels(consent.access)) }
-                }
-                if let service = consent.service {
-                    if !consent.hosts.isEmpty || !consent.access.isEmpty || !consent.isUpdate { ArohaHairline() }
-                    row(consent.isUpdate ? "新增运行" : "会运行") { list([manifest.serviceLabel(service)]) }
+                if let access = manifest.access, !access.isEmpty {
+                    ArohaHairline()
+                    row("可读取") { list(manifest.accessLabels(access)) }
                 }
             }
             if let warning {
@@ -58,7 +48,7 @@ struct InstallConsentSheet: View {
             HStack(spacing: 8) {
                 Spacer()
                 ArohaPill("取消", action: close)
-                AccentPill(action, action: confirm).keyboardShortcut(.defaultAction)
+                AccentPill("安装", action: confirm).keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)

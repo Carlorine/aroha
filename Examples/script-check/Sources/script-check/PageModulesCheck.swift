@@ -428,6 +428,9 @@ private func expected(_ records: [Watched], unit: String, back: Int) -> Expected
 
     try directory.publish(["schedule", "stats"], version: "1.0.1")
     await catalog.refresh()
+    let onScreen = ids.map(page)
+    await catalog.updateInstalled()
+    expect("a page on screen is not replaced", zip(ids.map(page), onScreen).allSatisfy { $0 === $1 })
     for entry in catalog.plugins {
         guard let old = page(entry.id) else { continue }
         let sidebar = host.sidebarPages.map(\.id)

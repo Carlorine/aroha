@@ -61,9 +61,6 @@ public struct PluginManifest: Codable, Sendable, Hashable, Identifiable {
     public func accessLabels(_ access: [String]) -> [String] {
         access.map { ["library": "能看到你在追的作品", "history": "能看到你的观看记录"][$0] ?? $0 }
     }
-
-    /// `service` in the words shown to the user.
-    public func serviceLabel(_ service: String) -> String { ["ani-rss": "下载番剧的程序"][service] ?? service }
 }
 
 /// One setting of a plugin's auto-generated config form.

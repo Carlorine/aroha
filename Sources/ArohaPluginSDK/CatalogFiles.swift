@@ -219,6 +219,15 @@ enum CatalogFiles {
         }
     }
 
+    /// Seconds until `interval` has passed since `file` was written, 0 when it has or there is no such file.
+    static func wait(after file: URL, every interval: TimeInterval) -> TimeInterval {
+        // A fresh URL: resource values are cached per instance.
+        guard let last = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.contentModificationDateKey])
+            .contentModificationDate else { return 0 }
+        let age = Date.now.timeIntervalSince(last)
+        return age < 0 ? 0 : max(0, interval - age)
+    }
+
     static func modules(in root: URL) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "arohaplugin" }

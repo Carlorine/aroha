@@ -29,13 +29,7 @@ struct TakedownFile: Sendable {
     }
 
     /// Seconds until the next check, 0 when one is due.
-    var wait: TimeInterval {
-        // A fresh URL: resource values are cached per instance.
-        guard let last = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.contentModificationDateKey])
-            .contentModificationDate else { return 0 }
-        let age = Date.now.timeIntervalSince(last)
-        return age < 0 ? 0 : max(0, Self.interval - age)
-    }
+    var wait: TimeInterval { CatalogFiles.wait(after: file, every: Self.interval) }
 
     /// The new list, or nil when no check is due, no catalog module is installed or the check failed.
     func checkIfDue() async -> [Takedown]? {

@@ -14,7 +14,7 @@ func moduleHomepageURL(_ raw: String?) -> URL? {
     return url
 }
 
-/// Installed modules stay local. Fetch the script directory only when Discover opens.
+/// Installed modules stay local. The lists are fetched when Discover opens.
 struct ModulesPage: View {
     @State private var tab = 0
     @State private var searchText = ""
@@ -137,7 +137,7 @@ struct ModulesPage: View {
         .onChange(of: AppState.shared.refreshTick) { if tab == 1 { refresh() } }
         .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
         .sheet(item: Binding(get: { configuring.map(IdBox.init) }, set: { configuring = $0?.id })) { box in
-            ModuleConfigSheet(pluginId: box.id, catalog: catalog) { configuring = nil }
+            ModuleConfigSheet(pluginId: box.id) { configuring = nil }
         }
         .sheet(item: $inspecting) { m in
             PlannedDetailSheet(manifest: m) { inspecting = nil }
@@ -151,7 +151,7 @@ struct ModulesPage: View {
         } else {
             LazyVGrid(columns: Self.columns, spacing: 12) {
                 ForEach(shown) { manifest in
-                    ModuleCard(manifest: manifest, catalog: catalog) { configuring = manifest.id }
+                    ModuleCard(manifest: manifest) { configuring = manifest.id }
                 }
             }
         }
@@ -240,6 +240,7 @@ struct ModulesPage: View {
         Task { @MainActor in
             guard !catalog.isLoading else { return }
             await catalog.refresh()
+            await catalog.updateInstalled()
         }
     }
 
@@ -356,7 +357,6 @@ private struct IdBox: Identifiable { let id: String }
 
 struct ModuleCard: View {
     let manifest: PluginManifest
-    let catalog: PluginCatalog
     let onConfigure: () -> Void
     @State private var hovering = false
 
@@ -365,7 +365,6 @@ struct ModuleCard: View {
         let host = PluginHost.shared
         let isOn = host.isEnabled(manifest.id)
         let active = host.isActive(manifest.id)
-        let busy = catalog.installing.contains(manifest.id)
         let takedown = host.takedown(manifest.id)
         let homepage = moduleHomepageURL(manifest.homepageURL)
         VStack(alignment: .leading, spacing: 11) {
@@ -400,7 +399,7 @@ struct ModuleCard: View {
                     .controlSize(.mini)
                     .labelsHidden()
                     .accessibilityLabel("启用\(manifest.name)")
-                    .disabled(busy || takedown != nil)
+                    .disabled(takedown != nil)
             }
             Text(takedown?.reason ?? manifest.summary)
                 .font(.system(size: 12))
@@ -409,12 +408,9 @@ struct ModuleCard: View {
                 .lineLimit(2, reservesSpace: true)
                 .help(takedown?.reason ?? "")
             HStack {
-                Text(busy ? "正在更新…" : takedown != nil ? "已下架" : (isOn ? (active ? "已启用" : "正在启用…") : "未启用"))
+                Text(takedown != nil ? "已下架" : (isOn ? (active ? "已启用" : "正在启用…") : "未启用"))
                     .font(.system(size: 11.5, weight: .medium))
                     .foregroundStyle(isOn ? Theme.secondaryText : Theme.tertiaryText)
-                if manifest.kind == .script {
-                    Text("v\(manifest.version)").font(.caption.monospacedDigit()).foregroundStyle(Theme.tertiaryText)
-                }
                 if host.source(manifest.id) != nil {
                     Text("非官方").font(.caption).foregroundStyle(Theme.tertiaryText)
                 }

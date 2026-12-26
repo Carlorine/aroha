@@ -28,8 +28,9 @@ struct CatalogCard: View {
                     .lineLimit(1)
                     .help(metadata(status))
                 Spacer(minLength: 0)
-                if busy {
-                    ProgressView(status == .update ? "正在更新…" : "正在安装…")
+                // An update of an installed module runs without a word.
+                if busy && status == .available {
+                    ProgressView("正在安装…")
                         .controlSize(.small)
                         .fixedSize()
                 } else {
@@ -64,18 +65,11 @@ struct CatalogCard: View {
     }
 
     private func metadata(_ status: CatalogStatus) -> String {
-        let version = "v\(manifest.version)"
-        if let local = host.manifest(plugin.id) {
-            if status == .installed { return "已安装 v\(local.version)" }
-            // An official module may replace an unofficial one of a higher version.
-            if status == .update, local.version.compare(manifest.version, options: .numeric) == .orderedAscending {
-                return "v\(local.version) → \(version)"
-            }
-        }
+        if status == .installed || status == .update { return "已安装" }
         // The author field is self-declared; the repository owner is not.
         let origin = plugin.source.map { [String($0.repo.prefix { $0 != "/" }), "★ \($0.stars)"] }
             ?? [manifest.author ?? "", manifest.category]
-        return (origin + [version]).filter { !$0.isEmpty }.joined(separator: " · ")
+        return origin.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     @ViewBuilder
@@ -87,13 +81,9 @@ struct CatalogCard: View {
         case .unsupported:
             Text(catalog.unsupportedReason(plugin) ?? "版本不兼容").font(.callout).foregroundStyle(Theme.tertiaryText)
         case .available:
-            installButton(updating: false)
+            installButton
         case .installed, .update:
-            if status == .update {
-                installButton(updating: true)
-            } else {
-                ArohaPill("配置", action: onConfigure)
-            }
+            ArohaPill("配置", action: onConfigure)
             Toggle("启用\(manifest.name)", isOn: Binding(
                 get: { host.isEnabled(plugin.id) },
                 set: { host.setEnabled(plugin.id, $0) }
@@ -118,21 +108,20 @@ struct CatalogCard: View {
         }
     }
 
-    private func installButton(updating: Bool) -> some View {
-        AccentPill(installError == nil ? (updating ? "更新" : "安装") : "重试") {
+    private var installButton: some View {
+        AccentPill(installError == nil ? "安装" : "重试") {
             installError = nil
             if let needed = catalog.consent(for: plugin) { consent = needed } else { install(plugin, consent: nil) }
         }
-        .help(updating ? "更新到 v\(manifest.version)，保留启用状态" : "安装并启用\(manifest.name)")
+        .help("安装并启用\(manifest.name)")
     }
 
     private func install(_ plugin: CatalogPlugin, consent: InstallConsent?) {
-        let updating = host.manifest(plugin.id) != nil
         Task { @MainActor in
             guard !catalog.installing.contains(plugin.id) else { return }
             do {
                 try await catalog.install(plugin, consent: consent)
-                host.toast = (updating ? "已更新" : "已安装") + "「\(plugin.manifest.name)」"
+                host.toast = "已安装「\(plugin.manifest.name)」"
             } catch {
                 installError = error.localizedDescription
             }

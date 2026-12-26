@@ -6,7 +6,6 @@ import ArohaPluginSDK
 /// A module's sheet: enable switch, then its own config view or a form built from `manifest.config`.
 struct ModuleConfigSheet: View {
     let pluginId: String
-    let catalog: PluginCatalog
     let close: () -> Void
     @State private var confirmUninstall = false
     @State private var uninstallFailed = false
@@ -14,7 +13,6 @@ struct ModuleConfigSheet: View {
     var body: some View {
         let _ = ThemeState.shared.accent
         let host = PluginHost.shared
-        let busy = catalog.installing.contains(pluginId)
         if let m = host.manifest(pluginId) {
             let isOn = host.isEnabled(pluginId)
             let takedown = host.takedown(pluginId)
@@ -32,9 +30,6 @@ struct ModuleConfigSheet: View {
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("启用\(m.name)").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.onBackground)
-                                if m.kind == .script {
-                                    Text("v\(m.version)").font(.caption.monospacedDigit()).foregroundStyle(Theme.tertiaryText)
-                                }
                                 Text(takedown.map { "已下架：\($0.reason)" } ?? m.summary)
                                     .font(.system(size: 12))
                                     .foregroundStyle(Theme.tertiaryText)
@@ -45,7 +40,7 @@ struct ModuleConfigSheet: View {
                                 .toggleStyle(.switch)
                                 .tint(Theme.accent)
                                 .labelsHidden()
-                                .disabled(busy || takedown != nil)
+                                .disabled(takedown != nil)
                         }
                         .padding(14)
                         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -90,7 +85,6 @@ struct ModuleConfigSheet: View {
                                 }
                                 Spacer()
                                 Button(role: .destructive) { confirmUninstall = true } label: { Label("卸载此插件", systemImage: "trash") }
-                                    .disabled(busy)
                             }
                         }
                     }

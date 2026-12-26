@@ -239,11 +239,12 @@ public final class PluginHost {
 
     /// A script plugin: a folder the user installed (no receipt) or a catalog package.
     func registerScript(_ manifest: PluginManifest, at folder: URL, receipt: CatalogReceipt?) {
-        entries.removeAll { $0.id == manifest.id }
-        entries.append(Entry(manifest: manifest, folder: folder, receipt: receipt, make: { [resolver, protocols, unowned self] in
+        let entry = Entry(manifest: manifest, folder: folder, receipt: receipt, make: { [resolver, protocols, unowned self] in
             ScriptPlugin(manifest: manifest, folder: folder, resolver: resolver, protocols: protocols,
                          usesService: allowsService(manifest, receipt))
-        }, config: nil))
+        }, config: nil)
+        // An update stays where the module was in the list.
+        if let index = entries.firstIndex(where: { $0.id == manifest.id }) { entries[index] = entry } else { entries.append(entry) }
     }
 
     public func manifest(_ id: String) -> PluginManifest? { entries.first { $0.id == id }?.manifest }
@@ -385,6 +386,12 @@ public final class PluginHost {
     /// The live instance of a plugin (for its own views to reach it). nil when off.
     public func instance<P: ArohaPlugin>(_ type: P.Type, id: String) -> P? { instances[id] as? P }
 
+    /// Is one of its module pages on screen, or its script still waiting for answers?
+    func isBusy(_ id: String) -> Bool {
+        guard let script = instances[id] as? ScriptPlugin else { return false }
+        return script.hasRecentRequests || script.pages.contains(where: \.isOpen)
+    }
+
     /// Removes a script plugin from disk (built-ins can only be switched off).
     @discardableResult public func uninstall(_ id: String) -> Bool {
         guard canUninstall(id), let folder = entries.first(where: { $0.id == id })?.folder else { return false }
@@ -413,8 +420,9 @@ public final class PluginHost {
             guard plugin.jsContext != nil, plugin.lastError == nil else {
                 context.tearDown()
                 plugin.deactivate()
-                entries.removeAll { $0.id == id }
-                if let old { entries.append(old) }
+                if let index = entries.firstIndex(where: { $0.id == id }) {
+                    if let old { entries[index] = old } else { entries.remove(at: index) }
+                }
                 throw CatalogError.activation
             }
             instances[id] = plugin

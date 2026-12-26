@@ -96,6 +96,11 @@ final class ScriptPlugin: ArohaPlugin {
     private(set) var trackProviders: [JSValue] = []
     private var timers: [Int: Task<Void, Never>] = [:]
     private var fetchTasks: [UUID: Task<Void, Never>] = [:]
+    /// When the latest of them ended.
+    var lastRequestEnd: ContinuousClock.Instant?
+    /// Requests are unanswered, or one only just was: a queue goes from one call to the next, and replacing the script
+    /// would drop the rest of it.
+    var hasRecentRequests: Bool { !fetchTasks.isEmpty || lastRequestEnd.map { $0.duration(to: .now) < .seconds(10) } == true }
     private var fetchSession: URLSession?
     /// For what the host draws. The script never sees it, so a cache shared by all modules tells it nothing.
     private var pictureSession: URLSession?
@@ -890,6 +895,7 @@ final class ScriptPlugin: ArohaPlugin {
             guard let self else { return }
             await work(self)
             self.fetchTasks.removeValue(forKey: token)
+            self.lastRequestEnd = .now
         }
     }
 
