@@ -42,7 +42,7 @@ flowchart TD
 
 片源有三类：媒体服务器、直接打开的视频，以及用文件夹、SMB 或 WebDAV 建的库。库在 Sources/ArohaCore/Library，和服务器一样是一个账号，界面都经 `MediaServerClient` 读取。
 
-读整条字幕和识别对白不经过 libmpv：ArohaPlayer 里的 `FilmSubtitles` 和 `FilmAudio` 用 FFmpeg 另开连接读影片。播放器缓冲不够时它们先停下，媒体服务器也不会多记一次播放。
+读整条字幕和识别对白不经过 libmpv：ArohaPlayer 里的 `FilmSubtitles` 和 `FilmAudio` 用 FFmpeg 另开连接读影片。播放器缓冲不够时它们先停下，另开的连接不带播放会话的编号，也不上报进度。
 
 AI 服务是 ArohaCore 里的 `AIService`，支持 OpenAI 和接口相同的服务。模块通过它提问，拿不到地址和密钥。
 
