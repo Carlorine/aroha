@@ -29,6 +29,7 @@
 | <img src="https://aroha.win/docs/screenshots/detail.webp" alt="作品详情页，按季选集"> | <img src="https://aroha.win/docs/screenshots/schedule.webp" alt="番剧时间表，按天列出更新的番"> |
 | 连接 Emby、Jellyfin 或 Plex，从上次停下的地方继续 | 每天更新什么一眼看到，突出你在追的 |
 
+- **媒体库**　没有媒体服务器，也能直接添加文件夹、SMB 和 WebDAV。
 - **播放**　支持 H.264、HEVC、AV1、HDR、ASS 特效字幕和双字幕。可以跳过片头片尾、自动连播。
 - **弹幕**　自动匹配剧集，避开字幕，也能手动换源。
 - **追番**　同步 Bangumi 进度，看完自动标记。
@@ -79,6 +80,7 @@ macOS 版下载文件名以 `-macOS-arm64.dmg` 结尾的安装包，打开后把
 | --- | --- |
 | [番剧时间表](modules/schedule.arohaplugin) | 从今天往下列出每天更新的番 |
 | [观看统计](modules/stats.arohaplugin) | 按周、月、年看自己的观看记录，可以生成分享图 |
+| [动画评分排行](modules/ratings.arohaplugin) | 对比各大评分网站对每季动画的打分 |
 | [自动追番](modules/anirss.arohaplugin) | 新一集出来就自动下载。下载时会同时上传给别人，退出 Aroha 就停 |
 | [字幕翻译](modules/subtitle-translate.arohaplugin) | 用你的 AI 服务把字幕翻译成别的语言，可以显示双语 |
 | [语音识别字幕](modules/speech-subtitles.arohaplugin) | 影片没有字幕时，用你的 AI 服务把对白识别成字幕 |
