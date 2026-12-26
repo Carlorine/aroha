@@ -173,13 +173,15 @@ public final class AIService: Sendable {
             if whole.isEmpty { return Transcript(segments: [], seconds: seconds) }
             throw AIProblem.noTimes
         }
-        let found = list.compactMap { entry -> Segment? in
+        let all = list.compactMap { entry -> Segment? in
             guard let start = (entry["start"] as? NSNumber)?.doubleValue, let end = (entry["end"] as? NSNumber)?.doubleValue,
-                  start.isFinite, end.isFinite, start >= 0, end > start, let text = entry["text"] as? String else { return nil }
+                  start.isFinite, end.isFinite, start >= 0, let text = entry["text"] as? String else { return nil }
             return Segment(start: start, end: end, text: text.trimmingCharacters(in: .whitespacesAndNewlines),
                            noSpeech: (entry["no_speech_prob"] as? NSNumber)?.doubleValue)
         }
-        if found.isEmpty, whole?.isEmpty == false { throw AIProblem.noTimes }
+        if all.isEmpty, whole?.isEmpty == false { throw AIProblem.noTimes }
+        let words = (object["words"] as? [[String: Any]] ?? []).compactMap(SpeechPauses.Word.init)
+        let found = SpeechPauses.split(all, at: words).filter { $0.end > $0.start }
         return Transcript(segments: found, seconds: seconds)
     }
 

@@ -221,6 +221,39 @@ import Testing
         #expect(web.requests.count == 2)
     }
 
+    /// `words`: text, start and end.
+    private func heard(_ text: String, _ start: Double, _ end: Double, noSpeech: Double = 0.1, _ words: [(String, Double, Double)]) throws -> [AIService.Segment] {
+        let answer: [String: Any] = ["text": text, "segments": [["start": start, "end": end, "text": text, "no_speech_prob": noSpeech]],
+                                     "words": words.map { ["word": $0.0, "start": $0.1, "end": $0.2] }]
+        return try AIService.transcript(JSONSerialization.data(withJSONObject: answer)).segments
+    }
+
+    /// As whisper answers: no gap between the words, one of them is stretched over the pause.
+    @Test func twoSentencesWithAPauseAreTwoLines() throws {
+        let japanese = try heard("何と書いてあった 「みんな無事」", 139.6, 148.5, [("何と", 139.6, 141.5), ("書いてあった", 141.5, 142.8), ("み", 142.8, 147.3), ("んな", 147.3, 147.5), ("無事", 147.5, 148.5)])
+        #expect(japanese == [.init(start: 139.6, end: 142, text: "何と書いてあった", noSpeech: 0.1), .init(start: 146.8, end: 148.5, text: "「みんな無事」", noSpeech: 0.1)])
+        let english = try heard("We're done. It's over now", 1, 9, [("We're", 1, 1.3), ("done", 1.3, 1.6), ("It's", 6, 6.3), ("over", 6.3, 6.6), ("now", 6.6, 9)])
+        #expect(english == [.init(start: 1, end: 1.6, text: "We're done.", noSpeech: 0.1), .init(start: 6, end: 9, text: "It's over now", noSpeech: 0.1)])
+    }
+
+    @Test func otherLinesStayWhole() throws {
+        // A word drawn out in the middle of a sentence, a short pause, one word at the end.
+        for (text, words) in [("I really want it", [("I", 0.0, 0.2), ("really", 0.2, 4), ("want", 4, 4.3), ("it", 4.3, 5)]),
+                              ("Tom, there she is", [("Tom", 0, 0.4), ("there", 1.5, 2), ("she", 2, 2.2), ("is", 2.2, 5)]),
+                              ("Maybe we can, too.", [("Maybe", 0, 0.4), ("we", 0.4, 0.8), ("can", 0.8, 1), ("too", 4, 5)]),
+                              // These words belong to something else.
+                              ("One. Two three", [("One", 0, 0.3), ("Four", 3, 3.3), ("three", 3.3, 5)])] {
+            #expect(try heard(text, 0, 5, words) == [.init(start: 0, end: 5, text: text, noSpeech: 0.1)], "\(text)")
+        }
+    }
+
+    /// Most of its words have no length, and the model doubts it itself. Nothing left is an empty answer, not a model without times.
+    @Test func linesNobodySaysAreLeftOut() throws {
+        let words = [("We", 0, 1.4), ("get", 1.4, 1.4), ("out", 1.4, 1.4), ("of", 1.4, 1.4), ("here", 1.4, 1.4)]
+        #expect(try heard("We get out of here", 0, 1.4, noSpeech: 0.8, words) == [])
+        #expect(try heard("We get out of here", 0, 1.4, noSpeech: 0.2, words).count == 1)
+    }
+
     @Test func aModelWithoutTimesIsRefused() async throws {
         for answer in [LocalWeb.Answer.json(["text": "一二"]), .json(["error": ["message": "response_format 'verbose_json' is not compatible"]], status: 400)] {
             let web = try await LocalWeb { _ in answer }
