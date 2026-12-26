@@ -1,22 +1,30 @@
 import Foundation
+import ArohaPlayer
 
 /// URLSession delegate (its own queue): moves finished files into place before the temp file vanishes, reports to the
 /// main actor through the closures.
 final class DownloadsSessionDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let lock = NSLock()
-    private var ids: [Int: (id: String, dest: URL)] = [:]
+    private var ids: [Int: (id: String, dest: URL, access: FilmAccess?)] = [:]
     private var lastReport: [Int: Date] = [:]
     private var moveErrors: [Int: String] = [:]
     var onProgress: (@Sendable (String, Int64, Int64) -> Void)?
     var onFinish: (@Sendable (String, String?, Data?) -> Void)?
 
-    func register(_ task: URLSessionTask, id: String, destination: URL) {
-        lock.lock(); ids[task.taskIdentifier] = (id, destination); lock.unlock()
+    /// `access` signs in where the film's server asks for it.
+    func register(_ task: URLSessionTask, id: String, destination: URL, access: FilmAccess?) {
+        lock.lock(); ids[task.taskIdentifier] = (id, destination, access); lock.unlock()
     }
 
-    private func entry(_ task: URLSessionTask) -> (id: String, dest: URL)? {
+    private func entry(_ task: URLSessionTask) -> (id: String, dest: URL, access: FilmAccess?)? {
         lock.lock(); defer { lock.unlock() }
         return ids[task.taskIdentifier]
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let answer = entry(task)?.access?.answer(challenge) ?? (.performDefaultHandling, nil)
+        completionHandler(answer.0, answer.1)
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,

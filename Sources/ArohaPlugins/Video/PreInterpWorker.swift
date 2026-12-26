@@ -3,6 +3,8 @@ import CoreMedia
 import CoreVideo
 import Foundation
 import os
+import ArohaCore
+import ArohaPlayer
 import VideoToolbox
 
 // MARK: - Offline Pre-Interpolation Pipeline Worker
@@ -44,8 +46,7 @@ enum PreInterpWorker {
     }
 
     static func process(
-        sourceURL: URL,
-        headers: [String: String],
+        source: PlaybackSource,
         targetFps: Int,
         workDir: URL,
         outputDir: URL,
@@ -62,8 +63,7 @@ enum PreInterpWorker {
 
         // 1. Download the original file (0.0 – 0.25); local files are read in place.
         let (downloadedURL, extHint) = try await fetchSource(
-            url: sourceURL,
-            headers: headers,
+            source,
             workDir: workDir
         ) { frac in
             throttle.report(frac * 0.25, "下载片源")
@@ -158,13 +158,15 @@ enum PreInterpWorker {
 
     private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
         let destURL: URL
+        let access: FilmAccess
         let onProgress: @Sendable (Double) -> Void
         private let lock = NSLock()
         private var continuation: CheckedContinuation<(URL, String?), Error>?
         private var finished = false
 
-        init(destURL: URL, onProgress: @escaping @Sendable (Double) -> Void, continuation: CheckedContinuation<(URL, String?), Error>) {
+        init(destURL: URL, access: FilmAccess, onProgress: @escaping @Sendable (Double) -> Void, continuation: CheckedContinuation<(URL, String?), Error>) {
             self.destURL = destURL
+            self.access = access
             self.onProgress = onProgress
             self.continuation = continuation
         }
@@ -176,6 +178,16 @@ enum PreInterpWorker {
             continuation = nil
             lock.unlock()
             cont.resume(with: result)
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            didReceive challenge: URLAuthenticationChallenge,
+            completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        ) {
+            let answer = access.answer(challenge)
+            completionHandler(answer.0, answer.1)
         }
 
         func urlSession(
@@ -215,27 +227,25 @@ enum PreInterpWorker {
         }
     }
 
-    private static func fetchSource(
-        url: URL,
-        headers: [String: String],
+    static func fetchSource(
+        _ source: PlaybackSource,
         workDir: URL,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws -> (URL, String?) {
-        if url.isFileURL { return (url, url.lastPathComponent) }
+        if source.url.isFileURL { return (source.url, source.url.lastPathComponent) }
         let destURL = workDir.appendingPathComponent("source.bin")
         try Task.checkCancellation()
-        return try await downloadOnce(url: url, headers: headers, destURL: destURL, onProgress: onProgress)
+        return try await downloadOnce(source, destURL: destURL, onProgress: onProgress)
     }
 
     private static func downloadOnce(
-        url: URL,
-        headers: [String: String],
+        _ source: PlaybackSource,
         destURL: URL,
         onProgress: @escaping @Sendable (Double) -> Void
     ) async throws -> (URL, String?) {
-        var req = URLRequest(url: url)
+        var req = URLRequest(url: source.url)
         req.timeoutInterval = 60
-        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        for (k, v) in source.headers { req.setValue(v, forHTTPHeaderField: k) }
 
         let state = OSAllocatedUnfairLock<(session: URLSession?, task: URLSessionDownloadTask?, cancelled: Bool)>(
             initialState: (nil, nil, false)
@@ -243,7 +253,7 @@ enum PreInterpWorker {
 
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (cont: CheckedContinuation<(URL, String?), Error>) in
-                let delegate = DownloadDelegate(destURL: destURL, onProgress: onProgress, continuation: cont)
+                let delegate = DownloadDelegate(destURL: destURL, access: FilmAccess(source), onProgress: onProgress, continuation: cont)
                 let cfg = URLSessionConfiguration.default
                 cfg.timeoutIntervalForRequest = 60
                 cfg.timeoutIntervalForResource = 60 * 60 * 6

@@ -25,7 +25,7 @@ final class DownloadsPlugin: BuiltinPlugin {
             return AnyView(DownloadsBadge(ref: item.ref))
         })
         context.add(ItemAction(id: "aroha.downloads.action") { item in
-            guard !item.isLocalShow else { return nil }
+            guard store.offers(item) else { return nil }
             switch item.kind {
             case .movie, .episode, .video, .musicVideo:
                 if let r = store.record(item.ref), r.state != .failed {
@@ -45,7 +45,7 @@ final class DownloadsPlugin: BuiltinPlugin {
 
         // Prefer the downloaded local copy while keeping full MediaItem metadata (Danmaku, Bangumi, Quality all work offline).
         rewriterId = context.player.addRequestRewriter { request in
-            Self.rewrite(request)
+            Self.rewrite(request, store)
         }
 
         store.startQueued()
@@ -58,10 +58,11 @@ final class DownloadsPlugin: BuiltinPlugin {
         DownloadsStore.shared.suspendAll()
     }
 
-    private static func rewrite(_ request: PlaybackRequest) -> PlaybackRequest? {
-        guard !request.url.isFileURL,
-              let item = request.item,
-              let record = DownloadsStore.shared.record(item.ref),
+    /// Only what comes from the item's source: a share's file has an address on this Mac too, and so has a copy that
+    /// another module already chose.
+    static func rewrite(_ request: PlaybackRequest, _ store: DownloadsStore) -> PlaybackRequest? {
+        guard let item = request.item, request.url == request.source?.url,
+              let record = store.record(item.ref),
               record.state == .done,
               FileManager.default.fileExists(atPath: record.fileURL.path) else { return nil }
         var r = request

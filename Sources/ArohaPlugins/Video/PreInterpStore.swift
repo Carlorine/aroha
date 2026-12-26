@@ -219,7 +219,7 @@ final class PreInterpStore {
             let stem = PreInterpPaths.sanitizedFileStem("\(job.key)_\(job.fps)fps")
             let key = job.key
             let finalURL = try await PreInterpWorker.process(
-                sourceURL: source.url, headers: source.headers, targetFps: job.fps,
+                source: source, targetFps: job.fps,
                 workDir: workDir, outputDir: PreInterpPaths.cacheDir, fileStem: stem
             ) { [weak self] progress, stage in
                 Task { @MainActor [weak self] in

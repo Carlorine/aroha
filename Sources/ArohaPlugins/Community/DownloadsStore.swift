@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import ArohaCore
+import ArohaPlayer
 import ArohaPluginSDK
 
 /// One downloaded (or downloading) movie / episode.
@@ -24,8 +25,8 @@ struct DownloadRecord: Codable, Identifiable, Hashable {
     var progress: Double { total > 0 ? min(1, Double(received) / Double(total)) : 0 }
 }
 
-/// Offline downloads: the server's playback URL + headers fetched with background-friendly `URLSession` download tasks,
-/// resumable (pause, app quit, network loss keep resume data). Index in the plugin data folder (`downloads.json`).
+/// Offline downloads: what the item's source plays, fetched with `URLSession` download tasks (they copy files of a share
+/// too), resumable (pause, app quit, network loss keep resume data). Index in the plugin data folder (`downloads.json`).
 @MainActor @Observable
 final class DownloadsStore {
     static let pluginId = "aroha.downloads"
@@ -39,10 +40,26 @@ final class DownloadsStore {
     @ObservationIgnored private var session: URLSession?
     @ObservationIgnored private let delegate = DownloadsSessionDelegate()
     @ObservationIgnored private var lastSave = Date.distantPast
+    /// Resume data that is not written down, see `keepsOnDisk`.
+    @ObservationIgnored private var held: [String: Data] = [:]
 
-    private init() {}
+    @ObservationIgnored private let dataFolder: URL
+    @ObservationIgnored private let ownFolder: URL?
+    @ObservationIgnored private let client: @MainActor (String) -> (any MediaServerClient)?
 
-    private var dataFolder: URL { ArohaPaths.pluginData(Self.pluginId) }
+    /// Other folders and other servers in a test.
+    init(dataFolder: URL = ArohaPaths.pluginData(DownloadsStore.pluginId), files: URL? = nil,
+         client: @escaping @MainActor (String) -> (any MediaServerClient)? = { ServerManager.shared.client($0) }) {
+        self.dataFolder = dataFolder
+        ownFolder = files
+        self.client = client
+    }
+
+    /// What is on this Mac anyway needs no second copy.
+    func offers(_ item: MediaItem) -> Bool {
+        !item.isLocalShow && client(item.ref.serverId)?.account.kind != .folder
+    }
+
     private var indexURL: URL { dataFolder.appendingPathComponent("downloads.json") }
     private func resumeURL(_ id: String) -> URL {
         ArohaPaths.ensure(dataFolder.appendingPathComponent("resume", isDirectory: true))
@@ -56,6 +73,7 @@ final class DownloadsStore {
     }
 
     var folderURL: URL {
+        if let ownFolder { return ownFolder }
         if location == "plugin" { return ArohaPaths.ensure(dataFolder.appendingPathComponent("Files", isDirectory: true)) }
         let movies = FileManager.default.urls(for: .moviesDirectory, in: .userDomainMask)[0]
         return ArohaPaths.ensure(movies.appendingPathComponent("Aroha", isDirectory: true))
@@ -98,7 +116,7 @@ final class DownloadsStore {
 
     /// Every episode of a season / series.
     func enqueueAll(of item: MediaItem) async -> String {
-        guard let client = ServerManager.shared.client(item.ref.serverId) else { return "服务器未登录" }
+        guard let client = self.client(item.ref.serverId) else { return "服务器未登录" }
         do {
             let eps = item.kind == .season
                 ? try await client.episodes(seriesId: item.seriesId ?? item.parentId ?? "", seasonId: item.ref.itemId)
@@ -112,10 +130,7 @@ final class DownloadsStore {
 
     func pause(_ id: String) {
         guard let i = records.firstIndex(where: { $0.id == id }) else { return }
-        if let t = tasks.removeValue(forKey: id) {
-            let url = resumeURL(id)
-            t.cancel(byProducingResumeData: { data in if let data { try? data.write(to: url) } })
-        }
+        if let t = tasks.removeValue(forKey: id) { stop(t, id) }
         records[i].state = .paused
         save()
         pump()
@@ -136,6 +151,7 @@ final class DownloadsStore {
             try? FileManager.default.removeItem(at: r.fileURL)
         }
         try? FileManager.default.removeItem(at: resumeURL(id))
+        held[id] = nil
         records.removeAll { $0.id == id }
         save()
         pump()
@@ -143,10 +159,7 @@ final class DownloadsStore {
 
     /// Plugin switched off: pause what runs (resume data kept), drop the session.
     func suspendAll() {
-        for (id, t) in tasks {
-            let url = resumeURL(id)
-            t.cancel(byProducingResumeData: { data in if let data { try? data.write(to: url) } })
-        }
+        for (id, t) in tasks { stop(t, id) }
         tasks = [:]
         // Carried on when the plugin is switched on again.
         for i in records.indices where records[i].state == .downloading { records[i].state = .queued }
@@ -168,11 +181,11 @@ final class DownloadsStore {
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 7 * 24 * 3600
         config.httpMaximumConnectionsPerHost = Self.maxConcurrent
-        delegate.onProgress = { id, received, total in
-            Task { @MainActor in DownloadsStore.shared.progress(id, received, total) }
+        delegate.onProgress = { [weak self] id, received, total in
+            Task { @MainActor in self?.progress(id, received, total) }
         }
-        delegate.onFinish = { id, error, resumeData in
-            Task { @MainActor in DownloadsStore.shared.finished(id, error: error, resumeData: resumeData) }
+        delegate.onFinish = { [weak self] id, error, resumeData in
+            Task { @MainActor in self?.finished(id, error: error, resumeData: resumeData) }
         }
         let s = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         session = s
@@ -192,38 +205,69 @@ final class DownloadsStore {
         let id = r.id
         let dest = r.fileURL
         try? FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let resume = resumeURL(id)
-        if let data = try? Data(contentsOf: resume) {
-            try? FileManager.default.removeItem(at: resume)
-            let t = makeSession().downloadTask(withResumeData: data)
-            delegate.register(t, id: id, destination: dest)
-            tasks[id] = t
-            t.resume()
-            Log.info("downloads", "resuming \(r.title)")
-            return
-        }
         Task { @MainActor in
             do {
-                guard let client = ServerManager.shared.client(r.ref.serverId) else { throw MediaServerError.notSignedIn }
+                let client = self.client(r.ref.serverId)
+                if client?.account.kind.isLibrary != true, let data = takeResumeData(id) {
+                    begin(id, makeSession().downloadTask(withResumeData: data), dest, nil)
+                    Log.info("downloads", "resuming \(r.title)")
+                    return
+                }
+                guard let client else { throw MediaServerError.notSignedIn }
                 let item: MediaItem
                 if let it = r.item { item = it } else { item = try await client.item(r.ref.itemId) }
                 let source = try await client.playbackSource(for: item, startPosition: nil, audioStream: nil, subtitleStream: nil)
                 guard let j = records.firstIndex(where: { $0.id == id }), records[j].state == .downloading else { return }
+                let access = FilmAccess(source)
+                // The login is not in it, so a library is always asked first.
+                if let data = takeResumeData(id) {
+                    begin(id, makeSession().downloadTask(withResumeData: data), dest, access)
+                    Log.info("downloads", "resuming \(r.title)")
+                    return
+                }
                 // The real container, now that the source says it.
                 if let ext = Self.ext(source.item.container) ?? Self.ext(source.url.pathExtension), records[j].received == 0 {
                     records[j].fileName = Self.fileName(item, ext: ext)
                 }
                 var request = URLRequest(url: source.url)
                 for (k, v) in source.headers { request.setValue(v, forHTTPHeaderField: k) }
-                let t = makeSession().downloadTask(with: request)
-                delegate.register(t, id: id, destination: records[j].fileURL)
-                tasks[id] = t
-                t.resume()
+                begin(id, makeSession().downloadTask(with: request), records[j].fileURL, access)
                 Log.info("downloads", "started \(r.title)")
             } catch {
                 finished(id, error: error.localizedDescription, resumeData: nil)
             }
         }
+    }
+
+    private func begin(_ id: String, _ task: URLSessionDownloadTask, _ destination: URL, _ access: FilmAccess?) {
+        delegate.register(task, id: id, destination: destination, access: access)
+        tasks[id] = task
+        task.resume()
+    }
+
+    private func stop(_ task: URLSessionDownloadTask, _ id: String) {
+        let url = keepsOnDisk(id, task) ? resumeURL(id) : nil
+        task.cancel(byProducingResumeData: { data in
+            guard let data else { return }
+            if let url { try? data.write(to: url) } else { Task { @MainActor in self.held[id] = data } }
+        })
+    }
+
+    /// Resume data has the address in it. Where a library's server points to a cloud drive, that address opens the film for
+    /// anyone, so it lasts only as long as the app runs.
+    private func keepsOnDisk(_ id: String, _ task: URLSessionTask?) -> Bool {
+        guard let ref = records.first(where: { $0.id == id })?.ref, !ref.isOnServer else { return true }
+        guard let account = client(ref.serverId)?.account, let server = URL(string: account.url),
+              let place = task?.currentRequest?.url else { return false }
+        return FilmAccess.isSameServer(server, place)
+    }
+
+    private func takeResumeData(_ id: String) -> Data? {
+        if let data = held.removeValue(forKey: id) { return data }
+        let url = resumeURL(id)
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        try? FileManager.default.removeItem(at: url)
+        return data
     }
 
     private func progress(_ id: String, _ received: Int64, _ total: Int64) {
@@ -234,11 +278,13 @@ final class DownloadsStore {
     }
 
     private func finished(_ id: String, error: String?, resumeData: Data?) {
-        tasks[id] = nil
+        let task = tasks.removeValue(forKey: id)
         guard let i = records.firstIndex(where: { $0.id == id }) else { pump(); return }
         if records[i].state == .paused { pump(); return }  // paused by the user: the resume data is already saved
         if let error {
-            if let resumeData { try? resumeData.write(to: resumeURL(id)) }
+            if let resumeData {
+                if keepsOnDisk(id, task) { try? resumeData.write(to: resumeURL(id)) } else { held[id] = resumeData }
+            }
             records[i].state = .failed
             records[i].error = error
             Log.warn("downloads", "\(records[i].title): \(error)")
