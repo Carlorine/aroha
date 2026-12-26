@@ -210,21 +210,131 @@ const checks = {
     await next.event("started");
     assert.equal(next.chats.length + next.reads, 0);
     assert.equal(next.last.cues[3].text, p.last.cues[3].text);
-    assert.equal(next.last.select, "primary");
+    assert.equal(next.last.select, undefined, "whether it is shown is the viewer's choice");
 
     const other = new Player(translate, p.kept);
     other.film = "s/2";
     other.subtitle(cues(30));
     await other.event("started");
     assert.equal(other.added.length, 0);
+  },
 
-    // Turned off by hand: it is offered but not switched on.
-    next.tracks.forEach((track) => { track.selected = false; });
-    next.changed.forEach((f) => f());
+  async "a track the viewer switched off stays off"() {
+    for (const [script, button, again] of [[translate, "翻译", "重新翻译"], [speech, "识别", "重新识别"]]) {
+      const p = new Player(script);
+      p.subtitle(cues(300));
+      p.duration = 1200;
+      p.hear = ({ from }) => ({ segments: [{ start: from + 1, end: from + 3, text: `line at ${from}`, noSpeech: 0, quiet: false }] });
+      p.tap(button);
+      await until(() => p.added.length > 0);
+      const own = p.tracks.find((track) => track.own);
+      assert(own.selected);
+      own.selected = false;
+      await p.finish();
+      assert(!own.selected && p.added.length > 2);
+      if (script === translate) p.part("双语").onChange(true);
+      assert(!own.selected);
+      const next = new Player(script, p.kept);
+      await next.event("started");
+      assert.equal(next.added.length, 1);
+      assert(next.added.every((track) => !track.select));
+      // Another click asks for it again.
+      p.tap(again);
+      await until(() => own.selected);
+      await p.finish();
+    }
+  },
+
+  async "comments wanted later don't pay for the subtitle again"() {
+    const p = new Player(translate);
+    p.subtitle(cues(40));
+    p.comments = [{ text: "かわいい", count: 2 }, { text: "ここ好き", count: 9 }];
+    p.answer = (lines) => ({ lines: Object.fromEntries(Object.entries(lines).map(([n, text]) => [n, `译${text.length}个字`])) });
+    p.tap("翻译");
+    await p.finish();
+    p.part("同时翻译弹幕").onChange(true);
     await settle();
-    const off = new Player(translate, p.kept);
-    await off.event("started");
-    assert.equal(off.last.select, undefined);
+    p.chats = [];
+    p.tap("翻译弹幕");
+    await p.finish();
+    assert.deepEqual(p.chats.map((chat) => Object.values(chat.lines)), [["ここ好き", "かわいい"]]);
+    assert.deepEqual(p.replaced, { かわいい: "译4个字", ここ好き: "译4个字" });
+    // Now nothing is left, so the button means all of it.
+    p.chats = [];
+    p.tap("重新翻译");
+    await p.finish();
+    assert.equal(p.chats.flatMap((chat) => Object.keys(chat.lines)).length, 42);
+  },
+
+  async "a subtitle that has grown pays for its new lines only"() {
+    const p = new Player(translate);
+    p.subtitle(cues(40));
+    p.tap("翻译");
+    await p.finish();
+    p.tracks[0].cues = cues(55);
+    p.chats = [];
+    p.tap("重新翻译");
+    await p.finish();
+    assert.equal(p.chats.flatMap((chat) => Object.keys(chat.lines)).length, 15);
+    assert.equal(p.last.cues.filter((cue) => cue.text.startsWith("译")).length, 55);
+  },
+
+  async "after a cancel the display can still be changed"() {
+    const p = new Player(translate);
+    p.subtitle(cues(300));
+    p.tap("翻译");
+    await until(() => p.added.length > 0);
+    p.tap("取消");
+    await p.finish();
+    const asked = p.chats.length;
+    p.part("双语").onChange(true);
+    assert(p.last.cues.some((cue) => cue.note));
+    p.part("双语").onChange(false);
+    assert(!p.last.cues.some((cue) => cue.note));
+    await settle();
+    assert.equal(p.chats.length, asked);
+  },
+
+  async "a canceled second translation leaves the first one"() {
+    const p = new Player(translate);
+    p.subtitle(cues(300));
+    p.tap("翻译");
+    await p.finish();
+    p.tap("重新翻译");
+    await until(() => p.running);
+    p.tap("取消");
+    await p.finish();
+    assert(p.last.cues.every((cue) => cue.text.startsWith("译")));
+    p.part("重新翻译");
+    const next = new Player(translate, p.kept);
+    await next.event("started");
+    assert(next.last.cues.every((cue) => cue.text.startsWith("译")));
+  },
+
+  async "comments come back only in the language that is wanted now"() {
+    const p = new Player(translate);
+    p.subtitle(cues(5));
+    p.comments = [{ text: "ここ好き", count: 9 }];
+    p.part("同时翻译弹幕").onChange(true);
+    p.answer = (lines) => ({ lines: Object.fromEntries(Object.entries(lines).map(([n, text]) => [n, `译${text.length}个字`])) });
+    p.tap("翻译");
+    await p.finish();
+    p.part("同时翻译弹幕").onChange(false);
+    p.part("翻译成").onChange("en");
+    p.answer = (lines) => ({ lines: Object.fromEntries(Object.entries(lines).map(([n, text]) => [n, "EN " + text.length])) });
+    p.tap("翻译");
+    await p.finish();
+    p.kept.settings.comments = true;
+
+    const next = new Player(translate, p.kept);
+    next.comments = p.comments;
+    await next.event("started");
+    assert.equal(next.last.language, "en");
+    assert.equal(next.replaced, null);
+    next.part("翻译成").onChange("zh-Hans");
+    await settle();
+    assert.deepEqual(next.replaced, { ここ好き: "译4个字" });
+    assert.equal(next.chats.length, 0);
   },
 
   async "nothing of one film reaches the next"() {
@@ -301,6 +411,26 @@ const checks = {
     await next.event("started");
     assert.equal(next.heard.length, 0);
     assert.equal(next.last.cues.length, 200);
+
+    // Another language is another result, and asking for the first one again costs nothing.
+    next.part("对白语言").onChange("en");
+    next.hear = ({ from }) => ({ segments: [{ start: from + 1, end: from + 3, text: "hello " + from, noSpeech: 0, quiet: false }] });
+    next.tap("识别");
+    await next.finish();
+    assert.equal(next.last.language, "en");
+    const heard = next.heard.length;
+    next.part("对白语言").onChange("");
+    next.tap("识别");
+    await next.finish();
+    assert.equal(next.heard.length, heard);
+    assert.equal(next.last.cues.length, 200);
+    // Heard again and canceled: the old lines stay where nothing new is.
+    next.tap("重新识别");
+    await until(() => next.heard.length > heard);
+    next.tap("取消");
+    await next.finish();
+    assert(next.last.cues.length >= 180, String(next.last.cues.length));
+    next.part("重新识别");
   },
 
   async "speech: a cancel keeps what was heard, another track starts over"() {

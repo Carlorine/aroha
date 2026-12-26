@@ -1,7 +1,7 @@
 {
   "id": "aroha.speech",
   "name": "语音识别字幕",
-  "summary": "听对白生成字幕，给没有字幕的影片用",
+  "summary": "把影片里的对白识别成原文字幕",
   "symbol": "waveform",
   "tint": "#3FA796",
   "version": "1.0.0",

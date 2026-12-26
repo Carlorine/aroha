@@ -156,7 +156,7 @@ function next(work) {
   const [start, end] = gap;
   // 离上一段不远就接着听，不留零碎的空当。
   const from = at - start > STRETCH && at < end ? Math.max(start, at - 2) : start;
-  const want = work.segments.length || work.heard.length ? STRETCH : FIRST, rest = end - from;
+  const want = work.heard.length ? STRETCH : FIRST, rest = end - from;
   const closing = rest <= want + OVERLAP;
   return { from, length: closing ? rest + (end < work.length ? OVERLAP : 0) : want, end };
 }
@@ -177,25 +177,31 @@ function spoken(work) {
   return han > text.length * 0.4 ? "zh" : undefined;
 }
 
+/** 重新识别时，还没听到的地方先用旧的。 */
+const known = (work) => work.old
+  ? [...work.segments, ...work.old.segments.filter((s) => !work.heard.some(([a, b]) => s[0] >= a && s[0] < b))] : work.segments;
+
 function publish(work) {
-  if (canceled(work)) return;
-  const cues = tidy(work.segments);
+  if (work.film !== aroha.player.film) return;
+  const cues = tidy(known(work));
   if (!cues.length) return;
   const code = spoken(work), name = LANGUAGES.find((l) => l.value && l.value === code)?.label;
   aroha.subtitles.add({ id: TRACK, title: name ? `${name} · 语音识别` : "语音识别", language: code, cues, select: work.select });
   work.select = undefined;
 }
 
+/** 影片只记最近一份识别完的。 */
 async function save(work) {
   try {
-    const { segments, heard, length, track, finished } = work;
-    await aroha.cache.set(resultKey(work), { segments, heard, length, track, finished });
-    await aroha.cache.set(recordKey(work.film), { language: work.language.value });
+    const { heard, length, finished } = work.old ?? work;
+    await aroha.cache.set(resultKey(work), { segments: known(work), heard, length, track: work.track, finished });
+    if (finished) await aroha.cache.set(recordKey(work.film), { language: work.language.value });
   } catch (error) { aroha.log("cache: " + error.message); }
 }
 
 const makeWork = (id, spokenLanguage) => ({
-  film: id, language: spokenLanguage, segments: [], heard: [], length: aroha.player.duration, track: null, finished: false, running: false, stopped: false,
+  film: id, language: spokenLanguage, segments: [], heard: [], length: aroha.player.duration, track: null, old: null,
+  finished: false, running: false, stopped: false,
 });
 
 function fill(work, { segments, heard, length, track, finished }) {
@@ -212,6 +218,7 @@ async function listen(work) {
     if (canceled(work)) return;
     // 用户换过音轨，以前听的不是这一条。
     if (work.track !== null && reply.track !== work.track) { work.segments = []; work.heard = []; }
+    if (work.old && reply.track !== work.old.track) work.old = null;
     work.track = reply.track ?? "";
     // 没有往前走也算听过，不然会一直问同一段。
     let to = reply.to > from + 0.5 ? reply.to : from + length;
@@ -226,14 +233,15 @@ async function listen(work) {
     await save(work);
     if (canceled(work)) return;
   }
-  work.finished = true;
+  Object.assign(work, { finished: true, old: null });
   await save(work);
 }
 
 async function start(again) {
   if (job?.running || !aroha.player.film) return;
   problem = "";
-  const work = Object.assign(makeWork(aroha.player.film, language()), { running: true, select: "primary" });
+  const before = job;
+  const work = Object.assign(makeWork(aroha.player.film, language()), { running: true, select: "primary", old: again ? before : null });
   film = work.film;
   job = work;
   redraw();
@@ -246,6 +254,11 @@ async function start(again) {
   } catch (error) {
     if (job === work && !canceled(work)) problem = error.message || "没有识别完，请再试一次";
   } finally {
+    // 重新识别没有做完，剩下的还用原来的。
+    if (work.old) {
+      const { heard, length, track } = work.old;
+      Object.assign(work, { segments: known(work), heard, length, track, finished: true, old: null });
+    }
     work.running = false;
     redraw();
   }
@@ -262,7 +275,7 @@ function leave() {
   film = null; job = null; problem = "";
 }
 
-/** 以前识别完的直接放上，不发请求。 */
+/** 以前识别完的直接加进轨道，不发请求。要不要显示由用户选。 */
 async function restore() {
   const id = aroha.player.film;
   if (!id || id === film) return;
@@ -274,7 +287,6 @@ async function restore() {
   const work = makeWork(id, known), stored = await aroha.cache.get(resultKey(work));
   if (aroha.player.film !== id || job || !stored?.finished) return;
   fill(work, stored);
-  work.select = { primary: "primary", secondary: "secondary" }[setting("slot", "primary")];
   job = work;
   publish(work);
   redraw();
@@ -285,25 +297,12 @@ aroha.onPlayback((event) => {
   else if (event.type === "started") restore();
 });
 
-// 记住用户把它放在哪一栏，下次照样放。换片和刚加上时会连着变几次，等它停下来再看。
-let settling = 0;
-aroha.subtitles.onChange(() => {
-  clearTimeout(settling);
-  const id = aroha.player.film;
-  settling = setTimeout(() => {
-    const own = aroha.subtitles.list().find((track) => track.own === TRACK);
-    if (!own || id !== aroha.player.film) return;
-    const slot = own.selected ? "primary" : own.secondary ? "secondary" : "off";
-    if (setting("slot", "primary") !== slot) aroha.settings.set("slot", slot);
-  }, 1500);
-});
-
 // MARK: 面板
 
 const note = (value) => ({ type: "text", text: value, style: "small", tone: "secondary" });
 
 function view() {
-  if (!aroha.ai.status().transcribe) return note("先到「设置 → AI 服务」填好识别模型，就能在这里生成字幕。");
+  if (!aroha.ai.status().transcribe) return note("请先在「设置 → AI 服务」填写识别模型");
   const running = job?.running === true, now = language();
   const mine = job && !running && job.language.value === now.value;
   const title = mine && job.finished ? "重新识别" : mine && job.heard.length ? "继续识别" : "识别";
@@ -320,7 +319,6 @@ function view() {
     ] : { type: "button", title, symbol: "waveform", onTap: () => { start(mine && job.finished); } },
     problem && note(problem),
     job?.track && note(`音轨：${job.track}`),
-    !running && !(mine && job.finished) && note("从正在看的地方开始，边识别边显示。"),
   ] };
 }
 

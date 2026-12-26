@@ -45,6 +45,10 @@ let page = null;
 let comments = null;
 let chosen = null;
 let problem = "";
+/** 每次开始和换片都加一，晚到的结果认得出自己过期了。 */
+let round = 0;
+/** 还有几条弹幕要译，null 是还没数。 */
+let left = null;
 
 const setting = (key, fallback) => aroha.settings.get(key) ?? fallback;
 const target = () => TARGETS.find((t) => t.value === setting("target")) ?? TARGETS[0];
@@ -196,13 +200,15 @@ async function translate(work, list, tries = 0) {
 }
 
 const lineCount = (work) => work.cues.reduce((n, _, i) => n + (work.done[i] !== undefined ? 1 : 0), 0);
+/** 重新翻译时，新的还没到就先用旧的。 */
+const lineOf = (work, i) => work.done[i] ?? work.old?.[i];
 
-/** 还没译到的地方先放原文，拖到哪里都有字幕看。 */
+/** 还没译到的地方先放原文，拖到哪里都有字幕看。取消以后也能改显示，所以只看是不是同一部片子。 */
 function publish(work) {
-  if (canceled(work)) return;
+  if (work.film !== aroha.player.film) return;
   const both = bilingual();
   const cues = work.cues.map(({ start, end, text }, i) => {
-    const done = work.done[i];
+    const done = lineOf(work, i);
     return done === undefined || done === text ? { start, end, text } : { start, end, text: done, note: both ? text.replace(/\n/g, " ") : undefined };
   });
   aroha.subtitles.add({
@@ -216,43 +222,46 @@ function publish(work) {
 const recordKey = (id) => "film:" + hash(id);
 const resultKey = (work) => `text:${VERSION}:${hash(work.film)}:${work.print}:${work.target.value}`;
 
-/** 存下译到哪里，重开时接着用。 */
+/** 存下译到哪里，重开时接着用。影片只记最近一份译完的。 */
 async function save(work) {
   try {
-    const { cues, done, names, kept, finished } = work;
-    await aroha.cache.set(resultKey(work), { cues: cues.map((c) => [c.start, c.end, c.text]), done, names, kept, finished });
-    await remember(work.film, { result: resultKey(work), target: work.target.value });
+    const { cues, names, kept, print, origin } = work, done = { ...work.old, ...work.done };
+    const finished = cues.every((_, i) => done[i] !== undefined);
+    await aroha.cache.set(resultKey(work), { cues: cues.map((c) => [c.start, c.end, c.text]), done, names, kept, finished, print, origin });
+    if (finished) await aroha.cache.set(recordKey(work.film), { result: resultKey(work), target: work.target.value });
   } catch (error) { aroha.log("cache: " + error.message); }
 }
 
-/** 同一部片子的字幕和弹幕各记各的，两边会同时写，所以排队。 */
-let writing = Promise.resolve();
-function remember(id, change) {
-  writing = writing.then(async () => {
-    await aroha.cache.set(recordKey(id), { ...await aroha.cache.get(recordKey(id)), ...change });
-  }).catch((error) => aroha.log("cache: " + error.message));
-  return writing;
-}
-
 const makeWork = (id, to) => ({
-  film: id, target: to, title: aroha.player.title ?? "", cues: [], done: {}, names: {}, kept: 0, finished: false,
-  busy: new Set(), useless: 0, refusal: "", begun: false, stopped: false, running: false, shown: false, source: null, print: "",
+  film: id, target: to, title: aroha.player.title ?? "", cues: [], done: {}, old: null, names: {}, kept: 0, finished: false,
+  busy: new Set(), useless: 0, refusal: "", begun: false, stopped: false, running: false, shown: false, source: null, origin: "", print: "",
 });
 
 function fill(work, stored) {
   work.cues = stored.cues.map(([start, end, text]) => ({ start, end, text }));
-  Object.assign(work, { done: { ...stored.done }, names: { ...stored.names }, kept: stored.kept ?? 0, finished: stored.finished === true });
+  const { done, names, kept, finished, print, origin } = stored;
+  Object.assign(work, { done: { ...done }, names: { ...names }, kept, finished, print, origin });
 }
 
-async function translateSubtitle(work, again) {
+/** `before` 是这部片子上一次的翻译。`again` 是用户要求重新翻译。 */
+async function translateSubtitle(work, before, again) {
   const { cues } = await aroha.subtitles.read(work.source);
   if (canceled(work)) throw new Stopped();
   work.cues = cues.filter((cue) => cue.text.trim());
   if (!work.cues.length) throw new Error("这条字幕里没有文字");
   work.print = hash(work.cues.map((cue) => `${cue.start} ${cue.text}`).join("\n"));
-  const stored = again ? undefined : await aroha.cache.get(resultKey(work));
+  const known = before?.target.value === work.target.value ? before : null;
+  // 原字幕多出了几行，比如还在识别的，只译新的。
+  const redo = again && known?.print === work.print;
+  const stored = redo ? undefined : await aroha.cache.get(resultKey(work));
   if (canceled(work)) throw new Stopped();
-  if (stored) fill(work, stored);
+  if (redo) work.old = known.done;
+  else if (stored) fill(work, stored);
+  else if (known) {
+    const lines = new Map(known.cues.map((cue, i) => [`${cue.start} ${cue.text}`, known.done[i] === cue.text ? undefined : known.done[i]]));
+    work.cues.forEach((cue, i) => { const text = lines.get(`${cue.start} ${cue.text}`); if (text !== undefined) work.done[i] = text; });
+    work.names = { ...known.names };
+  }
   // 只有符号的行不用问。
   work.cues.forEach((cue, i) => { if (!letters(cue.text)) work.done[i] ??= cue.text; });
   if (stored) publish(work);
@@ -268,7 +277,8 @@ async function translateSubtitle(work, again) {
     }
   };
   await Promise.all(Array.from({ length: WORKERS }, worker));
-  work.finished = !failure && lineCount(work) === work.cues.length;
+  if (work.old) Object.assign(work, { done: { ...work.old, ...work.done }, old: null });
+  work.finished = lineCount(work) === work.cues.length;
   if (work.finished) publish(work);
   await save(work);
   if (failure) throw failure;
@@ -287,91 +297,136 @@ function plain(text, language) {
   return language === "en" && /^[\x00-\x7F]+$/.test(bare);
 }
 
-const commentKey = (work) => `comments:${VERSION}:${hash(work.film)}:${work.target.value}`;
+/** 每种语言各存各的，换了语言不会拿错。 */
+const commentKey = (id, to) => `comments:${VERSION}:${hash(id)}:${to.value}`;
 
-function showComments(work) {
-  if (!canceled(work) && Object.keys(work.done).length) aroha.danmaku.replace(work.done);
+function showComments() {
+  if (comments?.film === aroha.player.film && Object.keys(comments.done).length) aroha.danmaku.replace(comments.done);
 }
 
-async function translateComments(work) {
-  comments = work;
-  work.done = { ...await aroha.cache.get(commentKey(work)) };
+/** 要译的弹幕，出现多的在前。 */
+const wanted = (to) => aroha.danmaku.texts()
+  .filter(({ text }) => text.length <= 100 && !plain(text, to.value))
+  .sort((a, b) => b.count - a.count).slice(0, COMMENTS).map(({ text }) => text);
+const isDone = (work, text) => Object.hasOwn(work.done, text) || work.failed.includes(text);
+
+function missing() {
+  if (!withComments()) return 0;
+  const known = comments?.target.value === target().value ? comments : null;
+  left ??= wanted(target()).filter((text) => !known || !isDone(known, text)).length;
+  return left;
+}
+
+const makeComments = (id, to, stored) => Object.assign(makeWork(id, to), { done: { ...stored?.done }, failed: [...stored?.failed ?? []] });
+
+/** 以前译成现在这种语言的弹幕直接放上，不发请求。 */
+async function recall() {
+  const id = aroha.player.film, to = target(), own = round;
+  if (!id || !withComments()) return;
+  if (comments?.target.value !== to.value) {
+    const stored = await aroha.cache.get(commentKey(id, to));
+    if (own !== round || !withComments() || target().value !== to.value) return;
+    if (stored) comments = makeComments(id, to, stored);
+  }
+  if (comments?.target.value === to.value) showComments();
+  left = null;
+  redraw();
+}
+
+async function translateComments(work, again) {
+  const stored = await aroha.cache.get(commentKey(work.film, work.target));
   if (canceled(work)) throw new Stopped();
-  showComments(work);
-  const list = aroha.danmaku.texts()
-    .filter(({ text }) => text.length <= 100 && !plain(text, work.target.value))
-    .sort((a, b) => b.count - a.count).slice(0, COMMENTS).map(({ text }) => text)
-    .filter((text) => !Object.hasOwn(work.done, text));
+  Object.assign(work, { done: { ...stored?.done }, failed: again ? [] : [...stored?.failed ?? []] });
+  showComments();
+  const list = wanted(work.target).filter((text) => again || !isDone(work, text)), batches = [];
+  for (let from = 0; from < list.length; from += COMMENT_BATCH) batches.push(list.slice(from, from + COMMENT_BATCH));
+  work.total = list.length;
   try {
-    for (let from = 0; from < list.length; from += COMMENT_BATCH) {
-      const batch = list.slice(from, from + COMMENT_BATCH).map((text, i) => [i + 1, text]), texts = Object.fromEntries(batch);
-      const answer = await ask(work, COMMENT_RULES(work.target), { title: work.title, lines: texts });
-      const { good } = check(batch, answer, work.target.value);
-      // 没译好的留原文，不再问。
-      for (const [number, text] of good) work.done[texts[number]] = text.replace(/\s*\n\s*/g, " ");
+    for (let texts; (texts = batches.shift());) {
+      const batch = texts.map((text, i) => [i + 1, text]);
+      const answer = await ask(work, COMMENT_RULES(work.target), { title: work.title, lines: Object.fromEntries(batch) });
+      const { good, again: bad } = check(batch, answer, work.target.value);
       judge(work, good.length);
-      showComments(work);
+      // 一条不合适会让整批被拒绝，分开再问。
+      if (!answer && texts.length > 8) {
+        const half = Math.ceil(texts.length / 2);
+        batches.unshift(texts.slice(0, half), texts.slice(half));
+        continue;
+      }
+      for (const [number, text] of good) work.done[texts[number - 1]] = text.replace(/\s*\n\s*/g, " ");
+      // 没译好的留原文，不再问。
+      work.failed.push(...bad.map((number) => texts[number - 1]).filter((text) => !isDone(work, text)));
+      work.count += texts.length;
+      showComments();
+      redraw();
     }
   } finally {
-    if (Object.keys(work.done).length) {
-      await aroha.cache.set(commentKey(work), work.done).catch((error) => aroha.log("cache: " + error.message));
-      await remember(work.film, { comments: commentKey(work), target: work.target.value });
-    }
+    const { done, failed } = work;
+    await aroha.cache.set(commentKey(work.film, work.target), { done, failed }).catch((error) => aroha.log("cache: " + error.message));
   }
 }
 
 // MARK: 开始、取消、换片
 
+const isRunning = () => job?.running === true || comments?.running === true;
+/** 换过轨道编号也认得出是同一条字幕。 */
+const originOf = (track) => [track.title, track.language, track.external].join("|");
+
+/** `source` 是要翻译的字幕，null 就只译弹幕。 */
 async function start(source, again) {
-  if (job?.running || !aroha.player.film) return;
+  const id = aroha.player.film, to = target();
+  if (isRunning() || !id) return;
   problem = "";
-  const work = Object.assign(makeWork(aroha.player.film, target()), { source: source?.id ?? null, running: true, select: "primary" });
-  const side = withComments() ? makeWork(work.film, work.target) : null;
-  Object.assign(work, { side });
-  film = work.film;
-  job = work;
+  film = id;
+  const own = ++round, tasks = [], works = [], before = job;
+  if (source) {
+    job = Object.assign(makeWork(id, to), { source: source.id, origin: originOf(source), running: true, select: "primary" });
+    works.push(job);
+    tasks.push(translateSubtitle(job, before, again));
+  }
+  if (withComments()) {
+    comments = Object.assign(makeComments(id, to), { running: true, count: 0, total: 0 });
+    works.push(comments);
+    tasks.push(translateComments(comments, again));
+  }
   redraw();
-  const results = await Promise.allSettled([source && translateSubtitle(work, again), side && translateComments(side)]);
-  work.running = false;
+  const results = await Promise.allSettled(tasks);
+  for (const work of works) work.running = false;
+  if (own !== round) return;
+  // 还没有东西可放就停了，画面上仍是上一次的。
+  if (source && !job.shown && before?.shown) job = before;
+  left = null;
   const failed = results.map((r) => r.reason).find((reason) => reason && !(reason instanceof Stopped));
-  if (job === work && failed) problem = failed.message || "没有翻译完，请再试一次";
+  if (failed) problem = failed.message || "没有翻译完，请再试一次";
   redraw();
 }
 
 function stop() {
-  if (!job?.running) return;
-  for (const work of [job, job.side]) if (work) work.stopped = true;
+  if (!isRunning()) return;
+  for (const work of [job, comments]) if (work) work.stopped = true;
   aroha.ai.cancel();
 }
 
 function leave() {
   stop();
-  film = null; job = null; comments = null; chosen = null; problem = "";
+  round += 1;
+  film = null; job = null; comments = null; chosen = null; left = null; problem = "";
 }
 
-/** 以前译完过的直接放上，不发请求。 */
+/** 以前译完过的直接加进轨道，不发请求。要不要显示由用户选。 */
 async function restore() {
   const id = aroha.player.film;
   if (!id || id === film) return;
   leave();
   film = id;
+  const own = round;
+  await recall();
   const record = await aroha.cache.get(recordKey(id));
-  const to = record && TARGETS.find((t) => t.value === record.target);
-  if (!to) return;
-  const stored = record.result && await aroha.cache.get(record.result), texts = record.comments && await aroha.cache.get(record.comments);
-  if (aroha.player.film !== id || job || comments) return;
-  // 译了一半的不自动放上，点「翻译」会接着来。
-  if (stored?.finished) {
-    job = makeWork(id, to);
-    fill(job, stored);
-    job.select = { primary: "primary", secondary: "secondary" }[setting("slot", "primary")];
-    publish(job);
-  }
-  if (texts && withComments()) {
-    comments = Object.assign(makeWork(id, to), { done: texts });
-    showComments(comments);
-  }
-  redraw();
+  const to = record && TARGETS.find((t) => t.value === record.target), stored = to && await aroha.cache.get(record.result);
+  if (own !== round || !stored?.finished) return;
+  job = makeWork(id, to);
+  fill(job, stored);
+  publish(job);
 }
 
 aroha.onPlayback((event) => {
@@ -379,33 +434,21 @@ aroha.onPlayback((event) => {
   else if (event.type === "started") restore();
 });
 
-// 记住用户把译文放在哪一栏，下次照样放。换片和刚加上时会连着变几次，等它停下来再看。
-let settling = 0;
-aroha.subtitles.onChange(() => {
-  redraw();
-  clearTimeout(settling);
-  const id = aroha.player.film;
-  settling = setTimeout(() => {
-    const own = aroha.subtitles.list().find((track) => track.own === TRACK);
-    if (!own || id !== aroha.player.film) return;
-    const slot = own.selected ? "primary" : own.secondary ? "secondary" : "off";
-    if (setting("slot", "primary") !== slot) aroha.settings.set("slot", slot);
-  }, 1500);
-});
+aroha.subtitles.onChange(redraw);
 
 // 弹幕比字幕晚到，换一个来源也会重新来过。
-aroha.danmaku.onChange(() => { if (comments && withComments()) showComments(comments); });
+aroha.danmaku.onChange(() => { left = null; recall(); redraw(); });
 
 // MARK: 面板
 
 const note = (value) => ({ type: "text", text: value, style: "small", tone: "secondary" });
 
-function progress(work) {
-  const all = work.cues.length, done = lineCount(work);
-  const words = work.source === null || (all && done === all) ? (work.side ? "正在翻译弹幕" : "正在保存")
-    : all ? `已翻译 ${done} / ${all} 句` : "正在读取字幕";
+function progress() {
+  const all = job?.running ? job.cues.length : 0, done = all && lineCount(job);
+  const words = job?.running && !all ? "正在读取字幕" : done < all ? `已翻译 ${done} / ${all} 句` : comments?.running ? "正在翻译弹幕" : "正在保存";
+  const value = done < all || !comments?.running ? done / (all || 1) : comments.count / (comments.total || 1);
   return [
-    { type: "progress", value: all ? done / all : 0, track: true, label: words },
+    { type: "progress", value, track: true, label: words },
     { type: "row", children: [
       note(words), { type: "spacer" },
       { type: "button", title: "取消", style: "more", symbol: "xmark", onTap: () => { stop(); redraw(); } },
@@ -414,12 +457,14 @@ function progress(work) {
 }
 
 function view() {
-  if (!aroha.ai.status().chat) return note("先到「设置 → AI 服务」填好对话模型，就能在这里翻译字幕。");
+  if (!aroha.ai.status().chat) return note("请先在「设置 → AI 服务」填写翻译模型");
   const list = aroha.subtitles.list().filter((track) => track.own !== TRACK), usable = list.filter((track) => track.text);
   const source = usable.find((track) => track.id === chosen) ?? usable.find((track) => track.selected) ?? usable[0];
-  const running = job?.running === true, to = target();
-  const mine = job && !running && job.target.value === to.value && (job.source === null || job.source === source?.id) && job.cues.length > 0;
-  const title = mine && job.finished ? "重新翻译" : mine && lineCount(job) ? "继续翻译" : "翻译";
+  const running = isRunning(), to = target();
+  const mine = !running && source && job?.cues.length > 0 && job.target.value === to.value
+    && (job.source === null ? job.origin === originOf(source) : job.source === source.id);
+  const isFinished = mine && job.finished, onlyComments = !running && (!source || isFinished) && missing() > 0;
+  const title = onlyComments ? "翻译弹幕" : isFinished ? "重新翻译" : mine && lineCount(job) ? "继续翻译" : "翻译";
   return { type: "column", gap: 12, children: [
     list.length ? {
       type: "select", title: "字幕", disabled: running, selected: source ? String(source.id) : "",
@@ -432,17 +477,18 @@ function view() {
     } : note("这部影片没有字幕可以翻译。"),
     usable.length < list.length && note(source ? "图片字幕（PGS、VobSub）没有文字，不能翻译。" : "这部影片只有图片字幕，没有文字，不能翻译。"),
     { type: "select", title: "翻译成", disabled: running, selected: to.value, options: TARGETS.map(({ value, label }) => ({ value, label })),
-      onChange: (value) => { aroha.settings.set("target", value); problem = ""; redraw(); } },
+      onChange: (value) => { aroha.settings.set("target", value); problem = ""; left = null; recall(); redraw(); } },
     { type: "switch", title: "双语", text: "原文用小字放在上面", on: bilingual(),
       onChange: (on) => { aroha.settings.set("bilingual", on); if (job?.shown) publish(job); redraw(); } },
-    running ? progress(job) : { type: "button", title, symbol: "character.bubble", disabled: !source && !withComments(),
-      onTap: () => { start(source, mine && job.finished); } },
-    problem ? note(problem) : mine && job.finished && job.kept > 0 && note(`有 ${job.kept} 句没有译好，保留了原文。`),
+    running ? progress() : { type: "button", title, symbol: "character.bubble", disabled: !source && !onlyComments,
+      onTap: () => { start(onlyComments ? null : source, isFinished && !onlyComments); } },
+    problem ? note(problem) : isFinished && job.kept > 0 && note(`有 ${job.kept} 句没有译好，保留了原文。`),
     { type: "divider" },
     { type: "switch", title: "同时翻译弹幕", on: withComments(), disabled: running,
       onChange: (on) => {
         aroha.settings.set("comments", on);
-        if (!on) aroha.danmaku.replace(null); else if (comments) showComments(comments);
+        left = null;
+        if (on) recall(); else aroha.danmaku.replace(null);
         redraw();
       } },
   ] };
