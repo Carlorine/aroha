@@ -11,6 +11,11 @@ final class SearchModel {
     private(set) var errors: [String] = []
     private(set) var term = ""
 
+    /// What one server answered. Not a tuple: the optimizer of Swift 6.4 loses the items of a
+    /// `(String, Result<[MediaItem], Error>)` that comes out of a task group, so a release build found nothing.
+    private struct Answer: Sendable { var server: String; var result: Result<[MediaItem], Error> }
+
+    /// Shows what each server finds as soon as it answers.
     func search(_ raw: String) async {
         let q = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { groups = []; errors = []; term = ""; searching = false; return }
@@ -21,24 +26,31 @@ final class SearchModel {
         defer { if !Task.isCancelled { searching = false } }
         var all: [MediaItem] = []
         var errs: [String] = []
-        await withTaskGroup(of: (String, Result<[MediaItem], Error>).self) { group in
+        await withTaskGroup(of: Answer.self) { group in
             for c in ServerManager.shared.allClients {
                 let name = c.account.effectiveName
                 group.addTask {
-                    do { return (name, .success(try await c.search(q, limit: 60))) } catch { return (name, .failure(error)) }
+                    do { return Answer(server: name, result: .success(try await c.search(q, limit: 60))) }
+                    catch { return Answer(server: name, result: .failure(error)) }
                 }
             }
-            for await (name, r) in group {
-                switch r {
+            for await answer in group {
+                guard !Task.isCancelled else { return }
+                switch answer.result {
                 case .success(let items): all += items
-                case .failure(let e): if !(e is CancellationError) { errs.append("\(name)：\(e.localizedDescription)") }
+                case .failure(let e): if !(e is CancellationError) { errs.append("\(answer.server)：\(e.localizedDescription)") }
                 }
+                show(all, errs, for: q)
             }
         }
         guard !Task.isCancelled else { return }
+        show(all, errs, for: q)
+    }
+
+    private func show(_ items: [MediaItem], _ errs: [String], for q: String) {
         term = q
         errors = errs
-        groups = Self.group(all)
+        groups = Self.group(items)
     }
 
     private static func group(_ items: [MediaItem]) -> [Group] {

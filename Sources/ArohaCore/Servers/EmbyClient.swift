@@ -202,13 +202,17 @@ public actor EmbyClient: MediaServerClient {
     public func search(_ term: String, limit: Int) async throws -> [MediaItem] {
         let t = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return [] }
-        async let itemsJ = get("/Users/\(userId)/Items",
-                               [("SearchTerm", t), ("Recursive", "true"), ("Limit", String(limit)),
-                                ("IncludeItemTypes", "Movie,Series,Episode,BoxSet,MusicAlbum,MusicArtist,Audio,MusicVideo"),
-                                ("Fields", Self.listFields)] + Self.imageQuery)
+        // Asked for apart: a long show's episodes would otherwise fill the page and push the show itself out.
+        func found(_ types: String) async throws -> [MediaItem] {
+            mapItems(try await get("/Users/\(userId)/Items",
+                                   [("SearchTerm", t), ("Recursive", "true"), ("Limit", String(limit)),
+                                    ("IncludeItemTypes", types), ("Fields", Self.listFields)] + Self.imageQuery))
+        }
+        async let titles = found("Movie,Series,BoxSet,MusicAlbum,MusicArtist,MusicVideo")
+        async let parts = found("Episode,Audio")
         async let peopleJ = get("/Persons", [("SearchTerm", t), ("UserId", userId), ("Limit", String(min(limit, 20))),
                                              ("EnableImageTypes", "Primary"), ("ImageTypeLimit", "1")])
-        let items = mapItems(try await itemsJ)
+        let items = try await titles + parts
         let people = (try? await peopleJ).map(mapItems) ?? []
         var seen = Set(items.map(\.ref.itemId))
         return items + people.filter { seen.insert($0.ref.itemId).inserted }
