@@ -8,7 +8,7 @@
         "summary": "新一集出来就自动下载",
         "symbol": "arrow.down.circle",
         "tint": "#4FB39A",
-        "version": "1.0.0",
+        "version": "1.1.0",
         "apiVersion": 1,
         "requires": [
           "settings",
@@ -37,7 +37,7 @@
         "config": []
       },
       "path": "modules/anirss.arohaplugin",
-      "sha256": "021f23629f29e79c20a0ce5ca7313af1f21e596bfce6e4a5606fce8b5bdc24ae"
+      "sha256": "1cbfa9891795a97eb5edc20fb57414937854d3957d0506daf2b6df586e56b728"
     },
     {
       "manifest": {

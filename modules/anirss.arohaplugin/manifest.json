@@ -4,7 +4,7 @@
   "summary": "新一集出来就自动下载",
   "symbol": "arrow.down.circle",
   "tint": "#4FB39A",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apiVersion": 1,
   "requires": ["settings", "fetch", "pages", "service"],
   "service": "ani-rss",

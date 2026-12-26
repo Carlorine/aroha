@@ -11,6 +11,8 @@ const main = new Script(read("../modules/anirss.arohaplugin/main.js"), { filenam
 const sample = (id) => JSON.parse(read(`anirss-samples/${id}.json`));
 const [box, herb, ranma, pack, gaps] = [548156, 568244, 637802, 661692, 701779].map(sample);
 const NOW = Date.parse("2026-12-24T12:00:00Z"), MINUTE = 60000, DAY = 1440 * MINUTE;
+/** Before an episode is released, what was watched is read twice, ten seconds apart. */
+const SURE = 11000;
 const copy = (value) => structuredClone(value);
 
 const cover = (id) => `https://lain.bgm.tv/r/400/pic/cover/l/00/00/${id}.jpg`;
@@ -20,6 +22,7 @@ const shows = [box.show, airing(568244, "药屋少女的呢喃 第三季"), airi
 /** What Transmission reports for one task. */
 const task = (folder, name, progress, more) => ({ hash: name, name, progress, completed: progress, size: 471 << 20, savePath: `/Movies/${folder}`, ...more });
 const file = (path, days = 1) => ({ path, size: 1, date: NOW - days * 1440 * MINUTE });
+const episode = (n, folder = "青之箱 (2024)/Season 2") => file(`${folder}/[组] 番 S02E${String(n).padStart(2, "0")}.mkv`);
 
 // ---- ani-rss 4.1.3, as far as the module can tell
 
@@ -45,13 +48,28 @@ function aniRss(world) {
     }
     return [...kept.values()].sort((a, b) => a.episode - b.episode);
   };
-  /** One round of DownloadService.downloadAni. All that it reads is counted, also what `notDownload` refuses. */
+  /** One round of DownloadService.downloadAni. All that it reads is counted, also what `notDownload` refuses. Each download is there at once. */
   world.round = () => {
     for (const ani of list.filter((one) => one.enable)) {
       const all = items(ani), fresh = all.map((item) => item.episode).filter((n) => !world.got.includes(n) && !ani.notDownload.includes(n));
       world.got.push(...fresh);
+      world.files.push(...fresh.map((n) => episode(n, `${ani.title}/Season ${ani.season}`)));
       if (fresh.length) ani.currentEpisodeNumber = all.length;
       if (ani.totalEpisodeNumber > 0 && all.length >= ani.totalEpisodeNumber) ani.enable = false;
+    }
+  };
+  /** Watches whatever is there until nothing more comes. */
+  world.binge = async () => {
+    for (let before = -1; before !== world.got.length;) {
+      before = world.got.length;
+      world.round();
+      for (const { bgmUrl } of list) {
+        const subject = bgmUrl.split("/").at(-1);
+        world.watched[subject] = [...new Set([...world.watched[subject] ?? [], ...world.got])];
+      }
+      await world.open();
+      await world.pass(SURE);
+      world.round();
     }
   };
   const same = (a, b) => a.title === b.title && a.season === b.season;
@@ -73,14 +91,18 @@ function aniRss(world) {
     rssToAni({ url, type, bgmUrl, subgroup, enable }) {
       return { ...copy(world.data[bgmUrl.split("/").at(-1)].draft), url, type, bgmUrl, subgroup, enable };
     },
-    previewAni: (ani) => ({ downloadPath: "", items: items(ani), omitList: [] }),
+    previewAni: (ani) => ({ downloadPath: "", items: items(ani).map((item) => ({ ...item, hasDownloaded: world.got.includes(item.episode) })), omitList: [] }),
     addAni(ani) {
       if (world.refuses) { list.push({}); throw new Error("NullPointerException"); }
       if (list.some((other) => same(other, ani))) throw new Error("订阅标题重复");
       list.push(copy(ani));
     },
     setAni({ currentEpisodeNumber, ...ani }) { Object.assign(list.find((other) => other.id === ani.id), copy(ani)); },
-    deleteAni(ids) { list.splice(0, list.length, ...list.filter((ani) => !ids.includes(ani.id ?? null))); },
+    deleteAni(ids) {
+      const left = list.filter((ani) => !ids.includes(ani.id ?? null));
+      if (left.length === list.length) throw new Error("订阅不存在");
+      list.splice(0, list.length, ...left);
+    },
     batchEnable(ids, { value }) {
       if (world.down.has("batchEnable")) throw new Error(world.down.get("batchEnable"));
       for (const ani of list) if (ids.includes(ani.id)) ani.enable = value;
@@ -118,12 +140,13 @@ const JARGON = /RSS|种子|端口|密钥|Java|存在未完成任务|订阅标题
 
 async function start({ data = {}, list = [], files = [], tasks = [], following = [], watched = {}, status, settings = {}, schedule = shows, width = 1100, open = true, now = NOW } = {}) {
   const world = {
-    data, list: copy(list), files, tasks, following, watched, settings, schedule, down: new Map(), deadFeed: null, chapters: true, refuses: false, busy: 0,
+    data, list: copy(list), files: [...files], tasks, following, watched, asked: [], settings, schedule, down: new Map(), deadFeed: null, chapters: true, refuses: false, busy: 0,
+    slow: () => {}, // may return a promise that the answer waits for
     status: { state: "running", own: true, done: 0, total: 0, message: null, notice: null, ...status },
     now, got: [], calls: [], acts: [], toasts: [], parts: [], problem: null, timers: [], isOpen: false, width,
   };
   const server = aniRss(world);
-  let openPage, draw, clicked = -Infinity, nextTimer = 1;
+  let openPage, draw, played, clicked = -Infinity, nextTimer = 1;
 
   const render = (f) => {
     const parts = f();
@@ -162,7 +185,14 @@ async function start({ data = {}, list = [], files = [], tasks = [], following =
     },
     async open() { world.isOpen = true; world.problem = null; run(() => openPage(page)); await settle(); },
     leave() { world.isOpen = false; },
+    /** Playback ended, with this seen. */
+    async saw(subject, seen) {
+      world.watched[subject] = seen;
+      played({ type: "ended", item: { serverId: "aroha-downloads", id: `bgm${subject}-2-1` } });
+      await world.pass(5000 + SURE);
+    },
     async pass(ms) {
+      await settle();
       for (const end = world.now + ms; ;) {
         const [next] = world.timers.filter((t) => t.at <= end).sort((a, b) => a.at - b.at);
         world.now = next?.at ?? end;
@@ -198,7 +228,11 @@ async function start({ data = {}, list = [], files = [], tasks = [], following =
       },
       library: {
         following: async () => copy(world.following),
-        async watched(ids) { assert(ids.length <= 200); return Object.fromEntries(ids.map((id) => [id, world.watched[id] ?? []])); },
+        async watched(ids) {
+          assert(ids.length <= 200);
+          world.asked.push(ids);
+          return Object.fromEntries(ids.map((id) => [id, world.watched[id] ?? []]));
+        },
       },
       service: {
         status: () => copy(world.status), files: async () => world.status.own ? copy(world.files) : [],
@@ -206,11 +240,13 @@ async function start({ data = {}, list = [], files = [], tasks = [], following =
           const body = given && JSON.parse(JSON.stringify(given)); // what is undefined doesn't travel
           world.calls.push({ name, query, body: copy(body), timeout });
           assert(world.status.state === "running" && server[name], name);
+          await world.slow(name, body);
           return JSON.parse(JSON.stringify(server[name](copy(body), query) ?? null));
         },
         ...Object.fromEntries(["install", "connect", "restart", "openFolder", "play"].map((name) => [name, act(name)])),
       },
       pages: { add: (info, f) => { assert.equal(info.id, "auto"); openPage = f; } },
+      onPlayback: (f) => { played = f; },
     },
   });
   main.runInContext(context);
@@ -239,6 +275,20 @@ const weekly = (first, sorts, numbers, delay = 1, more = () => ({})) => ({ ...bo
   groups: { ag: [], mikan: [], anibt: [{ ...box.groups.anibt[0], items: numbers.map(([number, week]) => release(number, weeks(first, week) + delay * DAY)) }] } });
 const withTotal = (eps) => [{ ...box.show, eps }];
 const UNCLEAR = "集数对不上，暂时不能自动下载";
+/** Which episodes ani-rss may fetch. */
+const allowed = (ani, to = 12, from = 1) => range(from, to).filter((n) => !ani.notDownload.includes(n));
+
+const FOLDER = "青之箱 (2024)/Season 2";
+/** Twelve episodes that are all out, with these here unwatched and the others held back. The last look at the source was long ago. */
+async function stocked(here, { data, held, before = [], more = [], plans = {}, settings, ...options } = {}) {
+  const first = "2026-09-26", now = weeks(first, 12), known = range(1, 12), { id } = box.draft;
+  const show = data ?? weekly(first, known, known.map((n) => [n, n - 1])), room = known.filter((n) => !here.includes(n)).slice(0, 3 - here.length);
+  const ani = { ...box.draft, url: show.groups.anibt[0].rss, match: [], exclude: [], offset: 0, enable: true, totalEpisodeNumber: 12,
+    notDownload: held ?? [-0.5, ...known.filter((n) => !room.includes(n))] };
+  const plan = held ? {} : { [id]: { never: [], got: here, doubt: [], known, at: 0, woke: now } };
+  return start({ data: { 548156: show }, list: [...before, ani, ...more], schedule: withTotal(12), now, files: here.map((n) => episode(n)),
+    settings: { folders: { [FOLDER]: { subject: 548156, title: "" } }, plans: { ...plan, ...plans }, ...settings }, ...options });
+}
 
 const checks = {
   // ---- Choosing a group
@@ -274,7 +324,7 @@ const checks = {
     const before = (world) => { world.chapters = false; };
     assert.equal((await subscribe(548156, box, { before })).added.offset, 0);
     const { added, has } = await subscribe(548156, only(box, "anibt", ["LoliHouse"]), { before });
-    assert(!added && has("集数对不上，暂时不能自动下载"));
+    assert(!added && has("暂时连不上 Bangumi，请稍后再试"));
   },
   async "seasons mixed in one feed are not mistaken for this one"() {
     const mixed = only(box, "anibt", ["LoliHouse"]);
@@ -346,7 +396,7 @@ const checks = {
     // Stopped 21 episodes ago, but put something out later than the other.
     const stopped = { ...box.groups.anibt[1], lastUpdatedAt: "2026-12-24 01:00:00", items: [{ title: "[停更组] 柯南 - 1204 [1080P][简体]", publishedAt: "2026-12-24 01:00:00" }] };
     const { added, toasts } = await subscribe(548156, { ...box, chapters, groups: { anibt: [stopped, { ...box.groups.anibt[0], items }], ag: [], mikan: [] } });
-    assert.deepEqual([added.subgroup, added.notDownload.length, added.notDownload.at(-1)], ["绿茶字幕组", 39, 1224]);
+    assert.deepEqual([added.subgroup, allowed(added, 1285, 1186)], ["绿茶字幕组", [1225, 1226, 1227]]);
     assert.equal(toasts[0], "已订阅「青之箱 第二季」，从第 1225 集开始下载");
   },
 
@@ -360,7 +410,7 @@ const checks = {
     for (const [numbers, offset] of [[fromZero, 1], [range(1, 13).map((n) => [n, n - 1]), 0]]) {
       const world = await press(numbers);
       assert.deepEqual([world.added.offset, world.added.currentEpisodeNumber], [offset, 13]);
-      world.round();
+      await world.binge();
       assert.deepEqual([world.got, world.list[0].enable], [range(1, 13), false]);
     }
     // Without its 00 it could as well be a group that counts from 1 and is a week late. If it is a week early, its 01 even
@@ -369,7 +419,7 @@ const checks = {
     // Neither 00 nor 13 so far, and nobody knows whether 13 is the last.
     assert((await press(range(1, 13).map((n) => [n, n - 1]), { now: weeks(first, 8) })).has(UNCLEAR));
     assert((await press(range(1, 13).map((n) => [n, n - 1]), { schedule: withTotal(null) })).has(UNCLEAR));
-    assert((await press(fromZero, { before: (w) => { w.chapters = false; } })).has(UNCLEAR));
+    assert((await press(fromZero, { before: (w) => { w.chapters = false; } })).has("暂时连不上 Bangumi，请稍后再试"));
   },
   async "a special numbered 0 and a stray 13 don't end a show before its last episode"() {
     const first = "2026-07-04", numbers = [[0, 1], [13, 6], ...range(1, 12).map((n) => [n, n - 1])];
@@ -378,10 +428,11 @@ const checks = {
     for (const week of range(2, 11)) {
       assert(world.list[0].enable, `stopped before episode ${week + 1}`);
       world.now = weeks(first, week) + 2 * DAY;
-      world.round();
+      await world.binge();
     }
     assert.deepEqual([world.got, world.list[0].enable], [range(1, 12), false]);
-    world.files = range(1, 13).map((n) => file(`青之箱 (2024)/Season 2/[组] 青之箱 S02E${String(n).padStart(2, "0")}.mkv`));
+    world.files = range(1, 13).map((n) => episode(n));
+    world.watched[548156] = [];
     await world.open();
     assert(world.has("已下完") && world.has("第 1 集，后面还有 11 集"), "13 is no episode of this show");
   },
@@ -503,16 +554,13 @@ const checks = {
   async "twelve episodes that become thirteen"() {
     const first = "2026-09-26", all = weekly(first, range(1, 12), range(1, 13).map((n) => [n, n - 1]));
     const begin = () => subscribe(548156, copy(all), { schedule: withTotal(12), now: weeks(first, 4) + 2 * DAY });
-    const at = (world, week) => { world.now = weeks(first, week) + 2 * DAY; world.round(); };
+    const at = async (world, week) => { world.now = weeks(first, week) + 2 * DAY; await world.binge(); };
     const done = await begin();
-    at(done, 11);
+    await at(done, 11);
     assert.deepEqual([done.got, done.list[0].enable], [range(1, 12), false]);
     done.schedule = withTotal(13);
-    at(done, 12);
-    await done.open();
-    assert.deepEqual([done.list[0].totalEpisodeNumber, done.list[0].enable], [13, true]);
-    done.round();
-    assert.deepEqual([done.got, done.list[0].enable], [range(1, 13), false]);
+    await at(done, 12);
+    assert.deepEqual([done.list[0].totalEpisodeNumber, done.got, done.list[0].enable], [13, range(1, 13), false]);
     const calls = done.sent("setAni").length;
     await done.open();
     assert.equal(done.sent("setAni").length, calls, "told once");
@@ -523,12 +571,12 @@ const checks = {
     await paused.tap("青之箱 第二季");
     await paused.tap("暂停");
     paused.schedule = withTotal(13);
-    at(paused, 12);
+    paused.now = weeks(first, 12) + 2 * DAY;
     await paused.open();
-    assert.deepEqual([paused.list[0].totalEpisodeNumber, paused.list[0].enable, "enable" in paused.sent("setAni")[0].body], [13, false, false]);
+    assert.deepEqual([paused.list[0].totalEpisodeNumber, paused.list[0].enable, paused.sent("setAni").some(({ body }) => "enable" in body)], [13, false, false]);
     await paused.tap("青之箱 第二季");
     await paused.tap("继续");
-    paused.round();
+    await paused.binge();
     assert.deepEqual(paused.got, range(1, 13));
 
     // Bangumi lists ten of twelve: nobody knows yet how many there will be.
@@ -552,7 +600,7 @@ const checks = {
   async "watched episodes and those already here are not downloaded"() {
     const files = [file("青之箱 (2024)/Season 2/[组] 青之箱 S02E04.mkv")], settings = { folders: { "青之箱 (2024)/Season 2": { subject: 548156, title: "" } } };
     const { added } = await subscribe(548156, box, { watched: { 548156: [1, 2] }, files, settings });
-    assert.deepEqual([added.title, added.notDownload], ["青之箱 (2024)", [1, 2, 4]]);
+    assert.deepEqual([added.title, allowed(added)], ["青之箱 (2024)", [3, 5]]);
     // What was watched is no gap either.
     assert.deepEqual((await subscribe(568244, only(herb, "anibt", ["Nix-Raws"]), { watched: { 568244: [4, 6] } })).toasts, []);
   },
@@ -560,7 +608,8 @@ const checks = {
     const part2 = { ...airing(548156, "青之箱 第二季 第2部分") }, first = { ...box.draft, id: "first", bgmUrl: "https://bgm.tv/subject/111", enable: true };
     const schedule = [part2, airing(111, "青之箱 第二季")], old = file("青之箱 (2024)/Season 2/[组] 青之箱 S02E01.mkv");
     const press = async (world) => { await world.tap("订阅 青之箱 第二季 第2部分"); return world.sent("addAni")[0].body; };
-    const start2 = (options) => start({ data: { 548156: box, 111: box }, schedule, files: [old], following: [{ subject: 548156, title: "" }], ...options });
+    const other = { ...box, draft: { ...box.draft, id: "other" } };
+    const start2 = (options) => start({ data: { 548156: box, 111: other }, schedule, files: [old], following: [{ subject: 548156, title: "" }], ...options });
 
     const both = await start2({ list: [first] });
     assert.equal((await press(both)).title, "青之箱 第二季 第2部分");
@@ -571,13 +620,12 @@ const checks = {
     await later.tap("退订");
     assert.deepEqual([later.list.length, later.sent("deleteAni")[0].query], [0, undefined]);
     const added = await press(later);
-    assert.deepEqual([added.title, added.notDownload], ["青之箱 第二季 第2部分", []]);
+    assert.deepEqual([added.title, allowed(added)], ["青之箱 第二季 第2部分", [1, 2, 3]]);
     assert(!later.section("可以看了"), "the old file belongs to the first subject");
     // Back to the first: its folder and what is in it.
-    await later.tap("其他正在播出的番");
     await later.tap("订阅 青之箱 第二季");
     const again = later.sent("addAni").at(-1).body;
-    assert.deepEqual([again.title, again.notDownload], ["青之箱 (2024)", [1]]);
+    assert.deepEqual([again.title, allowed(again)], ["青之箱 (2024)", [2, 3]]);
 
     // Both natural names taken, and too long to tell apart: the subject's number stays at the end.
     const long = "很长的名字".repeat(20), taken = [first, { ...first, id: "second", title: long.slice(0, 50), bgmUrl: "https://bgm.tv/subject/222" }];
@@ -601,7 +649,7 @@ const checks = {
     assert(refused.has("没有添加成功，请稍后再试"));
     assert.deepEqual([refused.list, refused.sent("deleteAni")[0].body], [[], [null]]);
     const broken = await start({ list: [{ ...box.draft, enable: true }, {}] });
-    assert(broken.has("1 部番有新集就自动下载"));
+    assert(broken.has("1 部番"));
   },
   async "the page is left while a show is being subscribed"() {
     const world = await start({ data: { 548156: box }, following: [{ subject: 548156, title: "" }] });
@@ -611,6 +659,266 @@ const checks = {
     assert.equal(world.list.length, 1);
     await world.open();
     assert(world.section("已订阅") && !world.section("在追，还没订阅"));
+  },
+  async "a slow show doesn't hold up the next one, and what went wrong is said"() {
+    let release;
+    const world = await start({ data: { 548156: box, 637802: ranma, 661692: pack, 701779: gaps } });
+    world.slow = (name, body) => name === "rssToAni" && body.bgmUrl.endsWith("/548156") ? new Promise((done) => { release = done; }) : null;
+    await world.tap("订阅 青之箱 第二季");
+    assert(world.has("处理中") && !world.find("订阅 青之箱 第二季"));
+    await world.tap("订阅 乱马1/2 第三季");
+    assert.deepEqual([world.list.map((ani) => ani.bgmUrl), world.has("处理中")], [["https://bgm.tv/subject/637802"], true]);
+    await world.tap("订阅 愚者之夜");
+    assert.equal(world.toasts.at(-1), "没有订阅「愚者之夜」：只有整季合集，暂不支持");
+    release();
+    await world.pass(1000);
+    assert.deepEqual([world.list.length, world.has("处理中")], [2, false]);
+
+    // Two are slow: the third says that it waits, and gets its turn.
+    const waiting = [], full = await start({ data: { 548156: box, 637802: ranma, 701779: gaps } });
+    full.slow = (name) => name === "rssToAni" && waiting.length < 2 ? new Promise((done) => { waiting.push(done); }) : null;
+    for (const name of ["青之箱 第二季", "乱马1/2 第三季", "マゼンチュ"]) await full.tap(`订阅 ${name}`);
+    assert(full.has("排队中") && full.list.length === 0);
+    waiting.forEach((done) => done());
+    await full.pass(1000);
+    assert.deepEqual([full.list.length, full.has("排队中")], [3, false]);
+  },
+  async "two shows that would take the same folder at the same time"() {
+    const waiting = [], schedule = [airing(548156, "青之箱 第二季 第2部分"), airing(111, "青之箱 第二季")];
+    const world = await start({ data: { 548156: box, 111: { ...box, draft: { ...box.draft, id: "other" } } }, schedule });
+    world.slow = (name) => name === "previewAni" ? new Promise((done) => { waiting.push(done); }) : null;
+    await world.tap("订阅 青之箱 第二季");
+    await world.tap("订阅 青之箱 第二季 第2部分");
+    world.slow = () => {};
+    waiting.forEach((done) => done());
+    await world.pass(1000);
+    assert.deepEqual(world.list.map((ani) => ani.title).sort(), ["青之箱 (2024)", "青之箱 第二季 第2部分"]);
+  },
+
+  // ---- How many episodes
+
+  async "three at a time, and the next one once one was watched, also while the page is closed"() {
+    const first = "2026-09-26", data = weekly(first, range(1, 12), range(1, 12).map((n) => [n, n - 1]));
+    const world = await subscribe(548156, data, { schedule: withTotal(12), now: weeks(first, 12) });
+    assert.deepEqual(allowed(world.added), [1, 2, 3]);
+    world.round();
+    assert.deepEqual([world.got, world.list[0].enable], [[1, 2, 3], false], "ani-rss counts what is held back and stops");
+    await world.open();
+    assert.deepEqual([allowed(world.list[0]), world.list[0].enable], [[], false]);
+    assert(!world.has("已下完") && !world.has("已暂停") && !world.has("还缺") && world.has("第 12 / 12 集"));
+    world.leave();
+    await world.saw(548156, [1]);
+    assert.deepEqual([allowed(world.list[0]), world.list[0].enable, world.sent("refreshAni").length], [[4], true, 1]);
+    world.round();
+    // Nothing happened: nothing is sent.
+    await world.pass(11 * MINUTE);
+    const sent = world.sent("setAni").length;
+    await world.pass(60 * MINUTE);
+    assert.equal(world.sent("setAni").length, sent);
+    await world.saw(548156, [1, 2, 3, 9]);
+    assert.deepEqual(allowed(world.list[0]), [5, 6], "09 was watched elsewhere");
+    // Deleted unwatched: not fetched again, and its place is free.
+    world.round();
+    await world.pass(11 * MINUTE);
+    world.files = world.files.filter(({ path }) => !path.includes("E05"));
+    await world.pass(11 * MINUTE);
+    assert.deepEqual(allowed(world.list[0]), [7]);
+    await world.binge();
+    assert.deepEqual([[...world.got].sort((a, b) => a - b), world.has("已下完")], [range(1, 12).filter((n) => n !== 9), true]);
+    assert.equal(world.sent("previewAni").length, 1, "it knew all along which episodes there are");
+  },
+  async "an episode that nobody has released doesn't stop the rest, and comes once it is there"() {
+    const first = "2026-09-26", there = range(1, 12).filter((n) => n !== 2), data = weekly(first, range(1, 12), there.map((n) => [n, n - 1]));
+    const world = await subscribe(548156, data, { schedule: withTotal(12), now: weeks(first, 12) });
+    assert.deepEqual(allowed(world.added), [1, 3, 4]);
+    await world.binge();
+    assert.deepEqual([world.got, world.has("共 12 集，还缺 1 集")], [there, true]);
+    world.watched[548156] = there.filter((n) => n < 12);
+    world.data[548156].groups.anibt[0].items.push(release(2, world.now));
+    world.now += DAY;
+    await world.open();
+    await world.pass(SURE);
+    assert.deepEqual([allowed(world.list[0]), world.list[0].enable], [[2], true]);
+  },
+  async "a subscription from before, with what it is downloading"() {
+    const first = "2026-09-26", data = weekly(first, range(1, 12), range(1, 12).map((n) => [n, n - 1])), folder = "青之箱 (2024)/Season 2";
+    const old = { ...box.draft, url: data.groups.anibt[0].rss, match: [], exclude: [], offset: 0, enable: true, totalEpisodeNumber: 12, notDownload: [2] };
+    const world = await start({ data: { 548156: data }, list: [old], schedule: withTotal(12), now: weeks(first, 12), open: false, watched: { 548156: [2] },
+      files: [episode(4)], tasks: [task(folder, "[组] 番 S02E09.mkv", 10)] });
+    world.got = [1, 4, 9]; // 1 was deleted
+    await world.open();
+    await world.pass(45 * MINUTE); // it takes a second look to be sure that 1 was deleted
+    assert.deepEqual([allowed(world.list[0]), world.settings.plans[old.id].never], [[3, 9], [2]]);
+    // Finished, but without its name yet: it keeps its place.
+    world.tasks[0].progress = 100;
+    await world.open();
+    assert.deepEqual(allowed(world.list[0]), [3, 9]);
+    // A long one keeps skipping what it skipped, also when its shelf is full.
+    const long = { ...old, totalEpisodeNumber: 0, notDownload: range(1186, 1224) };
+    const full = await start({ data: { 548156: data }, list: [long], schedule: withTotal(null), files: [1225, 1226, 1227].map((n) => episode(n)) });
+    assert.deepEqual(allowed(full.list[0], 1240, 1186), []);
+    // Can't look now: nothing is changed.
+    const blind = await start({ list: [old] });
+    assert.deepEqual([blind.sent("setAni"), blind.problem], [[], null]);
+  },
+  async "an episode that ani-rss is just fetching is not taken for a deleted one"() {
+    const { id } = box.draft, world = await stocked([1, 2], { open: false });
+    // ani-rss has noted the episode, its download comes a moment later.
+    world.got = [1, 2, 3];
+    await world.open();
+    assert.deepEqual([allowed(world.list[0]), world.settings.plans[id].got], [[3], [1, 2]]);
+    world.tasks = [task(FOLDER, "[组] 番 S02E03.mkv", 5)];
+    await world.pass(31 * MINUTE);
+    // The link had no content: Aroha drops the task and the note, and ani-rss fetches it again.
+    Object.assign(world, { tasks: [], got: [1, 2] });
+    await world.pass(31 * MINUTE);
+    assert.deepEqual([allowed(world.list[0]), world.settings.plans[id].got], [[3], [1, 2]]);
+
+    // The task shows up, and the list is read again, while it asks what there is.
+    const other = await stocked([1, 2], { open: false });
+    let release;
+    other.slow = (name) => name === "previewAni" ? new Promise((done) => { release = done; }) : null;
+    await other.open();
+    Object.assign(other, { got: [1, 2, 3], tasks: [task(FOLDER, "[组] 番 S02E03.mkv", 5)], slow: () => {} });
+    await other.open();
+    release();
+    await other.pass(MINUTE);
+    assert.deepEqual([allowed(other.list[0]), other.settings.plans[id].doubt], [[3], []]);
+
+    // Really deleted: found again half an hour later, it makes room.
+    const deleted = await stocked([1, 2], { open: false });
+    deleted.got = [1, 2, 3];
+    await deleted.open();
+    deleted.leave();
+    await deleted.pass(45 * MINUTE);
+    assert.deepEqual([allowed(deleted.list[0]), deleted.settings.plans[id].got], [[4], [1, 2, 3]]);
+  },
+  async "a plan that was lost is made again before anything changes"() {
+    // A long show with a full stock: what it skipped stays skipped, what was held back still comes.
+    const { id } = box.draft, long = weekly("2026-09-26", range(1186, 1232), range(1186, 1230).map((n) => [n, 0]));
+    const ani = { ...box.draft, url: long.groups.anibt[0].rss, match: [], exclude: [], offset: 0, enable: false, totalEpisodeNumber: 0, notDownload: [-0.5, ...range(1186, 1224), ...range(1228, 1290)] };
+    const options = { data: { 548156: long }, list: [ani], schedule: withTotal(null), files: [1225, 1226, 1227].map((n) => episode(n)) };
+    const released = (world) => allowed(world.list[0], 1290, 1186).filter((n) => n < 1225 || n > 1227);
+    const world = await start({ ...options, settings: {} });
+    assert.deepEqual([released(world), world.settings.plans[id].never], [[], range(1186, 1224)]);
+    await world.saw(548156, [1225]);
+    assert.deepEqual(released(world), [1228]);
+
+    // The source is down: nothing is changed.
+    const blind = await start({ ...options, settings: {}, open: false });
+    blind.deadFeed = "https://";
+    await blind.open();
+    await blind.pass(MINUTE);
+    assert.deepEqual([blind.sent("setAni"), blind.settings.plans, blind.problem], [[], undefined, null]);
+
+    // Aroha quits while the subscription is being changed: the plan is there already.
+    const cut = await start({ ...options, settings: {}, open: false });
+    cut.slow = (name) => name === "setAni" ? new Promise(() => {}) : null;
+    cut.list[0].notDownload.push(1291);
+    await cut.open();
+    assert.deepEqual([cut.sent("setAni").length, cut.settings.plans?.[id].never], [1, range(1186, 1224)]);
+  },
+  async "a folder that is empty all at once is read again before anything is released"() {
+    const world = await stocked([1, 2, 3]), { files } = world;
+    world.leave();
+    world.files = [];
+    await world.pass(MINUTE);
+    assert.deepEqual(allowed(world.list[0]), [], "the disk may be gone");
+    world.files = files;
+    await world.pass(5 * MINUTE);
+    assert.deepEqual(allowed(world.list[0]), []);
+    // Still empty more than a minute later: they were deleted.
+    world.files = [];
+    await world.pass(15 * MINUTE);
+    assert.deepEqual(allowed(world.list[0]), [4, 5, 6]);
+  },
+  async "with the page closed Bangumi is asked rarely, and only for what holds something back"() {
+    const done = { ...ranma.draft, id: "done", url: "https://none.example/", enable: false, totalEpisodeNumber: 12, notDownload: [-0.5] };
+    const world = await stocked([1, 2, 3], { more: [done], plans: { done: { never: [], got: range(1, 12), doubt: [], known: range(1, 12), at: NOW, woke: 0 } } });
+    world.leave();
+    await world.pass(5 * MINUTE);
+    world.asked = [];
+    await world.pass(180 * MINUTE);
+    assert(world.asked.length >= 2 && world.asked.length <= 3, `${world.asked.length} times in three hours`);
+    assert(world.asked.every((ids) => ids.join() === "548156"));
+    // Played: asked at once, and only for that one.
+    world.asked = [];
+    await world.saw(637802, range(1, 12));
+    assert.deepEqual(copy(world.asked), [[637802]]);
+  },
+  async "what was watched elsewhere and is known late is not released"() {
+    const world = await stocked([1, 2, 3], { open: false });
+    world.watched[548156] = [3]; // two seconds were not enough for Bangumi's answer
+    await world.pass(16000);
+    assert.deepEqual(allowed(world.list[0]), []);
+    world.watched[548156] = [3, 4, 5];
+    await world.pass(MINUTE);
+    assert.deepEqual(allowed(world.list[0]), [6]);
+  },
+  async "a source that is down is left alone for a while, and holds up nobody else"() {
+    const old = range(1, 20).map((n) => ({ ...box.draft, id: `s${n}`, title: `番${n}`, url: "https://down.example/rss", bgmUrl: `https://bgm.tv/subject/${n}`, enable: true, notDownload: [] }));
+    const world = await stocked([1, 2, 3], { before: old, open: false });
+    world.settings.plans[box.draft.id].at = world.now; // looked at a moment ago
+    await world.pass(60 * MINUTE);
+    const asked = world.sent("previewAni").length;
+    assert(asked > 0 && asked <= 14, `${asked} times in an hour`);
+    // Another show gets its next episode without waiting for the source.
+    world.now += 31 * MINUTE;
+    world.slow = (name) => name === "previewAni" ? new Promise(() => {}) : null;
+    await world.saw(548156, [1]);
+    assert.deepEqual(allowed(world.list.at(-1)), [4]);
+  },
+  async "a download without a name yet is looked at again soon"() {
+    const world = await stocked([], { held: [], open: false });
+    Object.assign(world, { got: [1, 2, 3, 4], tasks: [task(FOLDER, "a".repeat(40), 0)] });
+    await world.open();
+    world.tasks = [task(FOLDER, "[组] 番 S02E04.mkv", 5)];
+    await world.pass(90 * MINUTE);
+    assert.deepEqual(allowed(world.list[0]), [4, 5, 6]);
+  },
+  async "a released episode that ani-rss missed because it was just finishing a check"() {
+    const first = "2026-09-26", data = weekly(first, range(1, 12), range(1, 12).map((n) => [n, n - 1]));
+    const world = await subscribe(548156, data, { schedule: withTotal(12), now: weeks(first, 12) });
+    world.round();
+    await world.open();
+    world.leave();
+    await world.saw(548156, [1]);
+    world.list[0].enable = false;
+    await world.pass(45 * MINUTE);
+    assert.deepEqual([world.list[0].enable, allowed(world.list[0])], [true, [4]]);
+    world.round();
+    assert.deepEqual(world.got, [1, 2, 3, 4]);
+  },
+  async "what the user paused stays paused"() {
+    const world = await subscribe(548156, box);
+    await world.tap("青之箱 第二季");
+    await world.tap("暂停");
+    world.files = [episode(1)];
+    world.watched[548156] = [1];
+    world.list[0].enable = true; // by something else
+    await world.open();
+    await world.pass(SURE);
+    assert.deepEqual([world.list[0].enable, world.has("已暂停"), allowed(world.list[0])], [false, true, [2, 3, 4]]);
+  },
+  async "a pause outlasts a visit to the user's own ani-rss"() {
+    const { id } = box.draft, world = await stocked([1, 2], { settings: { paused: [id] } }), { list } = world;
+    assert.equal(list[0].enable, false);
+    const mine = list.splice(0);
+    world.status.own = false;
+    await world.open();
+    list.push(...mine);
+    world.status.own = true;
+    await world.open();
+    await world.pass(MINUTE);
+    assert.deepEqual([list[0].enable, world.settings.paused, world.has("已暂停")], [false, [id], true]);
+  },
+  async "the user's own ani-rss fetches as much as it likes"() {
+    const world = await subscribe(548156, box, { status: { own: false }, watched: { 548156: [1] } });
+    assert.deepEqual(world.added.notDownload, [1]);
+    world.round();
+    await world.saw(548156, [1, 2]);
+    await world.open();
+    assert.deepEqual([world.sent("setAni"), world.settings.plans], [[], undefined]);
   },
 
   // ---- The page
@@ -638,9 +946,93 @@ const checks = {
   },
   async "nothing subscribed, not signed in"() {
     const world = await start();
-    assert(world.has("订阅以后，新一集出来就自动下载") && world.find("订阅 青之箱 第二季") && !world.find("现在就检查新集"));
+    assert(!world.has("自动下载") && world.find("订阅 青之箱 第二季") && !world.find("现在就检查新集"));
     await world.tap("其他正在播出的番");
     assert(!world.find("订阅 青之箱 第二季"));
+  },
+  async "what was there last time is shown while it starts, and clicks wait for it"() {
+    const settings = { folders: { "青之箱 (2024)/Season 2": { subject: 548156, title: "" } } }, list = [{ ...box.draft, enable: true }];
+    const options = { data: { 548156: box, 637802: ranma }, list, files: [episode(1)], following: [{ subject: 568244, title: "药屋少女的呢喃 第三季" }] };
+    const seen = await start({ ...options, settings }), again = (status) => start({ ...options, settings: copy(settings), status });
+    const world = await again({ state: "starting" });
+    assert(world.section("可以看了"));
+    assert.equal(world.words(), seen.words());
+    await world.tap("青之箱 第二季");
+    await world.tap("退订");
+    await world.tap("订阅 乱马1/2 第三季");
+    assert.equal(world.all((p) => p.title === "处理中" || p.text === "处理中").length, 2);
+    assert.deepEqual([world.calls, world.problem], [[], null]);
+    world.status.state = "running";
+    await world.pass(1000);
+    await world.open();
+    assert.deepEqual([world.list.map((ani) => ani.bgmUrl), world.has("处理中"), world.problem], [["https://bgm.tv/subject/637802"], false, null]);
+
+    const failed = await again({ state: "starting" });
+    await failed.tap("订阅 乱马1/2 第三季");
+    failed.status.state = "failed";
+    await failed.pass(1000);
+    assert.deepEqual([failed.calls, failed.toasts], [[], ["没有订阅「乱马1/2 第三季」：自动追番没有启动，请稍后再试"]]);
+    // Not what belongs to the other one.
+    assert((await again({ state: "starting", own: false })).has("正在准备"));
+  },
+  async "a page that is opened while the list is being read"() {
+    const world = await stocked([1, 2, 3], { open: false }), waiting = [];
+    await world.pass(16000); // read once with the page closed
+    world.slow = (name) => name === "torrentsInfos" ? new Promise((done) => { waiting.push(done); }) : null;
+    await world.open();
+    assert(world.section("已订阅"), "what is known is there at once");
+    // Playback ended a moment ago, and that reads the list as well.
+    await world.saw(548156, [1]);
+    world.tasks = [task(FOLDER, "[组] 番 S02E04.mkv", 5)];
+    while (waiting.length) {
+      waiting.splice(0).forEach((done) => done());
+      await world.pass(1);
+    }
+    assert(world.has("1 集在下载"));
+    // And it goes on being updated.
+    Object.assign(world, { slow: () => {}, tasks: [] });
+    await world.pass(6000);
+    assert(!world.has("集在下载"));
+  },
+  async "what was stored of the followed shows survives a start with the page closed"() {
+    const options = { list: [{ ...box.draft, enable: true }], following: [{ subject: 568244, title: "药屋少女的呢喃 第三季" }] };
+    const { settings } = await start({ ...options, settings: {} }), hidden = await start({ ...options, settings, open: false });
+    await hidden.pass(20000);
+    const again = await start({ ...options, settings: copy(hidden.settings), status: { state: "starting" }, following: [] });
+    assert(again.section("在追，还没订阅"));
+  },
+  async "unsubscribing once, and one that is gone already"() {
+    let release;
+    const world = await start({ list: [{ ...box.draft, enable: true }], settings: { plans: { [box.draft.id]: { never: [], got: [], known: [], at: NOW, woke: 0 } } } });
+    world.slow = (name) => name === "deleteAni" ? new Promise((done) => { release = done; }) : null;
+    await world.tap("青之箱 第二季");
+    const { onTap } = world.find("退订");
+    await world.tap("退订");
+    assert(world.has("处理中") && !world.find("退订"));
+    onTap(); // a second click that was already under way
+    world.slow = (name) => name === "listAni" ? new Promise((done) => { release = done; }) : null;
+    release();
+    await world.pass(100);
+    assert(!world.find("退订"), "no button while the list is read again");
+    release();
+    await world.pass(100);
+    assert.deepEqual([world.sent("deleteAni").length, world.problem, !!world.section("已订阅"), world.settings.plans], [1, null, false, {}]);
+
+    const gone = await start({ list: [{ ...box.draft, enable: true }] });
+    gone.list.splice(0);
+    await gone.tap("青之箱 第二季");
+    await gone.tap("退订");
+    assert.deepEqual([gone.problem, !!gone.section("已订阅")], [null, false]);
+  },
+  async "covers fill the row at any width"() {
+    const many = Array.from({ length: 23 }, (_, i) => airing(1000 + i, `番 ${i}`));
+    for (const width of [300, 480, 700, 960, 1100, 1480, 2200]) {
+      const world = await start({ schedule: many, width }), rows = world.parts.filter((p) => p.type === "row").map((p) => clean(p.children));
+      const used = (row) => row.reduce((sum, card) => sum + card.width + 18, -18);
+      assert(rows.length > 1 && new Set(rows.flat().map((card) => card.width)).size === 1);
+      for (const row of rows.slice(0, -1)) assert(used(row) <= width && width - used(row) < 1, `${width}: ${used(row)}`);
+      assert(rows[0][0].width > 100 && rows[0][0].width < 190, `${width}: ${rows[0][0].width}`);
+    }
   },
   async "a file that was numbered because its name was taken"() {
     const path = (n, more = "") => `青之箱 (2024)/Season 2/[组] 青之箱 S02E${n}${more}.mkv`;
@@ -670,41 +1062,32 @@ const checks = {
     world.watched[548156] = [5, 6, 7];
     await world.open();
     assert.deepEqual(rows(), ["播放 药屋少女的呢喃 第三季 第 2 集"]);
-    // Watched elsewhere since: skipped from now on, but only what isn't here already. A pause pressed meanwhile stands.
-    world.watched[548156].push(8);
-    await world.open();
-    assert.deepEqual(world.list[0].notDownload, [8]);
-    assert(!("enable" in world.sent("setAni")[0].body));
   },
   async "downloads are followed while the page is open, until the file has its name"() {
     const folder = "青之箱 (2024)/Season 2", raw = "[绿茶字幕组] Ao no Hako S2 [08].mkv", named = "[绿茶字幕组] 青之箱 S02E08.mkv";
     const world = await start({ list: [{ ...box.draft, enable: true }], tasks: [task(folder, named, 62.4)] });
-    assert(world.has("62%") && world.has("第 8 集 · 471 MB"));
-    world.tasks = [task(folder, named, 80)];
-    await world.pass(3000);
-    assert(world.has("80%"));
+    assert(world.has("1 部番 · 1 集在下载") && !world.has(".mkv") && !world.has("%"));
     // Finished, but still under the name it was published with.
     Object.assign(world, { tasks: [task(folder, named, 100)], files: [file(`${folder}/${raw}`)] });
     await world.pass(3000);
-    assert(!world.section("正在下载") && !world.section("可以看了") && !world.problem);
+    assert(!world.has("集在下载") && !world.section("可以看了") && !world.problem);
     Object.assign(world, { tasks: [task(folder, named, 100, { name: named + " " })], files: [file(`${folder}/${named}`)] });
     await world.pass(6000);
     assert(world.section("可以看了"));
     world.leave();
     await world.pass(MINUTE);
-    const calls = world.calls.length;
+    const asked = () => world.sent("torrentsInfos").length, before = asked();
     await world.pass(60 * MINUTE);
-    assert.equal(world.calls.length, calls, "nothing runs after the page was left");
+    assert(asked() - before <= 7, "after the page was left only every ten minutes");
   },
-  async "a download nobody shares, and one without a size"() {
-    const world = await start({ list: [{ ...box.draft, enable: true }], tasks: [task("青之箱 (2024)/Season 2", "a".repeat(40), 0, { size: 0 })] });
-    assert(world.has("正在找资源"));
-    await world.pass(11 * MINUTE);
-    assert(world.has("暂时没有人分享，会继续试"));
-    world.tasks = Array.from({ length: 12 }, (_, i) => task("青之箱 (2024)/Season 2", `[组] 青之箱 S02E${10 + i}.mkv`, 0, { status: i > 4 ? 3 : 4 }));
-    await world.pass(11 * MINUTE);
-    assert.equal(world.all((p) => p.text?.includes("排队中")).length, 3);
-    assert(world.has("还有 4 集在排队"));
+  async "many downloads are one line"() {
+    const tasks = [task("青之箱 (2024)/Season 2", "a".repeat(40), 0, { size: 0 }), ...range(10, 20).map((n) => task("青之箱 (2024)/Season 2", `[组] 青之箱 S02E${n}.mkv`, 0))];
+    const world = await start({ list: [{ ...box.draft, enable: true }], tasks });
+    assert(world.has("1 部番 · 12 集在下载") && !world.has("aaaa") && !world.has("S02E"));
+    // Those that wait for their turn don't count. Transmission's say so only in `status`.
+    world.tasks = tasks.map((one, i) => ({ ...one, state: i < 7 ? "downloading" : "queuedDL", ...(i < 7 && { status: i < 3 ? 4 : 3 }) }));
+    await world.open();
+    assert(world.has("1 部番 · 3 集在下载"));
   },
   async "running, paused, about to end, done, and complete but for a gap"() {
     const ani = (n, more) => ({ ...box.draft, id: `s${n}`, title: `番${n}`, season: 1, bgmUrl: `https://bgm.tv/subject/${n}`, enable: false, currentEpisodeNumber: 12, ...more });
@@ -714,8 +1097,7 @@ const checks = {
     const world = await start({ list, tasks: [task("番3/Season 1", "[组] 番3 S01E12.mkv", 50)], files: [...have(3, twelve.slice(0, 11)), ...have(4, twelve.filter((e) => e !== 5))], watched: {} });
     const badge = (n) => world.all((p) => p.type === "poster" && p.label === `番${n}`)[0].badge;
     assert.deepEqual([1, 2, 3, 4, 5].map(badge), ["已下完", "已暂停", undefined, undefined, "已下完"]);
-    assert(world.has("共 12 集，还缺 1 集"));
-    assert.deepEqual(world.all((p) => p.type === "poster" && p.onTap).map((p) => p.label), ["番3", "番4", "番2", "番1", "番5"]);
+    assert.deepEqual(world.all((p) => p.type === "poster" && p.onTap, world.section("已订阅")).map((p) => p.label), ["番3", "番4", "番2", "番1", "番5"]);
     await world.tap("番1");
     assert(world.find("退订") && !world.find("继续") && !world.find("暂停"));
     await world.tap("番2");
@@ -739,20 +1121,15 @@ const checks = {
     assert.deepEqual([world.list[0].totalEpisodeNumber, world.list[0].enable, world.settings.paused], [13, false, [id]]);
     await press(world, "继续");
     assert.deepEqual([world.list[0].enable, world.settings.paused], [true, []]);
-    world.round();
-    await world.open();
+    await world.binge();
     assert.deepEqual([world.got, world.has("已下完")], [range(1, 13), true]);
 
-    // Noted only once it worked, and forgotten when it was switched on elsewhere or is gone.
+    // Noted only once it worked, and forgotten when it is gone.
     const other = await begin();
     other.down.set("batchEnable", "timeout");
     await press(other, "暂停");
     assert.deepEqual([other.problem, other.settings.paused], ["没有暂停成功，请稍后再试", undefined]);
     other.down.clear();
-    await press(other, "暂停");
-    other.list[0].enable = true;
-    await other.open();
-    assert.deepEqual(other.settings.paused, []);
     await press(other, "暂停");
     await press(other, "退订");
     assert.deepEqual([other.list, other.settings.paused], [[], []]);
@@ -778,7 +1155,7 @@ const checks = {
     await world.pass(1000);
     world.tasks = [task("青之箱 (2024)/Season 2", "[组] 青之箱 S02E09.mkv", 5)];
     await world.pass(3000);
-    assert(world.section("正在下载") && world.find("现在就检查新集").busy);
+    assert(world.has("1 集在下载") && world.find("现在就检查新集").busy);
     const before = asked();
     await world.pass(9000);
     assert.equal(asked() - before, 3, "one round of questions, not two");
@@ -789,16 +1166,16 @@ const checks = {
     const left = await begin();
     left.leave();
     await left.pass(5000);
-    const calls = left.calls.length;
+    const calls = left.sent("rssStatus").length;
     await left.pass(MINUTE);
-    assert.equal(left.calls.length, calls);
+    assert.equal(left.sent("rssStatus").length, calls);
   },
   async "the user's own ani-rss"() {
     const settings = {}, list = [{ ...box.draft, enable: true, title: "青箱", season: 2, totalEpisodeNumber: 11 }];
     const world = await start({ status: { own: false }, list, settings, files: [file("青箱/Season 2/青箱 S02E01.mkv")], watched: { 548156: [3] }, tasks: [task("anime/青箱/S2", "[组] 青箱 S02E09.mkv", 10)] });
     assert(!world.section("可以看了") && !world.find("打开下载文件夹") && world.section("已订阅"));
-    assert(world.has("第 9 集"));
-    assert.deepEqual([settings, world.sent("setAni")], [{}, []], "his subscriptions are left alone");
+    assert(world.has("1 集在下载"));
+    assert.deepEqual([Object.keys(settings), world.sent("setAni")], [["last"], []], "his subscriptions are left alone");
   },
   async "a broken list in the user's own ani-rss is not repaired"() {
     // Adding fails and leaves half an entry behind, it was broken before that, or it is when the page opens.
@@ -821,9 +1198,8 @@ const checks = {
     const list = Array.from({ length: 40 }, (_, i) => ({ ...box.draft, id: `s${i}`, title: "长".repeat(600) + i, bgmUrl: `https://bgm.tv/subject/${i + 1}`, enable: true }));
     const many = Array.from({ length: 160 }, (_, i) => airing(1000 + i, `番 ${i}`));
     const world = await start({ list, schedule: many, tasks: [task("x/Season 1", "长".repeat(80), 5)], width: 300, status: { notice: "磁盘只剩 8 GB，快放不下了。" } });
-    await world.tap("其他正在播出的番");
     assert(world.has("磁盘只剩 8 GB"));
-    for (const row of world.all((p) => p.type === "row" && p.children.length > 1 && clean(p.children).every((c) => c.width === 138))) assert(clean(row.children).length * 156 - 18 <= 300);
+    assert.equal(clean(world.section("已订阅").children[1].children)[0].children.length, 2);
   },
 };
 
