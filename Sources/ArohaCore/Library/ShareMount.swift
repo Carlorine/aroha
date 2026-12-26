@@ -41,8 +41,8 @@ actor ShareMount {
     private let address: Address, step: @Sendable () throws -> URL
     private var running: Task<URL, any Error>?
 
-    init(_ address: Address, user: String, password: String, id: String) {
-        let point = ArohaPaths.appSupport.appendingPathComponent("Mounts/\(id)", isDirectory: true)
+    init(_ address: Address, user: String, password: String) {
+        let point = Self.folder.appendingPathComponent(Self.point(address, user: user), isDirectory: true)
         self.init(address) { try Self.mount(address, user, password, at: point) }
     }
 
@@ -64,8 +64,53 @@ actor ShareMount {
         return try await task.value
     }
 
+    // MARK: Where
+
+    private static var folder: URL { ArohaPaths.appSupport.appendingPathComponent("Mounts", isDirectory: true) }
+
+    /// One for every share and user. Libraries in the same share have it together, and another address is another place.
+    static func point(_ address: Address, user: String) -> String { LibraryIndex.hash("\(address.host)/\(address.share)".lowercased() + "\n" + user) }
+
+    /// What `account` needs mounted. nil: nothing.
+    static func point(_ account: ServerAccount) -> String? {
+        account.kind == .smb ? Address(url: account.url).map { point($0, user: account.userName ?? "") } : nil
+    }
+
+    struct Mounted { var place: String, kind: String, from: String }
+
+    /// Where the share is mounted already: at `point`, or by Finder. Not where Aroha has it for somebody else: that one
+    /// goes with its own libraries.
+    static func find(_ address: Address, at point: URL, in table: [Mounted]) -> URL? {
+        let own = [point.path, point.resolvingSymlinksInPath().path]
+        if table.contains(where: { own.contains($0.place) }) { return point }
+        let aroha = own.map { ($0 as NSString).deletingLastPathComponent + "/" }
+        return table.last { entry in
+            // "//user@host/share"
+            let from = entry.from.drop { $0 == "/" }.split(separator: "@").last.map(String.init) ?? ""
+            return entry.kind == "smbfs" && !aroha.contains { entry.place.hasPrefix($0) }
+                && (from.removingPercentEncoding ?? from).caseInsensitiveCompare("\(address.host)/\(address.share)") == .orderedSame
+        }.map { URL(fileURLWithPath: $0.place, isDirectory: true) }
+    }
+
+    /// Asks the table of mounts, which never waits for a server.
+    private static func table() -> [Mounted] {
+        var list: UnsafeMutablePointer<statfs>?
+        let count = getmntinfo_r_np(&list, MNT_NOWAIT)
+        guard count > 0, let list else { return [] }
+        defer { free(list) }
+        return UnsafeBufferPointer(start: list, count: Int(count)).map {
+            Mounted(place: text($0.f_mntonname), kind: text($0.f_fstypename), from: text($0.f_mntfromname))
+        }
+    }
+
+    private static func text<T>(_ tuple: T) -> String {
+        withUnsafeBytes(of: tuple) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }
+
+    // MARK: Mounting
+
     private static func mount(_ address: Address, _ user: String, _ password: String, at point: URL) throws -> URL {
-        if let known = mounted(address, at: point) { return known }
+        if let known = find(address, at: point, in: table()) { return known }
         guard let url = URL(string: address.root) else { throw LibraryFailure.badAddress }
         ArohaPaths.ensure(point)
         // The names of <NetFS/NetFS.h>, which Swift can't import.
@@ -76,8 +121,8 @@ actor ShareMount {
         let code = NetFSMountURLSync(url as CFURL, point as CFURL, user.isEmpty ? nil : user as CFString,
                                      user.isEmpty ? nil : password as CFString, open, options, nil)
         if code == 0 { return point }
-        // Mounted in Finder already, and the system won't do it twice.
-        if code == EEXIST, let known = mounted(address, at: point) { return known }
+        // Mounted in Finder meanwhile, and the system won't do it twice.
+        if code == EEXIST, let known = find(address, at: point, in: table()) { return known }
         Log.warn("library", "mounting a share failed: \(code)")
         switch code {
         case EAUTH, EACCES, EPERM, -5045, -5046, -5999, -6600: throw LibraryFailure.denied
@@ -86,37 +131,19 @@ actor ShareMount {
         }
     }
 
-    /// Asks the table of mounts, which never waits for a server.
-    private static func mounted(_ address: Address, at point: URL) -> URL? {
-        var list: UnsafeMutablePointer<statfs>?
-        let count = getmntinfo_r_np(&list, MNT_NOWAIT)
-        guard count > 0, let list else { return nil }
-        defer { free(list) }
-        var other: URL?
-        for entry in UnsafeBufferPointer(start: list, count: Int(count)) {
-            let place = text(entry.f_mntonname)
-            if place == point.path || place == point.resolvingSymlinksInPath().path { return point }
-            guard text(entry.f_fstypename) == "smbfs" else { continue }
-            // "//user@host/share"
-            let from = text(entry.f_mntfromname).drop { $0 == "/" }.split(separator: "@").last.map(String.init) ?? ""
-            if (from.removingPercentEncoding ?? from).caseInsensitiveCompare("\(address.host)/\(address.share)") == .orderedSame {
-                other = URL(fileURLWithPath: place, isDirectory: true)
+    /// Unmounts whatever Aroha has mounted besides `needed`. Never what Finder has.
+    static func release(except needed: Set<String>) async {
+        let folder = folder
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .utility).async {
+                for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] where !needed.contains(name) {
+                    let point = folder.appendingPathComponent(name).path
+                    unmount(point, MNT_FORCE)
+                    // Only an empty folder goes; a share that stayed mounted is left alone.
+                    rmdir(point)
+                }
+                done.resume()
             }
-        }
-        return other
-    }
-
-    private static func text<T>(_ tuple: T) -> String {
-        withUnsafeBytes(of: tuple) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-    }
-
-    /// When the source is removed. Only what Aroha mounted itself.
-    static func remove(id: String) {
-        let point = ArohaPaths.appSupport.appendingPathComponent("Mounts/\(id)", isDirectory: true)
-        DispatchQueue.global(qos: .utility).async {
-            unmount(point.path, MNT_FORCE)
-            // Only an empty folder goes; a share that stayed mounted is left alone.
-            rmdir(point.path)
         }
     }
 }

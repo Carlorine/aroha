@@ -4,6 +4,9 @@ import Foundation
 actor LibraryBook {
     private let file: URL, keptFile: URL
     private var known: (index: LibraryIndex, shelf: LibraryShelf)?
+    /// The library was removed or got another address. Whatever still runs writes nothing any more.
+    private(set) var isClosed = false
+    func close() { isClosed = true }
 
     init(_ home: URL) {
         file = home.appendingPathComponent("index.json")
@@ -37,6 +40,7 @@ actor LibraryBook {
         work(&index)
         let found = (index, LibraryShelf(index))
         known = found
+        guard !isClosed else { return found }
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             // First: no file is shown under an id that isn't written down.
@@ -52,6 +56,7 @@ extension LibraryBook {
     func setFavorite(_ id: String, _ favorite: Bool) throws {
         var found = read()
         if favorite { found.index.favorites.insert(id) } else { found.index.favorites.remove(id) }
+        guard !isClosed else { return }
         try FileManager.default.createDirectory(at: keptFile.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONEncoder().encode(found.index.kept).write(to: keptFile, options: .atomic)
         known = found
@@ -87,7 +92,7 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
         case .smb:
             #if os(macOS)
             guard let address = ShareMount.Address(url: account.url) else { return nil }
-            let mount = ShareMount(address, user: account.userName ?? "", password: password, id: account.id)
+            let mount = ShareMount(address, user: account.userName ?? "", password: password)
             return FolderFiles { try await mount.folder() }
             #else
             return nil
@@ -157,14 +162,14 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
         show.seasons.filter { only == nil || $0.number == only }.flatMap { season in season.episodes.map { item($0, season, of: show, index) } }
     }
 
-    /// With the length from the last time any copy was played. `isMerged`: also with position and marks, for lists that
+    /// With the favorites and the length from the last time any copy was played. `isMerged`: also with position and marks, for lists that
     /// are sorted by them. Elsewhere they would come back as if a server had reported them.
-    private func known(_ items: [MediaItem], isMerged: Bool = false) -> [MediaItem] {
+    private func known(_ items: [MediaItem], _ index: LibraryIndex, isMerged: Bool = false) -> [MediaItem] {
         zip(items, store.known(items)).map { item, known in
             var item = item
             item.runtime = known.length
             if isMerged { item.user = known.user }
-            item.user.favorite = known.user.favorite
+            item.user.favorite = index.favorites.contains(item.ref.itemId)
             return item
         }
     }
@@ -179,21 +184,17 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
     }
 
     private func find(_ id: String, _ index: LibraryIndex, _ shelf: LibraryShelf) -> (item: MediaItem, file: LibraryFile?)? {
-        if let film = shelf.film(id) {
-            var item = known([item(film, index)])[0]
-            item.user.favorite = index.favorites.contains(id)
-            return (item, film.file)
-        }
+        if let film = shelf.film(id) { return (known([item(film, index)], index)[0], film.file) }
         if let place = shelf.loose[id] {
             let show = shelf.shows[place.show], season = show.seasons[place.season]
-            return season.episodes.first { $0.id == id }.map { (known([item($0, season, of: show, index)])[0], $0.file) }
+            return season.episodes.first { $0.id == id }.map { (known([item($0, season, of: show, index)], index)[0], $0.file) }
         }
         let parts = id.split(separator: "-").map(String.init)
         guard let show = parts.first.flatMap(shelf.show) else { return nil }
         if parts.count == 1 { return (counted(item(show, index), episodes(show, index), index), nil) }
         guard let season = show.seasons.first(where: { String($0.number) == parts[1] }) else { return nil }
         if parts.count == 2 { return (counted(item(season, of: show, index), episodes(show, index, only: season.number), index), nil) }
-        return season.episodes.first { $0.id == id }.map { (known([item($0, season, of: show, index)])[0], $0.file) }
+        return season.episodes.first { $0.id == id }.map { (known([item($0, season, of: show, index)], index)[0], $0.file) }
     }
 
     // MARK: Browsing
@@ -223,7 +224,7 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
         if !kinds.isDisjoint(with: [.movie, .video]), query.parentId != "shows" {
             for film in shelf.films where word.isEmpty || film.words.contains(word) {
                 rows.append(Row(id: film.id, title: index.match(film.key)?.title ?? film.file.name.title,
-                                year: film.file.name.year ?? 0, added: film.file.date))
+                                year: film.file.name.year ?? index.match(film.key)?.year ?? 0, added: film.file.date))
             }
         }
         if !query.years.isEmpty { rows = rows.filter { query.years.contains($0.year) } }
@@ -255,6 +256,12 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
         return found.item
     }
 
+    /// nil for shows and seasons.
+    func file(_ id: String) async -> LibraryFile? {
+        let (index, shelf) = await book.read()
+        return find(id, index, shelf)?.file
+    }
+
     func seasons(seriesId: String) async throws -> [MediaItem] {
         let (index, shelf) = await book.read()
         guard let show = shelf.show(seriesId) else { throw LibraryFailure.gone }
@@ -265,7 +272,7 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
         let (index, shelf) = await book.read()
         guard let show = shelf.show(seriesId) else { throw LibraryFailure.gone }
         let only = seasonId.flatMap { $0.split(separator: "-").last }.flatMap { Int($0) }
-        return known(episodes(show, index, only: only))
+        return known(episodes(show, index, only: only), index)
     }
 
     func children(of id: String) async throws -> [MediaItem] {
@@ -287,15 +294,17 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
             if shelf.film(id) != nil { films.insert(id) } else if let place = shelf.loose[id] { shows.insert(shelf.shows[place.show].id) }
             else if shelf.show(id) != nil { shows.insert(id) }
         }
-        return (shows.compactMap(shelf.show).map { known(episodes($0, index), isMerged: true) },
-                known(films.compactMap(shelf.film).map { item($0, index) }, isMerged: true))
+        return (shows.compactMap(shelf.show).map { known(episodes($0, index), index, isMerged: true) },
+                known(films.compactMap(shelf.film).map { item($0, index) }, index, isMerged: true))
     }
 
     private static func isStarted(_ item: MediaItem) -> Bool { !item.user.played && item.user.position > 0 && (item.progress ?? 0) < 0.95 }
     private static func isNewer(_ a: MediaItem, _ b: MediaItem) -> Bool { (a.user.lastPlayed ?? .distantPast) > (b.user.lastPlayed ?? .distantPast) }
 
-    /// The episode after the one played last, unless that one, or it, is under way.
-    private static func next(in episodes: [MediaItem]) -> MediaItem? {
+    /// The episode after the one played last, unless that one, or it, is under way. Specials don't count: they come
+    /// between episodes, and nobody says where.
+    private static func next(in all: [MediaItem]) -> MediaItem? {
+        let episodes = all.filter { $0.parentIndex != 0 }
         guard let last = episodes.indices.filter({ episodes[$0].user.lastPlayed != nil || episodes[$0].user.played })
             .max(by: { (episodes[$0].user.lastPlayed ?? .distantPast, $0) < (episodes[$1].user.lastPlayed ?? .distantPast, $1) }),
             episodes[last].user.played, var next = episodes[(last + 1)...].first(where: { !$0.user.played }), !isStarted(next) else { return nil }
@@ -309,7 +318,7 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
         let started = (recent.shows.compactMap { $0.filter(Self.isStarted).min(by: Self.isNewer) } + recent.films.filter(Self.isStarted)).sorted(by: Self.isNewer)
         let next = recent.shows.compactMap(Self.next).sorted(by: Self.isNewer)
         let shows = shelf.shows.sorted { $0.added > $1.added }.prefix(20).map { counted(item($0, index), episodes($0, index), index) }
-        let films = shelf.films.sorted { $0.file.date > $1.file.date }.prefix(20).map { item($0, index) }
+        let films = known(shelf.films.sorted { $0.file.date > $1.file.date }.prefix(20).map { item($0, index) }, index)
         return [
             HomeSection(id: "\(account.id)/resume", kind: .continueWatching, title: "继续观看", items: Array(started.prefix(20))),
             HomeSection(id: "\(account.id)/next", kind: .nextUp, title: "下一集", items: Array(next.prefix(20))),
@@ -322,7 +331,7 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
         let (index, shelf) = await book.read()
         guard let seriesId else { return recent(index, shelf).shows.compactMap(Self.next).sorted(by: Self.isNewer) }
         guard let show = shelf.show(seriesId) else { return [] }
-        let list = known(episodes(show, index), isMerged: true)
+        let list = known(episodes(show, index), index, isMerged: true)
         return (list.filter(Self.isStarted).min(by: Self.isNewer) ?? Self.next(in: list)).map { [$0] } ?? []
     }
 
@@ -399,26 +408,18 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
 
 // MARK: - Scanning
 
-private extension LibraryFailure {
-    /// The source is there, only this folder can't be read.
-    var isAboutOneFolder: Bool {
-        switch self {
-        case .denied, .answer: true
-        default: false
-        }
-    }
-}
-
 extension LibraryClient {
     private static let videos: Set<String> = ["mkv", "mp4", "m4v", "avi", "wmv", "mov", "ts", "m2ts", "webm", "flv", "rmvb", "mpg", "mpeg", "ogm"]
     private static let texts: Set<String> = ["srt", "ass", "ssa", "vtt", "sup"]
     private static let pictures: Set<String> = ["jpg", "jpeg", "png", "webp"]
 
     /// Goes through all folders. A folder that can't be read just now keeps what was known of it; a source that is away
-    /// changes nothing. true: something is different.
-    func scan(_ found: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> Bool {
+    /// changes nothing, and one without any files left counts as away too. Only `byHand` that is believed: a disk that
+    /// isn't mounted leaves an empty folder as well. true: something is different.
+    func scan(byHand: Bool = false, _ found: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> Bool {
         let before = await book.read().index, old = before.folders, isCurrent = before.version == LibraryIndex.version
         var folders: [String: LibraryIndex.Folder] = [:], line = [(path: "", depth: 0)], count = 0
+        var root: [LibraryEntry] = [], isPartial = false
         while !line.isEmpty {
             try Task.checkCancellation()
             let batch = line.prefix(4)
@@ -433,35 +434,41 @@ extension LibraryClient {
             }
             for (number, folder) in batch.enumerated() {
                 do {
-                    var entries = try answers[number]!.get()
-                    // A disc: its longest title, under the name of the folder.
-                    if entries.contains(where: { $0.isFolder && $0.name.uppercased() == "BDMV" }) {
-                        entries = try await disc(folder.path)
-                    }
+                    let listed = try answers[number]!.get(), entries = try await withDisc(listed)
+                    if folder.path.isEmpty { root = listed }
+                    // The place of a drive that isn't there. Deeper down people do empty folders.
+                    if folder.depth == 1, listed.isEmpty, !byHand { throw LibraryFailure.answer(0) }
                     let (own, inner) = Self.read(folder.path, entries, old[folder.path], before.kept.gone[folder.path] ?? [], isCurrent: isCurrent)
                     if !own.files.isEmpty || !own.images.isEmpty { folders[folder.path] = own }
                     count += own.files.count
                     if folder.depth < 12 { line += inner.map { ($0, folder.depth + 1) } }
-                } catch LibraryFailure.gone where !folder.path.isEmpty {
-                    continue
-                } catch let error as LibraryFailure where !folder.path.isEmpty && error.isAboutOneFolder {
+                } catch let error as LibraryFailure where !folder.path.isEmpty {
+                    guard try await isThere(folder.path, error) else { continue }
                     // A NAS often has one that never opens. What was known in it isn't lost.
-                    folders.merge(old.filter { $0.key == folder.path || $0.key.hasPrefix(folder.path + "/") }) { new, _ in new }
+                    let known = old.filter { $0.key == folder.path || $0.key.hasPrefix(folder.path + "/") }
+                    isPartial = isPartial || !known.isEmpty
+                    folders.merge(known) { new, _ in new }
                 }
             }
             found(count)
         }
         try Task.checkCancellation()
-        let new = folders, changed = new != old || !isCurrent
-        let (index, shelf) = await book.change { $0.take(new) }
+        if old.values.contains(where: { !$0.files.isEmpty }), !folders.values.contains(where: { !$0.files.isEmpty }) {
+            guard byHand, try await Set(files.list("").map(\.path)) == Set(root.map(\.path)) else { throw LibraryFailure.offline }
+        }
+        let new = folders, changed = new != old || !isCurrent, isWhole = !isPartial
+        let (index, shelf) = await book.change { index in
+            index.take(new)
+            index.isPartial = !isWhole
+        }
         try await fetchPictures(index, shelf)
         let own = downloaded(index, shelf)
         guard !own.isEmpty else {
-            link(index, shelf)
+            await link(index, shelf)
             return changed
         }
         let (now, nowShelf) = await book.change { $0.matches.merge(own) { _, new in new } }
-        link(now, nowShelf)
+        await link(now, nowShelf)
         return true
     }
 
@@ -477,10 +484,27 @@ extension LibraryClient {
         return found
     }
 
-    private func disc(_ folder: String) async throws -> [LibraryEntry] {
-        let start = folder.isEmpty ? "" : folder + "/"
-        let titles = try await files.list(start + "BDMV/STREAM").filter { !$0.isFolder && $0.name.lowercased().hasSuffix(".m2ts") }
-        return titles.max { $0.size < $1.size }.map { [$0] } ?? []
+    /// A folder that can't be read: whether it is there all the same. Throws when it is the whole source that is away.
+    private func isThere(_ path: String, _ failure: LibraryFailure) async throws -> Bool {
+        try Task.checkCancellation()
+        switch failure {
+        case .gone:
+            guard let around = try? await files.list((path as NSString).deletingLastPathComponent) else { return true }
+            return around.contains { $0.path == path }
+        case .offline:
+            _ = try await files.list("")
+            return true
+        default: return true
+        }
+    }
+
+    /// A disc is its longest title, under the name of the folder. Some keep all their discs in a folder of that name.
+    private func withDisc(_ entries: [LibraryEntry]) async throws -> [LibraryEntry] {
+        guard let disc = entries.first(where: { $0.isFolder && $0.name.uppercased() == "BDMV" }) else { return entries }
+        var titles: [LibraryEntry] = []
+        do { titles = try await files.list(disc.path + "/STREAM") } catch LibraryFailure.gone {}
+        guard let longest = titles.filter({ !$0.isFolder && $0.name.lowercased().hasSuffix(".m2ts") }).max(by: { $0.size < $1.size }) else { return entries }
+        return entries.filter { $0 != disc } + [longest]
     }
 
     private static func read(_ path: String, _ entries: [LibraryEntry], _ old: LibraryIndex.Folder?,
@@ -499,7 +523,7 @@ extension LibraryClient {
         var folder = LibraryIndex.Folder()
         let beside = LibraryName.Neighbours(isSame ? [] : Array(gone.union(LibraryIndex.teachers(old?.files ?? [], without: Array(here))).union(videos.map(\.name))))
         folder.files = videos.map { entry in
-            let isDisc = entry.path.hasSuffix("/BDMV/STREAM/" + entry.name) || entry.path == "BDMV/STREAM/" + entry.name
+            let isDisc = ("/" + entry.path).uppercased().hasSuffix("/BDMV/STREAM/" + entry.name.uppercased())
             let title = (path as NSString).lastPathComponent
             var name = isSame ? past[entry.path]! : isDisc && !path.isEmpty ? LibraryName.read(path + "/" + title + ".m2ts") : LibraryName.read(entry.path, beside: beside)
             // Once an episode, always one: its progress is kept under that.
@@ -515,12 +539,13 @@ extension LibraryClient {
         for entry in entries where !entry.isFolder && pictures.contains(kind(entry)) && entry.size < 8 << 20 {
             if LibraryShelf.isPoster(entry.name) || stems.contains(stem(entry)) { folder.images[entry.name] = entry.date }
         }
-        let inner = entries.filter { $0.isFolder && !LibraryName.isExtraFolder($0.name) && !["VIDEO_TS", "BDMV", "CERTIFICATE"].contains($0.name.uppercased()) }
+        let inner = entries.filter { $0.isFolder && !LibraryName.isExtraFolder($0.name) && !["VIDEO_TS", "CERTIFICATE"].contains($0.name.uppercased()) }
         return (folder, inner.map(\.path).sorted())
     }
 
     /// Copies the posters that are shown, so they are there without the source and need no password.
     private func fetchPictures(_ index: LibraryIndex, _ shelf: LibraryShelf) async throws {
+        try Task.checkCancellation()
         let wanted = Set(shelf.shows.compactMap(\.image) + shelf.films.compactMap(\.image))
         let place = home.appendingPathComponent("images", isDirectory: true)
         let have = Set((try? FileManager.default.contentsOfDirectory(atPath: place.path)) ?? [])
@@ -549,7 +574,8 @@ extension LibraryClient {
 
     /// Tells the store what each season and film is, so that it is one work with every other copy, and that it is nothing
     /// where there is no answer any more. Costs nothing when that is known. `key`: only this one, just decided.
-    private func link(_ index: LibraryIndex, _ shelf: LibraryShelf, only key: String? = nil) {
+    private func link(_ index: LibraryIndex, _ shelf: LibraryShelf, only key: String? = nil) async {
+        guard await !book.isClosed else { return }
         var places: [SettledPlace] = []
         func add(_ own: String, _ place: WorkPlace, _ title: String, _ numbers: [Int], _ query: @autoclosure () -> LibraryQuery?) {
             guard key == nil || key == own else { return }
@@ -615,7 +641,7 @@ extension LibraryClient {
                     }
                 }
             }
-            link(index, shelf)
+            await link(index, shelf)
         }
         for (number, group) in due.enumerated() {
             progress(number, all.count)
@@ -650,7 +676,7 @@ extension LibraryClient {
     private func decide(_ key: String, _ places: [WorkPlace], _ choice: LibraryIndex.Choice?) async {
         let (index, shelf) = await book.change { $0.choices[key] = choice }
         for place in places { while store.undoCorrection(place) {} }
-        link(index, shelf, only: key)
+        await link(index, shelf, only: key)
     }
 
     func assign(_ key: String, _ subject: LibrarySubject, start: Int?) async throws {

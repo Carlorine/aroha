@@ -35,6 +35,8 @@ struct LibraryIndex: Codable, Sendable {
     var scanned: Date?
     var matches: [String: LibraryMatch] = [:]
     var kept = LibraryKept()
+    /// The last scan couldn't read every folder with files in it. Not saved: the next scan says it again.
+    var isPartial = false
 
     private enum CodingKeys: CodingKey { case version, folders, scanned, matches }
 

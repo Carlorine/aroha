@@ -68,9 +68,15 @@ struct FolderFiles: LibraryFiles {
                 found = try FileManager.default.contentsOfDirectory(at: place, includingPropertiesForKeys: Array(keys),
                                                                     options: .skipsHiddenFiles)
             } catch {
-                let code = (error as? CocoaError)?.code
-                if code == .fileReadNoPermission { throw LibraryFailure.denied }
-                throw FileManager.default.fileExists(atPath: root.path) && !folder.isEmpty ? LibraryFailure.gone : .offline
+                guard !folder.isEmpty, FileManager.default.fileExists(atPath: root.path) else {
+                    throw (error as? CocoaError)?.code == .fileReadNoPermission ? LibraryFailure.denied : .offline
+                }
+                switch (error as? CocoaError)?.code {
+                case .fileReadNoPermission: throw LibraryFailure.denied
+                case .fileReadNoSuchFile, .fileNoSuchFile: throw LibraryFailure.gone
+                // A damaged disk or a share that dropped out: that says nothing about the files.
+                default: throw LibraryFailure.answer((error as NSError).code)
+                }
             }
             return found.compactMap { url in
                 // A link is neither a folder nor a regular file here.

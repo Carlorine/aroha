@@ -27,6 +27,20 @@ private final class Scratch {
     }
 }
 
+/// A disk with folders that fail.
+private final class Shaky: LibraryFiles, @unchecked Sendable {
+    private let disk: FolderFiles, lock = NSLock()
+    private var failures: [String: LibraryFailure] = [:]
+    init(_ root: URL) { disk = FolderFiles(folder: root) }
+    func fail(_ folder: String, _ failure: LibraryFailure?) { lock.withLock { failures[folder] = failure } }
+    func list(_ folder: String) async throws -> [LibraryEntry] {
+        if let failure = lock.withLock({ failures[folder] }) { throw failure }
+        return try await disk.list(folder)
+    }
+    func data(_ path: String) async throws -> Data { try await disk.data(path) }
+    func address(_ path: String) async throws -> LibraryAddress { try await disk.address(path) }
+}
+
 private let frieren = [LibrarySubject.show(1, "葬送的芙莉莲", 28, "2023-09-29", ["Sousou no Frieren"]), .show(2, "葬送的芙莉莲 第二季", 10, "2026-01-16")]
 
 private extension LibraryClient {
@@ -316,6 +330,171 @@ private extension LibraryClient {
         #expect(try await client.all([.movie]).compactMap { scratch.store.match($0)?.subject } == [5])
     }
 
+    // MARK: A source that is away, or half away
+
+    @Test func aFolderOfDiscsIsNoDisc() async throws {
+        let scratch = Scratch(), client = scratch.open()
+        scratch.add("BDMV/Show A/Season 1/01.mkv")
+        scratch.add("Show B/Season 1/01.mkv")
+        // A real one: its longest title, and what is next to it.
+        scratch.add("Films/Some Film (2001)/BDMV/STREAM/00001.m2ts")
+        scratch.add("Films/Some Film (2001)/BDMV/STREAM/00002.m2ts", size: 20)
+        scratch.add("Films/Some Film (2001)/Other Film (2002).mkv")
+        #expect(try await client.scan())
+        #expect(Set(try await client.all().map(\.title)) == ["Show A", "Show B"])
+        let films = try await client.all([.movie])
+        #expect(Set(films.map(\.title)) == ["Some Film", "Other Film"])
+        let disc = try #require(films.first { $0.title == "Some Film" })
+        #expect(try await client.playbackSource(for: disc, startPosition: nil, audioStream: nil, subtitleStream: nil).url.lastPathComponent == "00002.m2ts")
+    }
+
+    @Test func onlyAMissingFolderIsGone() async throws {
+        let scratch = Scratch(), files = FolderFiles(folder: scratch.root)
+        scratch.add("a.mkv")
+        await #expect(throws: LibraryFailure.gone) { try await files.list("missing") }
+        // Any other error says nothing about what is in it.
+        let error = await #expect(throws: LibraryFailure.self) { try await files.list("a.mkv") }
+        #expect(error != .gone && error != .offline)
+    }
+
+    /// `.gone`: a share that dropped out and came back while it was read. `.offline`: a drive behind the server is down.
+    @Test(arguments: [LibraryFailure.gone, .offline, .answer(5), .denied])
+    func oneFolderThatFailsStopsNothing(failure: LibraryFailure) async throws {
+        let lookup = FakeLookup(frieren), scratch = Scratch(), disk = Shaky(scratch.root), client = scratch.open(lookup, files: disk)
+        for number in 1...2 { scratch.add("动漫/葬送的芙莉莲/[G] 葬送的芙莉莲 - 0\(number) [1080p].mkv") }
+        scratch.add("Other/Season 1/01.mkv")
+        _ = try await client.scan()
+        _ = try await client.matchNew()
+        #expect(await !client.book.read().index.isPartial)
+        let show = try #require(try await client.all().first { $0.title == "葬送的芙莉莲" })
+        let before = try await client.episodes(seriesId: show.ref.itemId, seasonId: nil)
+        disk.fail("动漫/葬送的芙莉莲", failure)
+        scratch.add("New/Season 1/01.mkv")
+        #expect(try await client.scan())
+        #expect(Set(try await client.all().map(\.title)) == ["葬送的芙莉莲", "Other", "New"])
+        #expect(try await client.episodes(seriesId: show.ref.itemId, seasonId: nil).map(\.id) == before.map(\.id))
+        #expect(before.allSatisfy { scratch.store.match($0)?.subject == 1 })
+        #expect(await client.book.read().index.isPartial)
+        disk.fail("动漫/葬送的芙莉莲", nil)
+        _ = try await client.scan()
+        #expect(await !client.book.read().index.isPartial)
+    }
+
+    /// A drive of a cloud service that the server has lost is an empty folder below its address.
+    @Test func aDriveBelowTheRootThatLooksEmptyIsAway() async throws {
+        let scratch = Scratch(), client = scratch.open()
+        scratch.add("Drive/A/Season 1/01.mkv")
+        scratch.add("B/Season 1/01.mkv")
+        _ = try await client.scan()
+        scratch.remove("Drive/A")
+        _ = try await client.scan()
+        #expect(Set(try await client.all().map(\.title)) == ["A", "B"])
+        #expect(await client.book.read().index.isPartial)
+        #expect(try await client.scan(byHand: true))
+        #expect(try await client.all().map(\.title) == ["B"])
+        #expect(await !client.book.read().index.isPartial)
+    }
+
+    @Test func aFolderThatWasDeletedIsGone() async throws {
+        let scratch = Scratch(), client = scratch.open()
+        scratch.add("A/Season 1/01.mkv")
+        scratch.add("B/Season 1/01.mkv")
+        _ = try await client.scan()
+        scratch.remove("B")
+        #expect(try await client.scan())
+        #expect(try await client.all().map(\.title) == ["A"])
+    }
+
+    /// A folder where nothing is mounted is empty, and so is one that the user emptied.
+    @Test func onlyTheUserSaysThatNothingIsLeft() async throws {
+        let scratch = Scratch(), client = scratch.open(FakeLookup(frieren))
+        for number in 1...2 { scratch.add("动漫/葬送的芙莉莲/[G] 葬送的芙莉莲 - 0\(number) [1080p].mkv") }
+        _ = try await client.scan()
+        _ = try await client.matchNew()
+        let show = try #require(try await client.all().first)
+        let episode = try #require(try await client.episodes(seriesId: show.ref.itemId, seasonId: nil).first)
+        scratch.store.recordFinished(episode)
+        scratch.remove("动漫")
+        for _ in 1...2 { await #expect(throws: LibraryFailure.offline) { try await client.scan() } }
+        #expect(try await scratch.open().all().map(\.ref.itemId) == [show.ref.itemId])
+        #expect(scratch.store.match(episode)?.subject == 1)
+        // Mounted again.
+        for number in 1...2 { scratch.add("动漫/葬送的芙莉莲/[G] 葬送的芙莉莲 - 0\(number) [1080p].mkv") }
+        _ = try await client.scan()
+        #expect(try await client.episodes(seriesId: show.ref.itemId, seasonId: nil).first?.id == episode.id)
+        #expect(scratch.store.state(of: episode, server: .init()).played)
+        // Emptied, and the user says so.
+        scratch.remove("动漫")
+        #expect(try await client.scan(byHand: true))
+        #expect(try await client.all().isEmpty)
+        // Away is away, also by hand.
+        scratch.add("A/Season 1/01.mkv")
+        _ = try await client.scan()
+        scratch.remove("")
+        await #expect(throws: LibraryFailure.offline) { try await client.scan(byHand: true) }
+        #expect(try await client.all().map(\.title) == ["A"])
+    }
+
+    /// The lookup is under way when the library is removed.
+    @Test func aRemovedLibraryWritesNothing() async throws {
+        let scratch = Scratch(), home = scratch.home.appendingPathComponent("library")
+        let client = scratch.open(SlowLookup())
+        scratch.add("动漫/某番/[G] 某番 - 01 [1080p].mkv")
+        _ = try await client.scan()
+        let work = Task { try await client.matchNew() }
+        try await Task.sleep(for: .milliseconds(50))
+        await client.book.close()
+        try FileManager.default.removeItem(at: home)
+        work.cancel()
+        await #expect(throws: CancellationError.self) { try await work.value }
+        #expect(!FileManager.default.fileExists(atPath: home.path))
+    }
+
+    // MARK: Lists
+
+    @Test func anEpisodeKeepsItsFavorite() async throws {
+        let scratch = Scratch(), client = scratch.open()
+        scratch.add("Show/Season 1/01.mkv")
+        scratch.add("Show/Specials/Show S00E01.mkv")
+        scratch.add("Film (2001).mkv")
+        _ = try await client.scan()
+        let show = try #require(try await client.all().first)
+        for episode in try await client.episodes(seriesId: show.ref.itemId, seasonId: nil) {
+            try await client.setFavorite(episode.ref.itemId, true)
+            #expect(try await client.item(episode.ref.itemId).user.favorite)
+        }
+        #expect(try await client.episodes(seriesId: show.ref.itemId, seasonId: nil).allSatisfy(\.user.favorite))
+        try await client.setFavorite(try #require(try await client.all([.movie]).first).ref.itemId, true)
+        #expect(try await client.homeSections().first { $0.id.hasSuffix("/films") }?.items.first?.user.favorite == true)
+    }
+
+    @Test func aSpecialLeavesTheNextEpisodeAlone() async throws {
+        let scratch = Scratch(), client = scratch.open(), now = Date()
+        for number in 1...4 { scratch.add("Show/Season 1/Show S01E0\(number).mkv") }
+        for number in 1...2 { scratch.add("Show/Specials/Show S00E0\(number).mkv") }
+        _ = try await client.scan()
+        let show = try #require(try await client.all().first)
+        let list = try await client.episodes(seriesId: show.ref.itemId, seasonId: nil)
+        for (place, episode) in list.prefix(3).enumerated() { scratch.store.recordFinished(episode, at: now + Double(place)) }
+        scratch.store.recordFinished(list[4], at: now + 60)
+        #expect(try await client.nextUp(seriesId: nil).map(\.id) == [list[3].id])
+        scratch.store.recordFinished(list[3], at: now + 120)
+        #expect(try await client.nextUp(seriesId: nil).isEmpty)
+    }
+
+    @Test func aFilmIsSortedByTheYearItShows() async throws {
+        let scratch = Scratch(), client = scratch.open(FakeLookup([.show(5, "某部电影", 1, "2019-05-01", platform: "剧场版")]))
+        scratch.add("动漫/[G] 某部电影 [1080p].mkv")
+        scratch.add("Old (1990).mkv")
+        _ = try await client.scan()
+        _ = try await client.matchNew()
+        let query = ItemQuery(kinds: [.movie], sort: .premiereDate, ascending: true)
+        #expect(try await client.items(query).items.map(\.year) == [1990, 2019])
+        var of2019 = query
+        of2019.years = [2019]
+        #expect(try await client.items(of2019).total == 1)
+    }
+
     /// Someone with films and series only has nothing to decide.
     @Test func ordinaryFilmsAndSeriesAreNotOpen() async throws {
         let lookup = FakeLookup(frieren), scratch = Scratch(), client = scratch.open(lookup)
@@ -362,6 +541,14 @@ private extension LibraryClient {
     }
 }
 
+/// Answers only when it is given up.
+private struct SlowLookup: LibraryLookup {
+    func search(_ words: String) async throws -> [LibrarySubject] { try await Task.sleep(for: .seconds(60)); return [] }
+    func subject(_ id: Int) -> LibrarySubject? { nil }
+    func chapters(_ id: Int) -> [BangumiChapter] { [] }
+    func sequels(_ id: Int) -> [Int] { [] }
+}
+
 // MARK: Accounts
 
 /// How an earlier version reads the file.
@@ -399,5 +586,37 @@ private struct OldBackup: Decodable { let servers: [OldAccount]? }
         let last = ServerManager(folder: home)
         last.load()
         #expect(last.accounts.map(\.id) == ["e", "p"])
+    }
+}
+
+/// What the views read, with the app's own center and a disk of the test's.
+@MainActor @Suite struct LibraryCenterTests {
+    private func settled(_ center: LibraryCenter, _ id: String) async -> LibraryState {
+        for _ in 0..<500 where center.state(id).work != .idle || center.isBusy(id) { try? await Task.sleep(for: .milliseconds(10)) }
+        return center.state(id)
+    }
+
+    @Test func aSourceThatLooksEmptyIsAwayUntilTheUserSaysSo() async throws {
+        let scratch = Scratch(), id = LibraryIndex.accountPrefix + "1", client = scratch.open()
+        let manager = ServerManager(folder: scratch.home, library: { _, _ in client })
+        try manager.addLibrary(client.account, password: "")
+        let center = LibraryCenter(servers: { manager })
+        scratch.add("Show/Season 1/01.mkv")
+        center.refresh()
+        var state = await settled(center, id)
+        #expect(state.shows == 1 && !state.isOffline && state.problem == nil)
+        let show = try #require(try await client.all().first), episode = try #require(try await client.episodes(seriesId: show.ref.itemId, seasonId: nil).first)
+        let file = await center.file(episode.ref), none = await center.file(show.ref)
+        #expect(file?.path == "Show/Season 1/01.mkv" && file?.size == 9 && none == nil)
+        scratch.remove("Show")
+        // By itself, as at the next launch.
+        let later = LibraryCenter(servers: { manager })
+        later.refresh()
+        state = await settled(later, id)
+        #expect(state.shows == 1 && state.isOffline && state.problem == LibraryFailure.offline.errorDescription)
+        // By hand, at once although it has just been tried.
+        later.refresh(force: true)
+        state = await settled(later, id)
+        #expect(state.shows == 0 && !state.isOffline && state.problem == nil)
     }
 }

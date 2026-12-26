@@ -87,11 +87,16 @@ public final class LibraryCenter {
     public private(set) var states: [String: LibraryState] = [:]
     @ObservationIgnored private var jobs: [String: (token: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var ends: [String: ContinuousClock.Instant] = [:]
+    /// The shares of libraries that are just being tried, by library.
+    @ObservationIgnored private var checking: [String: String] = [:]
     @ObservationIgnored private let servers: @MainActor () -> ServerManager
 
     public init(servers: @escaping @MainActor () -> ServerManager = { .shared }) { self.servers = servers }
 
     public func state(_ id: String) -> LibraryState { states[id] ?? LibraryState() }
+
+    /// For tests: whether a scan is under way or about to begin.
+    func isBusy(_ id: String) -> Bool { jobs[id] != nil }
 
     private func client(_ id: String) -> LibraryClient? { servers().client(id) as? LibraryClient }
 
@@ -102,7 +107,7 @@ public final class LibraryCenter {
     public func add(_ form: LibraryEntryForm, name: String? = nil) async throws -> ServerAccount {
         let (account, password) = try await checked(form, id: LibraryIndex.accountPrefix + UUID().uuidString.lowercased(), name: name)
         try servers().addLibrary(account, password: password)
-        scan(account.id)
+        start(account.id, byHand: false)
         return account
     }
 
@@ -115,13 +120,16 @@ public final class LibraryCenter {
         case .webDAV(let address, let user, ""): form = .webDAV(address: address, user: user, password: saved)
         default: break
         }
-        let (account, password) = try await checked(form, id: id, name: name)
+        let (account, password) = try await checked(form, id: id, name: name, saved: saved)
         stop(id)
+        let old = client(id)?.book
         try servers().addLibrary(account, password: password)
-        scan(id)
+        await old?.close()
+        await releaseShares()
+        start(id, byHand: false)
     }
 
-    private func checked(_ form: LibraryEntryForm, id: String, name: String?) async throws -> (ServerAccount, password: String) {
+    private func checked(_ form: LibraryEntryForm, id: String, name: String?, saved: String = "") async throws -> (ServerAccount, password: String) {
         let kind: ServerKind, url: String, title: String, login: (user: String, password: String)
         switch form {
         case .folder(let folder):
@@ -143,9 +151,32 @@ public final class LibraryCenter {
         let account = ServerAccount(id: id, kind: kind, name: title, url: url, userId: login.user, userName: login.user.isEmpty ? nil : login.user,
                                     tokenRef: nil, displayName: alias.isEmpty ? nil : alias)
         guard let files = LibraryClient.files(account, password: login.password) else { throw LibraryFailure.badAddress }
-        _ = try await files.list("")
+        #if os(macOS)
+        // A share that is mounted already would take any password.
+        if login.password != saved { await releaseShares(besides: id) }
+        checking[id] = ShareMount.point(account)
+        defer { checking[id] = nil }
+        #endif
+        do { _ = try await files.list("") } catch {
+            checking[id] = nil
+            await releaseShares()
+            throw error
+        }
         return (account, login.password)
     }
+
+    /// Unmounts what no library needs any more. `besides`: as if this one weren't there.
+    private func releaseShares(besides id: String? = nil) async {
+        #if os(macOS)
+        await ShareMount.release(except: Self.shares(servers().accounts.filter { $0.id != id }, checking.values))
+        #endif
+    }
+
+    #if os(macOS)
+    static func shares(_ accounts: [ServerAccount], _ checking: some Sequence<String>) -> Set<String> {
+        Set(accounts.compactMap(ShareMount.point)).union(checking)
+    }
+    #endif
 
     /// What to fill into the form. Never with the password.
     public func form(_ id: String) -> LibraryEntryForm? {
@@ -165,29 +196,34 @@ public final class LibraryCenter {
         stop(id)
         states[id] = nil
         ends[id] = nil
-        #if os(macOS)
-        if servers().accounts.contains(where: { $0.id == id && $0.kind == .smb }) { ShareMount.remove(id: id) }
-        #endif
+        let book = client(id)?.book, home = LibraryClient.home(id)
         servers().remove(id)
-        let home = LibraryClient.home(id)
-        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: home) }
+        Task.detached(priority: .utility) {
+            // A lookup may still be on its way and would write the file again.
+            await book?.close()
+            try? FileManager.default.removeItem(at: home)
+        }
+        Task { await releaseShares() }
     }
 
     // MARK: Scanning
 
-    /// Scans what wasn't scanned in the last hours; `force`: in the last minute.
+    /// Scans what wasn't scanned in the last hours. `force`: the user asked for it, so what was scanned in the last
+    /// minute without a problem is left out.
     public func refresh(force: Bool = false) {
         for account in servers().accounts where account.kind.isLibrary {
-            let wait: Duration = force ? .seconds(60) : .seconds(3 * 3600)
-            if ends[account.id].map({ $0.duration(to: .now) > wait }) ?? true { scan(account.id) }
+            let wait: Duration = !force ? .seconds(3 * 3600) : state(account.id).problem == nil ? .seconds(60) : .zero
+            if ends[account.id].map({ $0.duration(to: .now) > wait }) ?? true { start(account.id, byHand: force) }
         }
     }
 
-    /// Starts a scan, unless one is running.
-    public func scan(_ id: String) {
+    /// The user asks for a scan. One that is running goes on. Only such a scan believes that a source has no files left.
+    public func scan(_ id: String) { start(id, byHand: true) }
+
+    private func start(_ id: String, byHand: Bool) {
         guard jobs[id] == nil, let client = client(id) else { return }
         let token = UUID()
-        jobs[id] = (token, Task(priority: .utility) { [weak self] in await self?.run(id, client, token) })
+        jobs[id] = (token, Task(priority: .utility) { [weak self] in await self?.run(id, client, token, byHand) })
     }
 
     public func stop(_ id: String) {
@@ -208,14 +244,15 @@ public final class LibraryCenter {
         states[id] = state
     }
 
-    private func run(_ id: String, _ client: LibraryClient, _ token: UUID) async {
+    private func run(_ id: String, _ client: LibraryClient, _ token: UUID, _ byHand: Bool) async {
         await count(id, client)
         do {
             set(id, token) { ($0.work, $0.problem) = (.scanning(files: 0), nil) }
-            let isChanged = try await client.scan { files in
+            let isChanged = try await client.scan(byHand: byHand) { files in
                 Task { @MainActor in self.set(id, token) { if case .scanning = $0.work { $0.work = .scanning(files: files) } } }
             }
-            set(id, token) { $0.isOffline = false }
+            let isPartial = await client.book.read().index.isPartial
+            set(id, token) { ($0.isOffline, $0.problem) = (false, isPartial ? "有的文件夹现在读不到" : nil) }
             servers().unreachable.remove(id)
             await count(id, client)
             if isChanged { NotificationCenter.default.post(name: Self.changed, object: nil) }
@@ -243,6 +280,11 @@ public final class LibraryCenter {
         states[id]?.work = .idle
         ends[id] = .now
         jobs[id] = nil
+    }
+
+    /// Where a film or an episode is, below its source, and its size in bytes. nil for anything else.
+    public func file(_ item: ItemRef) async -> (path: String, size: Int64)? {
+        await client(item.serverId)?.file(item.itemId).map { ($0.path, $0.size) }
     }
 
     // MARK: Matching by hand
