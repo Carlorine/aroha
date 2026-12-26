@@ -53,6 +53,8 @@ public extension PlayerModel {
 /// Reads whole subtitles, from their own file, from the media server or out of the film.
 enum FilmSubtitles {
     private static let maxBytes = 50 << 20
+    /// Which stream of a file: by FFmpeg's number, or by its place among the subtitles, from 0.
+    private enum Place { case stream(Int), subtitle(Int) }
 
     static func cues(of track: Track, in request: PlaybackRequest, tracks: [Track], startTime: Double?,
                      gate: ReadGate = ReadGate()) async throws -> [SubtitleCue] {
@@ -63,7 +65,7 @@ enum FilmSubtitles {
             guard let url = isRemote ? URL(string: file) : URL(fileURLWithPath: file) else { throw SubtitleProblem.unreadable }
             if let cues = SubtitleText.cues(try await load(url, access)) { return cues }
             // One of the rarer formats, which FFmpeg knows.
-            return try await extract(url.isFileURL ? "file:" + url.path : access.address(file), access.headers, nil, 0, gate)
+            return try await extract(url.isFileURL ? "file:" + url.path : access.address(file), access.headers, .subtitle(0), 0, gate)
         }
         if let url = served(track, in: request, tracks) {
             do {
@@ -74,18 +76,27 @@ enum FilmSubtitles {
                 Log.info("subtitles", "the server did not hand out the subtitle, reading the film")
             }
         }
-        guard let film = FilmAudio.source(of: request), let stream = track.stream else { throw SubtitleProblem.unreadable }
-        return try await extract(access.address(film), access.headers, stream, startTime, gate)
+        // The stream a server makes has its own clock and numbers, and the original is read.
+        let isConverted = FilmAudio.isConverted(request)
+        guard let film = FilmAudio.source(of: request),
+              let place = isConverted ? original(track, in: request, tracks).map({ Place.subtitle($0.place) }) : track.stream.map(Place.stream)
+        else { throw SubtitleProblem.unreadable }
+        return try await extract(access.address(film), access.headers, place, isConverted ? nil : startTime, gate)
     }
 
-    /// Where the media server has an embedded track as a file. Servers number streams their own way, so both lists are
-    /// matched by their order, and only when they agree.
+    /// Where the media server has an embedded track as a file.
     static func served(_ track: Track, in request: PlaybackRequest, _ tracks: [Track]) -> URL? {
+        original(track, in: request, tracks)?.stream.extractURL
+    }
+
+    /// An embedded track as the media server lists it. Servers number streams their own way, so both lists are matched by
+    /// their order, and only when they agree.
+    private static func original(_ track: Track, in request: PlaybackRequest, _ tracks: [Track]) -> (place: Int, stream: MediaStream)? {
         let own = tracks.filter { $0.kind == .subtitle && !$0.isExternal }.sorted { $0.id < $1.id }
         let theirs = (request.source?.streams ?? []).filter { $0.kind == .subtitle && !$0.isExternal }.sorted { $0.index < $1.index }
         guard own.count == theirs.count, let place = own.firstIndex(where: { $0.id == track.id }) else { return nil }
         let same = zip(own, theirs).allSatisfy { $0.language == nil || $1.language == nil || $0.language == $1.language }
-        return same ? theirs[place].extractURL : nil
+        return same ? (place, theirs[place]) : nil
     }
 
     // MARK: Files
@@ -122,8 +133,7 @@ enum FilmSubtitles {
 
     // MARK: FFmpeg
 
-    /// `stream` nil: the first subtitle there is.
-    private static func extract(_ address: String, _ headers: [String: String], _ stream: Int?, _ startTime: Double?,
+    private static func extract(_ address: String, _ headers: [String: String], _ place: Place, _ startTime: Double?,
                                 _ gate: ReadGate) async throws -> [SubtitleCue] {
         let ticket = UUID()
         return try await withTaskCancellationHandler {
@@ -131,13 +141,13 @@ enum FilmSubtitles {
                 DispatchQueue.global(qos: .utility).async {
                     gate.begin(ticket)
                     defer { gate.end(ticket) }
-                    done.resume(with: Result { try read(address, headers, stream, startTime, gate) })
+                    done.resume(with: Result { try read(address, headers, place, startTime, gate) })
                 }
             }
         } onCancel: { gate.cancel(ticket) }
     }
 
-    private static func read(_ address: String, _ headers: [String: String], _ wanted: Int?, _ startTime: Double?, _ gate: ReadGate) throws -> [SubtitleCue] {
+    private static func read(_ address: String, _ headers: [String: String], _ place: Place, _ startTime: Double?, _ gate: ReadGate) throws -> [SubtitleCue] {
         var film = avformat_alloc_context()
         film?.pointee.interrupt_callback = gate.interruption
         var packet = av_packet_alloc()
@@ -165,9 +175,12 @@ enum FilmSubtitles {
             guard avformat_find_stream_info(film, nil) >= 0 else { throw failure() }
         }
         let streams = (0..<Int(film.pointee.nb_streams)).compactMap { film.pointee.streams[$0] }
-        guard let chosen = streams.first(where: {
-            $0.pointee.codecpar.pointee.codec_type == AVMEDIA_TYPE_SUBTITLE && (wanted == nil || Int($0.pointee.index) == wanted)
-        }) else { throw SubtitleProblem.gone }
+        let subtitles = streams.filter { $0.pointee.codecpar.pointee.codec_type == AVMEDIA_TYPE_SUBTITLE }
+        let found = switch place {
+        case .stream(let index): subtitles.first { Int($0.pointee.index) == index }
+        case .subtitle(let number): subtitles.dropFirst(number).first
+        }
+        guard let chosen = found else { throw SubtitleProblem.gone }
         for other in streams where other.pointee.index != chosen.pointee.index { other.pointee.discard = AVDISCARD_ALL }
         let codec = chosen.pointee.codecpar.pointee.codec_id, base = chosen.pointee.time_base
         guard base.den > 0 else { throw SubtitleProblem.unreadable }

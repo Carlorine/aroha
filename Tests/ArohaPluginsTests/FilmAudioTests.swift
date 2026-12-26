@@ -193,6 +193,26 @@ enum ToneFilms {
         #expect(FilmAudio.source(of: request) == "https://m.example/emby/videos/1/stream?static=true&MediaSourceId=ms&DeviceId=d&api_key=k")
     }
 
+    /// The converted stream has a clock of its own and only the sound the server chose.
+    @Test(.enabled(if: ToneFilms.ffmpeg != nil), arguments: [("&AudioStreamIndex=2", 20.0, "日语 · jpn"), ("", 5.0, "国语")])
+    func convertedFilmGoesByTheServersTracks(query: String, tone: Double, name: String) async throws {
+        let data = try Data(contentsOf: ToneFilms.twoSounds())
+        let web = try await LocalWeb { .file(data, for: $0) }
+        defer { web.stop() }
+        let url = try #require(URL(string: web.address + "/videos/1/master.m3u8?api_key=k" + query))
+        var source = PlaybackSource(item: MediaItem(ref: ItemRef(serverId: "s", itemId: "1"), kind: .movie, title: "x"), url: url)
+        source.isDirectPlay = false
+        source.mediaSourceId = "ms"
+        var first = MediaStream(index: 1, kind: .audio), second = MediaStream(index: 2, kind: .audio), beside = MediaStream(index: 0, kind: .audio)
+        (first.title, first.isDefault, second.title, second.language, beside.isExternal) = ("国语", true, "日语", "jpn", true)
+        source.streams = [second, MediaStream(index: 3, kind: .subtitle), first, beside]
+        var request = PlaybackRequest(url: url, title: "x")
+        request.source = source
+        let film = try FilmAudio(request, tracks: [Self.track(1, selected: true)], startTime: 1.4)
+        #expect(film.track == name)
+        #expect(abs((onset(try await film.read(from: 0, length: 30)) ?? 0) - tone) < 0.06)
+    }
+
     // MARK: Which track
 
     @Test func dialogueFirst() {
@@ -203,6 +223,16 @@ enum ToneFilms {
         #expect(FilmAudio.dialogue([track(1, "Audio Commentary", true, true, false), track(2, "5.1", false, false, false)])?.id == 2)
         #expect(FilmAudio.dialogue([track(1, "解说评论音轨", true, false, false)])?.id == 1)
         #expect(FilmAudio.dialogue([]) == nil)
+    }
+
+    /// What was heard on one track must not go on with another.
+    @Test func tracksOfTheSameNameAreToldApart() throws {
+        let request = PlaybackRequest(url: URL(fileURLWithPath: "/nowhere.mkv"), title: "x")
+        func name(_ tracks: Track...) throws -> String { try FilmAudio(request, tracks: tracks, startTime: nil).track }
+        #expect(try name(Self.track(1, selected: true), Self.track(2)) == "#1")
+        #expect(try name(Self.track(1), Self.track(2, selected: true)) == "#2")
+        #expect(try name(Self.track(1, "日语"), Self.track(2, "日语", selected: true)) == "日语 · #2")
+        #expect(try name(Self.track(1)) == "")
     }
 
     @Test func pictureWithoutSound() throws {

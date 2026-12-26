@@ -131,6 +131,29 @@ struct SubtitleTextTests {
         #expect(told.map(\.start) == [1, 3.5])
     }
 
+    /// The stream a server makes has its own clock and numbers, the original is read.
+    @Test func convertedFilmGoesByTheOriginal() async throws {
+        let film = try Data(contentsOf: matroska())
+        let web = try await LocalWeb { .file(film, for: $0) }
+        defer { web.stop() }
+        let url = try #require(URL(string: web.address + "/videos/1/master.m3u8?api_key=k"))
+        var source = PlaybackSource(item: MediaItem(ref: ItemRef(serverId: "s", itemId: "1"), kind: .movie, title: "x"), url: url)
+        source.isDirectPlay = false
+        source.mediaSourceId = "ms"
+        source.streams = [MediaStream(index: 7, kind: .subtitle)]
+        var request = PlaybackRequest(url: url, title: "x")
+        request.source = source
+        var track = Track(id: 1, kind: .subtitle, title: nil, language: nil, codec: "ass", isExternal: false, isSelected: true, isDefault: true)
+        track.stream = 4
+        let cues = try await FilmSubtitles.cues(of: track, in: request, tracks: [track], startTime: 9)
+        #expect(cues.map(\.start) == [0, 2.5])
+        // Without knowing which one it is there, nothing is read rather than the wrong one.
+        source.streams = []
+        request.source = source
+        let unknown = request, wanted = track
+        await #expect(throws: SubtitleProblem.unreadable) { try await FilmSubtitles.cues(of: wanted, in: unknown, tracks: [wanted], startTime: 9) }
+    }
+
     /// FFmpeg frees a film that it can't open, and the gate must not look at it any more.
     @Test func aFilmThatDoesNotOpenIsUnreadable() async throws {
         let start = try Data(contentsOf: matroska()).prefix(45)

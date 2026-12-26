@@ -50,7 +50,8 @@ public final class FilmAudio: @unchecked Sendable {
         }
     }
 
-    /// Which track it reads: its title and language, empty when it has neither.
+    /// Which track it reads: its title and language, and its number where another has the same. Empty when a film's only
+    /// track has neither.
     public let track: String
 
     private let address: String
@@ -66,13 +67,15 @@ public final class FilmAudio: @unchecked Sendable {
     /// `startTime`: mpv's `demuxer-start-time`, which it takes off every time stamp.
     public init(_ request: PlaybackRequest, tracks: [Track], startTime: Double?) throws {
         let access = FilmAccess(request)
-        let own = tracks.filter { $0.kind == .audio && !$0.isExternal }.sorted { $0.id < $1.id }
+        let own = Self.sounds(of: request, tracks)
         if let track = Self.dialogue(own) {
             guard let source = Self.source(of: request) else { throw Problem.live }
             number = own.firstIndex(of: track) ?? 0
             (address, headers) = (access.address(source), access.headers)
-            self.startTime = startTime
-            self.track = [track.title, track.language].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
+            self.startTime = Self.isConverted(request) ? nil : startTime
+            let names = own.map { [$0.title, $0.language].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ") }
+            let name = names[number]
+            self.track = names.count { $0 == name } == 1 ? name : (name.isEmpty ? "" : name + " · ") + "#\(number + 1)"
         } else if let file = request.externalSubtitles.first(where: { $0.kind == .audio }) {
             // A picture without sound, and the sound in a file of its own.
             number = 0
@@ -87,6 +90,22 @@ public final class FilmAudio: @unchecked Sendable {
     deinit { queue.async { [reader] in withExtendedLifetime(reader) {} } }
 
     // MARK: Which track, which address
+
+    /// The server makes a new stream out of the film, with a clock and tracks of its own.
+    static func isConverted(_ request: PlaybackRequest) -> Bool { request.source?.isDirectPlay == false }
+
+    /// The sound tracks of the file that is read, in its order: the player's, or while the server converts the film the
+    /// ones the server lists, of which its address names the one that is heard.
+    private static func sounds(of request: PlaybackRequest, _ tracks: [Track]) -> [Track] {
+        let theirs = isConverted(request) ? (request.source?.streams ?? []).filter { $0.kind == .audio && !$0.isExternal } : []
+        guard !theirs.isEmpty else { return tracks.filter { $0.kind == .audio && !$0.isExternal }.sorted { $0.id < $1.id } }
+        let query = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems
+        let heard = query?.first { $0.name.lowercased() == "audiostreamindex" }?.value.flatMap { Int($0) }
+        return theirs.sorted { $0.index < $1.index }.map {
+            Track(id: $0.index, kind: .audio, title: $0.title, language: $0.language, codec: $0.codec, isExternal: false,
+                  isSelected: $0.index == heard, isDefault: $0.isDefault)
+        }
+    }
 
     /// The track with the voices alone, else the one that is heard, else the default. A commentary only when there is
     /// nothing else.
@@ -105,8 +124,7 @@ public final class FilmAudio: @unchecked Sendable {
     static func source(of request: PlaybackRequest) -> String? {
         let url = request.url
         guard !url.isFileURL, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return address(url) }
-        let isConverted = request.source?.isDirectPlay == false
-        if isConverted {
+        if isConverted(request) {
             guard let film = parts.path.firstMatch(of: /^.*\/(?i:videos)\/[^\/]+(?=\/)/), let id = request.source?.mediaSourceId else { return nil }
             parts.path = String(film.output) + "/stream"
             let kept = (parts.queryItems ?? []).filter { ["api_key", "apikey", "deviceid"].contains($0.name.lowercased()) }
