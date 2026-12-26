@@ -4,14 +4,21 @@ import Foundation
 
 public enum ServerKind: String, Codable, Sendable, CaseIterable {
     case emby, jellyfin, plex
+    /// Files without a server, see `LibraryCenter`. Never written to servers.json, which an earlier version couldn't read then.
+    case folder, smb, webdav
 
     public var displayName: String {
         switch self {
         case .emby: "Emby"
         case .jellyfin: "Jellyfin"
         case .plex: "Plex"
+        case .folder: "文件夹"
+        case .smb: "SMB"
+        case .webdav: "WebDAV"
         }
     }
+
+    public var isLibrary: Bool { self == .folder || self == .smb || self == .webdav }
 }
 
 /// A signed-in server. Persisted in `servers.json` (same file the v1 app wrote); the access token lives in

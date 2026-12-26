@@ -2,7 +2,7 @@ import Foundation
 
 /// What the path of a video says: which work, which season, which episode. Only what is written there; nothing is looked
 /// up. A name that isn't clearly an episode is a film or a single video.
-struct LibraryName: Hashable, Sendable {
+struct LibraryName: Codable, Hashable, Sendable {
     /// Of the work, without season, year and tags.
     var title: String
     /// Other names of the same work in the same path, such as the folder's or the one behind a slash.
@@ -25,8 +25,14 @@ struct LibraryName: Hashable, Sendable {
     var countsInSeason = false
     /// Named the way anime releases are, or kept in a folder for anime.
     var isAnime = false
-    /// The file and its folder say different things, or a season can't be read. Good enough to show, not to link.
-    var isDoubtful = false
+    /// Why this is good enough to show, but not to link.
+    enum Doubt: String, Codable, Sendable {
+        /// The file and its folder say different things.
+        case contradiction
+        /// There is a season, part or range that can't be read.
+        case unreadable
+    }
+    var doubt: Doubt?
 
     // MARK: Reading
 
@@ -80,13 +86,13 @@ struct LibraryName: Hashable, Sendable {
 
     /// Season and part of a folder the file is in.
     private mutating func take(_ folder: Mark) {
-        isDoubtful = isDoubtful || folder.isUnclear
+        if folder.isUnclear { doubt = doubt ?? .unreadable }
         guard !isSpecial else { return }
         if let season, let theirs = folder.season, season != theirs {
-            isDoubtful = true
+            doubt = .contradiction
             return
         }
-        if let part, let theirs = folder.part, part != theirs { isDoubtful = true }
+        if let part, let theirs = folder.part, part != theirs { doubt = .contradiction }
         // The part of a season that only the folder names is not the part of the one the file names.
         if folder.season != nil || season == nil { part = part ?? folder.part }
         season = season ?? folder.season
@@ -221,7 +227,8 @@ struct LibraryName: Hashable, Sendable {
             }
             if !name.isSpecial { name.season = name.season ?? mark.season }
             name.part = mark.part
-            name.isDoubtful = name.isDoubtful || mark.isUnclear || (mark.season != nil && name.season != nil && mark.season != name.season)
+            if let said = mark.season, let season = name.season, said != season { name.doubt = .contradiction }
+            if mark.isUnclear { name.doubt = name.doubt ?? .unreadable }
         } else {
             // "Part 2" and "II" are part of a film's name.
             name.title = mark.whole.isEmpty ? stem : mark.whole
@@ -232,7 +239,7 @@ struct LibraryName: Hashable, Sendable {
     private static func episode(_ number: String, _ last: String?, title: String) -> LibraryName {
         var name = LibraryName(title: title, isEpisode: true)
         if let last = last.flatMap({ Int($0) }) {
-            if let first = Int(number), last > first { name.last = last } else { name.isDoubtful = true }
+            if let first = Int(number), last > first { name.last = last } else { name.doubt = .unreadable }
         }
         if let whole = Int(number) { name.episode = whole } else {
             name.isSpecial = true

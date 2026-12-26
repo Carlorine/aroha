@@ -4,8 +4,8 @@ import Testing
 
 private typealias Case = (path: String, title: String, season: Int?, episode: Int?, more: String)
 
-/// `more`: the year, "part2", "anime", "film" or "special" and its label, "to2" for the last of several episodes, and "?"
-/// where the path contradicts itself.
+/// `more`: the year, "part2", "anime", "film" or "special" and its label, "to2" for the last of several episodes, "≠" where
+/// the path contradicts itself and "?" where a season can't be read.
 private let cases: [Case] = [
     ("葬送的芙莉莲 (2023)/Season 1/葬送的芙莉莲 S01E05.mkv", "葬送的芙莉莲", 1, 5, "2023"),
     ("葬送的芙莉莲/[LoliHouse] Sousou no Frieren - 03 [WebRip 1080p HEVC-10bit AAC].mkv", "Sousou no Frieren", nil, 3, "anime"),
@@ -53,7 +53,7 @@ private let cases: [Case] = [
     ("名侦探 第十二季/01.mkv", "名侦探", 12, 1, ""),
     ("名侦探 第二十季/01.mkv", "名侦探", 20, 1, ""),
     ("名侦探 第十十季/01.mkv", "名侦探", nil, 1, "?"),
-    ("Show/Season 2/Show S01E03.mkv", "Show", 1, 3, "?"),
+    ("Show/Season 2/Show S01E03.mkv", "Show", 1, 3, "≠"),
     ("86 - 03.mkv", "86", nil, 3, ""),
     ("86/[Group] 86 - 03 [1080p].mkv", "86", nil, 3, "anime"),
     ("Show/01.mkv", "Show", nil, 1, ""),
@@ -76,7 +76,7 @@ private let films: [(name: String, title: String, year: Int?)] = [
 
 private func more(_ name: LibraryName) -> String {
     [name.isAnime ? "anime" : nil, name.isEpisode ? nil : "film", name.isSpecial ? "special" : nil, name.year.map(String.init),
-     name.part.map { "part\($0)" }, name.label, name.last.map { "to\($0)" }, name.isDoubtful ? "?" : nil].compactMap { $0 }.joined(separator: " ")
+     name.part.map { "part\($0)" }, name.label, name.last.map { "to\($0)" }, name.doubt.map { $0 == .contradiction ? "≠" : "?" }].compactMap { $0 }.joined(separator: " ")
 }
 
 @Suite struct LibraryNameTests {
