@@ -1,4 +1,5 @@
 import CoreGraphics
+import CryptoKit
 import Foundation
 import ImageIO
 import Testing
@@ -202,69 +203,119 @@ import Testing
         #expect(model.tracks.allSatisfy { $0.kind != .subtitle } && model.selectedSubtitle == nil)
     }
 
-    @Test func aModulesTrackIsNoChoiceForTheShow() async throws {
+    /// A show whose films have an English and a Japanese subtitle, and what is remembered for it.
+    @MainActor private final class Show {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("aroha-choice-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let film = folder.appendingPathComponent("film.y4m")
-        try FileManager.default.copyItem(at: Self.film(), to: film)
-        var request = PlaybackRequest(url: film, title: "grey")
-        for language in ["en", "ja"] {
-            let file = folder.appendingPathComponent(language + ".srt")
-            try Data("1\n00:00:00,000 --> 00:00:30,000\n\(language)\n".utf8).write(to: file)
-            request.externalSubtitles.append(ExternalTrack(kind: .subtitle, url: file, title: language, language: language))
+        let request: PlaybackRequest
+
+        init() throws {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let film = folder.appendingPathComponent("film.y4m")
+            try FileManager.default.copyItem(at: GeneratedSubtitlesTests.film(), to: film)
+            var request = PlaybackRequest(url: film, title: "grey")
+            for language in ["en", "ja"] {
+                let file = folder.appendingPathComponent(language + ".srt")
+                try Data("1\n00:00:00,000 --> 00:00:30,000\n\(language)\n".utf8).write(to: file)
+                request.externalSubtitles.append(ExternalTrack(kind: .subtitle, url: file, title: language, language: language))
+            }
+            self.request = request
+            TestFilms.rehearse()
         }
-        TestFilms.rehearse()
-        /// What an episode opened now would find.
-        func saved() -> SubtitleSelection {
+
+        func end() {
+            forget()
+            try? FileManager.default.removeItem(at: folder)
+        }
+
+        var key: String {
+            "subtitle.pair." + Data(SHA256.hash(data: Data(request.url.standardizedFileURL.path.utf8))).base64EncodedString()
+        }
+
+        func forget() { Settings.defaults.removeObject(forKey: key) }
+
+        private func saved() -> SubtitleSelection {
             PlayerModel.isRehearsal = false
             defer { PlayerModel.isRehearsal = true }
             return SubtitleSelection(request: request)
         }
-        func forget() {
-            var selection = saved()
-            _ = selection.restore(tracks: [], reset: true)
-        }
-        defer { forget() }
 
-        /// Plays with a module's track in `slot`, lets the viewer choose, and opens the next episode, where mpv itself
-        /// takes the Japanese subtitle.
-        func next(_ slot: SubtitleSlot?, _ choose: (PlayerModel, _ en: Int, _ ja: Int) async throws -> Void) async throws -> [String?]? {
-            forget()
-            let model = PlayerModel()
-            defer { model.stop() }
-            model.load(request)
-            func id(_ language: String) -> Int? { model.tracks.first { $0.kind == .subtitle && $0.language == language }?.id }
-            try #require(await TestRoom.until(20) { model.session.started && id("en") != nil && id("ja") != nil })
-            model._setPaused(true)
-            model.session.subtitleSelection = saved()
-            if let slot {
-                try model.putSubtitle("a", title: "A", language: nil, cues: line("1"), slot: slot)
-                try #require(await TestRoom.until(5) { (slot == .primary ? model.selectedSubtitle : model.secondarySubtitle).flatMap(model.subtitleKey) == "a" })
+        /// What the next episode shows, where mpv itself takes the Japanese subtitle. nil: nothing is remembered.
+        func next() -> [String?]? {
+            let tracks = ["en", "ja"].enumerated().map { place, language in
+                Track(id: place + 1, kind: .subtitle, title: language, language: language, codec: "subrip", isExternal: true,
+                      isSelected: language == "ja", isDefault: false)
             }
-            let en = try #require(id("en")), ja = try #require(id("ja"))
-            try await choose(model, en, ja)
-            var tracks = model.tracks.filter { $0.kind == .subtitle && model.subtitleKey(of: $0) == nil }
-            for place in tracks.indices { tracks[place].isSelected = tracks[place].id == ja }
             var selection = saved()
             guard let shown = selection.restore(tracks: tracks) else { return nil }
             return [shown.primary, shown.secondary].map { id in tracks.first { $0.id == id }?.language }
         }
+
+        /// Plays a film where mpv takes `main`, with a module's track in `slot`, and lets the viewer choose.
+        func next(main: String? = "ja", module slot: SubtitleSlot? = nil, _ choose: (PlayerModel, _ en: Int, _ ja: Int) -> Void) async throws -> [String?]? {
+            forget()
+            let model = PlayerModel()
+            defer { model.stop() }
+            model.load(request)
+            func id(_ language: String?) -> Int? { model.tracks.first { $0.kind == .subtitle && $0.language == language }?.id }
+            try #require(await TestRoom.until(20) { model.session.started && id("en") != nil && id("ja") != nil })
+            model._setPaused(true)
+            model._setPropertyString("sid", main.flatMap(id).map(String.init) ?? "no")
+            try #require(await TestRoom.until(5) { model.selectedSubtitle?.language == main })
+            model.session.subtitleSelection = saved()
+            if let slot {
+                try model.putSubtitle("a", title: "A", language: nil, cues: [SubtitleCue(start: 0, end: 30, text: "1")], slot: slot)
+                try #require(await TestRoom.until(5) { (slot == .primary ? model.selectedSubtitle : model.secondarySubtitle).flatMap(model.subtitleKey) == "a" })
+            }
+            choose(model, try #require(id("en")), try #require(id("ja")))
+            return next()
+        }
+    }
+
+    @Test func aModulesTrackIsNoChoiceForTheShow() async throws {
+        let show = try Show()
+        defer { show.end() }
         // The original above the translation.
-        #expect(try await next(.primary) { model, en, _ in model.selectSecondarySubtitle(en) } == ["ja", "en"])
-        #expect(try await next(.primary) { model, en, _ in
+        #expect(try await show.next(module: .primary) { model, en, _ in model.selectSecondarySubtitle(en) } == ["ja", "en"])
+        #expect(try await show.next(module: .primary) { model, en, _ in
             model.selectSecondarySubtitle(en)
             model.selectSecondarySubtitle(nil)
         } == ["ja", nil])
         // And below it.
-        #expect(try await next(.secondary) { model, en, _ in model.selectTrack(.subtitle, id: en) } == ["en", nil])
+        #expect(try await show.next(module: .secondary) { model, en, _ in model.selectTrack(.subtitle, id: en) } == ["en", nil])
         // Only the translation was switched off.
-        #expect(try await next(.primary) { model, _, _ in model.selectTrack(.subtitle, id: nil) } == nil)
-        // The show's own subtitle was.
-        #expect(try await next(nil) { model, en, _ in
+        #expect(try await show.next(module: .primary) { model, _, _ in model.selectTrack(.subtitle, id: nil) } == nil)
+    }
+
+    /// The expected values are what the code of 2.2.0 answered.
+    @Test func withoutAModuleChoicesAreKeptAsIn220() async throws {
+        let show = try Show()
+        defer { show.end() }
+        #expect(try await show.next { model, _, _ in model.selectTrack(.subtitle, id: nil) } == [nil, nil])
+        #expect(try await show.next(main: nil) { model, en, _ in model.selectSecondarySubtitle(en) } == [nil, "en"])
+        #expect(try await show.next { model, en, _ in model.selectSecondarySubtitle(en) } == ["ja", "en"])
+        #expect(try await show.next { model, en, _ in
+            model.selectSecondarySubtitle(en)
             model.selectTrack(.subtitle, id: en)
+        } == ["en", nil])
+        for (main, expected) in [("ja", ["ja", nil]), (nil, [nil, nil])] as [(String?, [String?])] {
+            #expect(try await show.next(main: main) { model, en, _ in
+                model.selectSecondarySubtitle(en)
+                model.selectSecondarySubtitle(nil)
+            } == expected)
+        }
+        #expect(try await show.next { model, en, _ in
+            model.selectSecondarySubtitle(en)
             model.selectTrack(.subtitle, id: nil)
-        } == [nil, nil])
+            model.resetSubtitleSelection()
+        } == nil)
+
+        // Saved by 2.2.0 itself.
+        let en = #"{"track":{"_0":{"codec":"subrip","title":"29OknQ2Qa07ZIWtzMw0vsIDvL3WMEvOIUGgiLl4XFRw=","language":"en","external":true,"signsOnly":false}}}"#
+        for (saved, expected) in [(#"{"bottom":{"off":{}},"top":\#(en)}"#, [nil, "en"]), (#"{"top":{"off":{}},"bottom":\#(en)}"#, ["en", nil]),
+                                  (#"{"bottom":{"off":{}},"top":{"off":{}}}"#, [nil, nil])] as [(String, [String?])] {
+            Settings.defaults.set(Data(saved.utf8), forKey: show.key)
+            #expect(show.next() == expected)
+        }
     }
 
     @Test func textOnTheHeelsOfTheFirstStaysOn() async throws {

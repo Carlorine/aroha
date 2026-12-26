@@ -234,6 +234,7 @@ extension PlayerModel {
         let chosen = editingPrimary ? primary : secondary
         guard !own.isGenerated(chosen ?? before) else { return }
         session.subtitleSelection.remember(primary: own.isGenerated(primary) ? nil : primary,
-                                           secondary: own.isGenerated(secondary) ? nil : secondary, editingPrimary: editingPrimary)
+                                           secondary: own.isGenerated(secondary) ? nil : secondary, editingPrimary: editingPrimary,
+                                           besideGenerated: own.isGenerated(editingPrimary ? secondary : primary))
     }
 }

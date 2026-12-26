@@ -5,7 +5,7 @@ import ArohaCore
 /// Track numbers only identify streams in a single file. Save the two roles separately:
 /// a missing track in this episode must not erase either preference.
 struct SubtitleSelection {
-    /// nil: the viewer chose nothing there, and each film's own default counts.
+    /// nil: a module's subtitle was there when the other one was chosen, and each film's own default counts.
     private struct Preference: Codable {
         var bottom: Choice?
         var top: Choice?
@@ -109,11 +109,11 @@ struct SubtitleSelection {
         }
     }
 
-    mutating func remember(primary: Track?, secondary: Track?, editingPrimary: Bool) {
+    /// `besideGenerated`: a module's subtitle is in the slot that isn't edited. That says nothing about the show, while
+    /// a slot that is simply empty counts as switched off.
+    mutating func remember(primary: Track?, secondary: Track?, editingPrimary: Bool, besideGenerated: Bool = false) {
         guard let key = keys.first else { return }
-        // A slot the viewer hasn't touched is known only by the track in it. An empty one is not one switched off: a
-        // module's subtitle may be there.
-        var pair = preference ?? Preference(bottom: primary.map { .track(Match($0)) }, top: secondary.map { .track(Match($0)) })
+        var pair = preference ?? Preference(bottom: besideGenerated ? nil : Choice(primary), top: besideGenerated ? nil : Choice(secondary))
         if editingPrimary {
             pair.bottom = Choice(primary)
             if let primary, pair.top?.resolve(in: [primary]) != nil, secondary == nil { pair.top = .off }
