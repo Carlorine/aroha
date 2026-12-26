@@ -15,6 +15,7 @@ struct DetailView: View {
     @State private var model: DetailModel
     @State private var containerWidth: CGFloat = 0
     @State private var overviewExpanded = false
+    @State private var fileRows: [(String, String)] = []
     @Environment(\.dimens) private var dimens
     private var app: AppState { AppState.shared }
 
@@ -72,6 +73,12 @@ struct DetailView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
         .navigationTitle(model.item.title)
         .task(id: app.refreshTick) { await model.load() }
+        .task(id: app.refreshTick) {
+            let ref = model.item.ref
+            guard model.item.kind == .movie, let account = ServerManager.shared.accounts.first(where: { $0.id == ref.serverId }),
+                  account.kind.isLibrary, let file = await LibraryCenter.shared.file(ref) else { return }
+            fileRows = LibraryFileText.rows(file.path, size: file.size, in: account)
+        }
         .onChange(of: PlayerModel.shared.request?.item?.ref) {
             // Auto-play may have crossed a season boundary while this page was covered.
             guard model.item.kind == .series, let episode = PlayerModel.shared.request?.item,
@@ -88,8 +95,8 @@ struct DetailView: View {
     // MARK: - Full-Width Cinematic Hero
 
     private func heroSection(item: MediaItem, pad: CGFloat) -> some View {
-        let url = backdropURL
-        let hasBackdrop = url != nil
+        let backdrop = backdropURL, cover = backdrop == nil ? coverURL : nil
+        let hasBackdrop = backdrop != nil || cover != nil
         let minHeroHeight: CGFloat = hasBackdrop ? 408 : 232
 
         return VStack(alignment: .leading, spacing: 11) {
@@ -112,7 +119,7 @@ struct DetailView: View {
         .frame(minHeight: minHeroHeight, alignment: .bottomLeading)
         .frame(maxWidth: .infinity, alignment: .bottomLeading)
         .background {
-            DetailHeroBackdrop(url: url)
+            DetailHeroBackdrop(url: backdrop ?? cover, isCover: cover != nil)
         }
     }
 
@@ -399,7 +406,7 @@ struct DetailView: View {
             ("制作公司", item.studios.prefix(4).joined(separator: "、")),
             ("首映日期", Format.date(item.premiereDate) ?? ""),
             ("年龄分级", item.officialRating ?? ""),
-        ].filter { !$0.1.isEmpty }
+        ].filter { !$0.1.isEmpty } + fileRows
 
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
@@ -437,6 +444,12 @@ struct DetailView: View {
             ?? client.imageURL(for: model.item, kind: .thumb, maxWidth: 1920)
     }
 
+    /// Files of one's own have a cover at most.
+    private var coverURL: URL? {
+        guard ServerManager.shared.isLibrary(model.item.ref.serverId) else { return nil }
+        return model.client?.imageURL(for: model.item, kind: .primary, maxWidth: 640)
+    }
+
     private func logoURL(_ item: MediaItem) -> URL? {
         guard item.kind != .episode, let c = model.client,
               item.images[.logo] != nil || item.imageFallbackTags[.logo] != nil else { return nil }
@@ -456,6 +469,8 @@ struct DetailView: View {
 
 private struct DetailHeroBackdrop: View {
     let url: URL?
+    /// Upright and small: only its colours fill the frame.
+    let isCover: Bool
 
     var body: some View {
         let bg = Theme.background
@@ -467,9 +482,10 @@ private struct DetailHeroBackdrop: View {
             ZStack {
                 bg
                 if let url {
-                    ArtworkImage(url, size: nil, symbol: "photo", fadeIn: true)
+                    ArtworkImage(url, size: nil, symbol: "photo", fadeIn: true, isSoft: isCover)
                         .frame(width: geo.size.width, height: totalHeight)
                         .clipped()
+                    if isCover { bg.opacity(0.35) }
                 }
                 // Subtle top scrim for native back button readability
                 LinearGradient(

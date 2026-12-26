@@ -429,9 +429,24 @@ private struct EpisodeNumberTile: View {
 
     private func tooltip(num: Int) -> String {
         var parts: [String] = ["第 \(num) 集"]
-        if !episode.title.isEmpty { parts.append(episode.title) }
+        if let name = episode.episodeName { parts.append(name) }
         if let r = episode.runtime, r > 0 { parts.append("\(Int((r / 60).rounded())) 分") }
         return parts.joined(separator: " · ")
+    }
+}
+
+extension MediaItem {
+    /// nil when the title says nothing but the number, as servers and files name an episode without a name.
+    var episodeName: String? {
+        guard let index else { return title.isEmpty ? nil : title }
+        let words = title.filter { !$0.isWhitespace }.lowercased()
+        return ["", "第\(index)集", "第\(index)话", "第\(index)話", "episode\(index)"].contains(words) ? nil : title
+    }
+
+    /// "3. 名字", or 第 3 集 without a name.
+    var numberedName: String {
+        guard let index else { return title }
+        return episodeName.map { "\(index). \($0)" } ?? "第 \(index) 集"
     }
 }
 
@@ -496,7 +511,7 @@ private struct EpisodeCard: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(episode.index.map { "\($0). " } ?? "")\(episode.title)")
+                        Text(episode.numberedName)
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(hovered ? Theme.accent : Theme.onBackground)
                             .lineLimit(1)

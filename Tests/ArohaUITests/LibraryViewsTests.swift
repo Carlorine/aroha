@@ -132,3 +132,31 @@ struct LibrarySourceDraftTests {
         }
     }
 }
+
+struct LibraryFileTextTests {
+    @Test func theFolderSaysWhereWithoutALogin() {
+        func rows(_ kind: ServerKind, _ url: String, _ path: String) -> [String] {
+            let account = ServerAccount(id: "l", kind: kind, name: "l", url: url, userId: "me", userName: "me", tokenRef: nil)
+            return LibraryFileText.rows(path, size: 0, in: account).prefix(2).map(\.1)
+        }
+        #expect(rows(.folder, "/films", "Heat (1995)/Heat.mkv") == ["Heat.mkv", "/films/Heat (1995)"])
+        #expect(rows(.folder, "/films", "Heat.mkv") == ["Heat.mkv", "/films"])
+        #expect(rows(.webdav, "https://dav.example.com/a%20b", "电影/Heat/Heat.mkv") == ["Heat.mkv", "电影/Heat"])
+        #expect(rows(.smb, "smb://nas.local/my%20films", "Heat.mkv") == ["Heat.mkv", "smb://nas.local/my films"])
+    }
+}
+
+struct EpisodeNameTests {
+    @Test func onlyANameStandsBehindTheNumber() {
+        func shown(_ title: String, _ index: Int?) -> String {
+            var item = MediaItem(ref: ItemRef(serverId: "s", itemId: "e"), kind: .episode, title: title)
+            item.index = index
+            return item.numberedName
+        }
+        #expect(["第 3 集", "第3话", "Episode 3", ""].map { shown($0, 3) } == Array(repeating: "第 3 集", count: 4))
+        #expect(shown("旅の始まり", 3) == "3. 旅の始まり")
+        // Another number is a name.
+        #expect(shown("第 15 集", 3) == "3. 第 15 集" && shown("Episode 3: Return", 3) == "3. Episode 3: Return")
+        #expect(shown("第 1–2 集", nil) == "第 1–2 集")
+    }
+}

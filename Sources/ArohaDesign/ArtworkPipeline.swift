@@ -146,14 +146,18 @@ public struct ArtworkImage: View, Equatable {
     let title: String?
     let contentMode: ContentMode
     let fadeIn: Bool
+    let isSoft: Bool
 
-    public init(_ url: URL?, size: CGSize?, symbol: String = "tv", title: String? = nil, contentMode: ContentMode = .fill, fadeIn: Bool = true) {
+    /// `isSoft`: only the colours of the picture, for a background larger than it is sharp.
+    public init(_ url: URL?, size: CGSize?, symbol: String = "tv", title: String? = nil, contentMode: ContentMode = .fill, fadeIn: Bool = true,
+                isSoft: Bool = false) {
         self.url = url; self.size = size; self.symbol = symbol; self.title = title; self.contentMode = contentMode; self.fadeIn = fadeIn
+        self.isSoft = isSoft
     }
 
     public nonisolated static func == (lhs: ArtworkImage, rhs: ArtworkImage) -> Bool {
         lhs.url == rhs.url && lhs.size == rhs.size && lhs.symbol == rhs.symbol && lhs.title == rhs.title
-            && lhs.contentMode == rhs.contentMode && lhs.fadeIn == rhs.fadeIn
+            && lhs.contentMode == rhs.contentMode && lhs.fadeIn == rhs.fadeIn && lhs.isSoft == rhs.isSoft
     }
 
     public var body: some View {
@@ -175,6 +179,13 @@ public struct ArtworkImage: View, Equatable {
     }
 
     @MainActor private func request(_ url: URL) -> ImageRequest {
+        if isSoft {
+            // Small first: the blur costs little then, and is done once.
+            return ImageRequest(url: url, processors: [
+                .resize(size: CGSize(width: 160, height: 240), unit: .pixels, contentMode: .aspectFill, crop: false, upscale: false),
+                .gaussianBlur(radius: 10),
+            ])
+        }
         guard ArtworkPipeline.currentQuality != .original, let size, size.width > 0, size.height > 0 else {
             return ImageRequest(url: url)
         }
