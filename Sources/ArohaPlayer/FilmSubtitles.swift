@@ -144,7 +144,6 @@ enum FilmSubtitles {
     private static func read(_ address: String, _ headers: [String: String], _ wanted: Int?, _ startTime: Double?, _ gate: ReadGate) throws -> [SubtitleCue] {
         var film = avformat_alloc_context()
         film?.pointee.interrupt_callback = gate.interruption
-        gate.film = film
         var packet = av_packet_alloc()
         defer {
             gate.film = nil
@@ -164,6 +163,7 @@ enum FilmSubtitles {
         }
         gate.allow(40)
         guard avformat_open_input(&film, address, nil, &options) >= 0, let film else { throw failure() }
+        gate.film = film
         // A container that names its streams at once needs no look into the film.
         if film.pointee.nb_streams == 0 || startTime == nil {
             guard avformat_find_stream_info(film, nil) >= 0 else { throw failure() }

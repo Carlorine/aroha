@@ -27,7 +27,8 @@ final class ReadGate: @unchecked Sendable {
     private var held = false
     private var bytes: Int64 = 0
     /// When set, a call may take as long as it likes while data comes in: the next line of a subtitle can be a gigabyte
-    /// away. Only used on the thread that reads.
+    /// away. Only used on the thread that reads. Set it once the film is open and clear it before closing: when opening
+    /// fails, FFmpeg frees the film by itself and may still ask the gate while it does.
     var film: UnsafeMutablePointer<AVFormatContext>?
 
     var isHeld: Bool {

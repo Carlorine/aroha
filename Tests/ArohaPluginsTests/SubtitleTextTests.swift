@@ -131,6 +131,24 @@ struct SubtitleTextTests {
         #expect(told.map(\.start) == [1, 3.5])
     }
 
+    /// FFmpeg frees a film that it can't open, and the gate must not look at it any more.
+    @Test func aFilmThatDoesNotOpenIsUnreadable() async throws {
+        let start = try Data(contentsOf: matroska()).prefix(45)
+        let web = try await LocalWeb { request in
+            // One breaks off, the other is no film at all.
+            request.target == "/broken" ? .init(headers: ["Content-Length": "1000000"], body: start) : .init(body: Data("no film\n".utf8) + Data(count: 5000))
+        }
+        defer { web.stop() }
+        var track = Track(id: 1, kind: .subtitle, title: nil, language: nil, codec: "ass", isExternal: false, isSelected: true, isDefault: true)
+        track.stream = 0
+        for path in ["/broken", "/other"] {
+            let request = PlaybackRequest(url: try #require(URL(string: web.address + path)), title: "film")
+            await #expect(throws: SubtitleProblem.unreadable, "\(path)") {
+                try await FilmSubtitles.cues(of: track, in: request, tracks: [track], startTime: 0)
+            }
+        }
+    }
+
     @Test func readingWaitsForThePlayer() async throws {
         let request = PlaybackRequest(url: try matroska(), title: "film"), gate = ReadGate()
         var track = Track(id: 1, kind: .subtitle, title: nil, language: nil, codec: "ass", isExternal: false, isSelected: true, isDefault: true)
