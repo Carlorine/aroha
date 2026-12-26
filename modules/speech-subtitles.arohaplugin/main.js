@@ -87,10 +87,12 @@ function tidy(raw) {
     .filter((s) => bare(s.text) && s.end > s.start).sort((a, b) => a.start - b.start || a.end - b.end);
   const invented = (s) => INVENTED.some((pattern) => pattern.test(s.text.replace(/[\s。.!！…♪]+$/u, "").trim()));
   const times = new Map();
-  for (const s of list) if (invented(s)) times.set(bare(s.text), (times.get(bare(s.text)) ?? 0) + 1);
+  for (const s of list) times.set(bare(s.text), (times.get(bare(s.text)) ?? 0) + 1);
+  // 实测真话的 noSpeech 都在 0.55 以下。音乐里编出来的在 0.6 以上，还常常反复同一句。
   const heard = list.filter((s) => {
-    if (s.quiet && (s.noSpeech ?? 1) > 0.5) return false;
-    return !invented(s) || !(s.quiet || (s.noSpeech ?? 0) > 0.5 || times.get(bare(s.text)) > 1);
+    const doubt = s.noSpeech ?? (s.quiet ? 1 : 0), again = times.get(bare(s.text)) > 1;
+    if (doubt > 0.8 || (doubt > 0.55 && (s.quiet || again))) return false;
+    return !invented(s) || !(s.quiet || doubt > 0.5 || again);
   });
 
   const kept = [];
@@ -114,8 +116,8 @@ function tidy(raw) {
 
   const cues = [];
   for (const s of kept.flatMap(split)) {
-    // 模型常把后面的静音也算进一句里。
-    s.end = Math.min(s.end, s.start + Math.max(4, weight(s.text) * 0.25));
+    // 模型常把后面的静音也算进一句里，很短的一句又一闪就没了。
+    s.end = Math.min(Math.max(s.end + 0.2, s.start + 1), s.start + Math.max(4, weight(s.text) * 0.25));
     const before = cues[cues.length - 1];
     if (before && before.end > s.start) {
       if (s.start - before.start >= 0.4) before.end = s.start; else s.start = before.end;
@@ -210,8 +212,9 @@ function fill(work, { segments, heard, length, track, finished }) {
   Object.assign(work, { segments: [...segments], heard: heard.map((range) => [...range]), length, track, finished });
 }
 
-/** 上一段的结尾，让模型接得上人名和语气。 */
-const lead = (work, from) => work.segments.filter((s) => s[1] <= from + 1 && s[1] > from - 30 && !s[4]).map((s) => s[2]).join(" ").slice(-200);
+/** 上一段的结尾，让模型接得上人名和语气。编出来的和反复的不给，不然它会接着编。 */
+const lead = (work, from) => [...new Set(work.segments.filter((s) => s[1] <= from + 1 && s[1] > from - 30 && !s[4] && (s[3] ?? 0) <= 0.5)
+  .map((s) => s[2]))].join(" ").slice(-200);
 
 async function listen(work) {
   for (let step; (step = next(work));) {

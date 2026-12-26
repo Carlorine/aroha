@@ -508,11 +508,16 @@ const checks = {
       say(20, 24, "あ、雨だ"), say(23, 26, "帰ろう"), say(30, 60, "うん"),
       say(62, 76, "これはとても長い台詞で、途中に読点があって、まだまだ続いて、字幕の一行にはとても入りきらない。だから分けないと、読めないんだ。"),
       say(80, 82, "ありがとう"), say(85, 95, "ララ".repeat(60)),
+      // Over music: said twice or very doubtful is made up, doubtful once is not, and shouting twice is speech.
+      say(17.2, 17.9, "チッ", false, 0.7), say(18.4, 19, "チッ", false, 0.7), say(26.5, 27.5, "さあ行け", false, 0.9),
+      say(28, 29, "なに", false, 0.7), say(77, 78, "くそ", false, 0.5), say(78.5, 79.5, "くそ", false, 0.5), say(97, 97.2, "うそ"),
     ] });
     p.tap("识别");
     await p.finish();
     const { cues: out } = p.last, all = out.map((cue) => cue.text);
-    assert(!all.some((text) => /視聴|え？/.test(text)), "invented lines");
+    assert(!all.some((text) => /視聴|え？|チッ|さあ行け/.test(text)), "invented lines");
+    assert(all.includes("なに") && all.filter((text) => text === "くそ").length === 2, "real lines stay");
+    assert(out.find((cue) => cue.text === "うそ").end >= 98, "long enough to read");
     assert.equal(all.filter((text) => /行こう/.test(text)).length, 1);
     assert.equal(all.filter((text) => text === "待って").length, 3);
     assert(all.includes("ありがとう"), "a plain thank you is speech");
