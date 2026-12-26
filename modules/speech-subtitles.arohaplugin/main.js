@@ -1,7 +1,7 @@
 // 语音识别字幕。取音频、找静音处切开、换算成影片时间都由应用做，这里决定先听哪一段，再把各段拼成字幕。
 const TRACK = "speech";
 /** 改了保存的内容就加一，旧的结果不再使用。整理办法改了不用动，存的是没整理过的。 */
-const VERSION = 1;
+const VERSION = 2;
 /** 第一段短一点，字幕早些出来。补到已经听过的地方时多要一点，切点就不会落在空当里。 */
 const FIRST = 60, STRETCH = 240, OVERLAP = 20;
 
@@ -244,6 +244,8 @@ async function listen(work) {
 
 async function start(again) {
   if (job?.running || !aroha.player.film) return;
+  // 直播没有长度，刚打开的影片还没读到。
+  if (!(aroha.player.duration > 0)) { problem = "影片长度未知"; return redraw(); }
   problem = "";
   const before = job;
   const work = Object.assign(makeWork(aroha.player.film, language()), { running: true, old: again ? before : null, ...place() });
@@ -255,7 +257,7 @@ async function start(again) {
     if (canceled(work)) return;
     if (stored) { fill(work, stored); publish(work); }
     if (!work.finished) await listen(work);
-    if (job === work && work.finished && !tidy(work.segments).length) problem = "没有听到对白。";
+    if (job === work && work.finished && !tidy(work.segments).length) problem = "没有听到对白";
   } catch (error) {
     if (job === work && !canceled(work)) problem = error.message || "没有识别完，请再试一次";
   } finally {
@@ -314,7 +316,7 @@ async function restore() {
   const known = record && LANGUAGES.find((l) => l.value === record.language);
   if (!known) return;
   const work = makeWork(id, known), stored = await aroha.cache.get(resultKey(work));
-  if (aroha.player.film !== id || job || !stored?.finished) return;
+  if (aroha.player.film !== id || job || !stored?.finished || !stored.length) return;
   fill(work, stored);
   work.slot = record.slot;
   if (work.slot !== "off") work.select = work.slot;
@@ -333,11 +335,11 @@ aroha.onPlayback((event) => {
 const note = (value) => ({ type: "text", text: value, style: "small", tone: "secondary" });
 
 function view() {
-  if (!aroha.ai.status().transcribe) return note("请先在「设置 → AI 服务」填写识别模型");
+  if (!aroha.ai.status().transcribe) return note("未填写识别模型（设置 → AI 服务）");
   const running = job?.running === true, now = language();
   const mine = job && !running && job.language.value === now.value;
   const title = mine && job.finished ? "重新识别" : mine && job.heard.length ? "继续识别" : "识别";
-  const share = running ? heardShare(job) : 0, words = share > 0 ? `已识别 ${Math.floor(share * 100)}%` : "正在听第一段";
+  const share = running ? heardShare(job) : 0, words = share > 0 ? `已识别 ${Math.floor(share * 100)}%` : "正在识别";
   return { type: "column", gap: 12, children: [
     { type: "select", title: "对白语言", disabled: running, selected: now.value, options: LANGUAGES,
       onChange: (value) => { aroha.settings.set("language", value); problem = ""; redraw(); } },
