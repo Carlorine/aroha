@@ -158,12 +158,12 @@ private final class FakeBangumi: URLProtocol, @unchecked Sendable {
         #expect(store.pending.isEmpty)
     }
 
-    /// What a library left open must not stand in front of a server's copy.
+    /// What a library left open must not stand in front of a server's copy, and the user's first server stays the first.
     @Test func anOpenLibraryCopyIsNotAskedForItsSeason() {
         let library = LibraryIndex.accountPrefix + "1"
         let open = BangumiLibraryIndex.Hit(serverId: library, series: "a", season: 1)
         let server = BangumiLibraryIndex.Hit(serverId: "emby", series: "b", season: 1)
         let linked = BangumiLibraryIndex.Hit(serverId: library, series: "c", season: 1, linked: true)
-        #expect(BangumiLibraryIndex.certainFirst([open, server, linked]) == [linked, server])
+        #expect(BangumiLibraryIndex.certain([open, server, linked]) == [server, linked])
     }
 }

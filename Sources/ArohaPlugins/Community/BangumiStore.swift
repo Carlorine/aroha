@@ -339,7 +339,7 @@ final class BangumiStore {
     /// The first copy whose season is certain.
     func copy(of subject: BangumiSubject) async -> (hit: BangumiLibraryIndex.Hit, season: String)? {
         let index = BangumiLibraryIndex.shared
-        for hit in BangumiLibraryIndex.certainFirst(index.matches(subject)) {
+        for hit in BangumiLibraryIndex.certain(index.matches(subject)) {
             if let season = await index.season(for: hit, subject: subject) { return (hit, season.id) }
             if Task.isCancelled { break }
         }

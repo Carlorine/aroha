@@ -124,13 +124,14 @@ struct BangumiSheet: View {
 
 @MainActor
 enum BangumiOpen {
-    /// Opens the library series of a subject on its season. A season not settled within ~4 s (unsure, blocked by an older
-    /// link, or the server slow or failing) is never guessed: the series opens, even for `play`, and the user picks.
+    /// Opens the library series of a subject on its season: in the copy the user picked, else in the first that is certain.
+    /// A season not settled within ~4 s (unsure, blocked by an older link, or the server slow or failing) is never guessed:
+    /// the series opens, even for `play`, and the user picks.
     static func open(_ s: BangumiSubject, hit explicitHit: BangumiLibraryIndex.Hit? = nil, play: Bool = false) async -> String? {
         let index = BangumiLibraryIndex.shared
         if index.entries.isEmpty { await index.refresh() }
         let hits = index.matches(s)
-        guard let first = explicitHit ?? BangumiLibraryIndex.certainFirst(hits).first ?? hits.first else { return "媒体库里没有「\(s.display)」" }
+        guard let first = explicitHit ?? BangumiLibraryIndex.certain(hits).first ?? hits.first else { return "媒体库里没有「\(s.display)」" }
         let copy: (hit: BangumiLibraryIndex.Hit, season: String)? = await withTaskGroup(of: (BangumiLibraryIndex.Hit, String)?.self) { g in
             g.addTask {
                 guard let hit = explicitHit else { return await BangumiStore.shared.copy(of: s) }
@@ -298,8 +299,8 @@ struct BangumiWatchingPage: View {
                                         }
                                     }
                                 } else {
-                                    Button("打开") { open(s, hit: hits.first, play: false) }.disabled(missing)
-                                    Button("播放下一集") { open(s, hit: hits.first, play: true) }.disabled(missing)
+                                    Button("打开") { open(s, hit: nil, play: false) }.disabled(missing)
+                                    Button("播放下一集") { open(s, hit: nil, play: true) }.disabled(missing)
                                 }
                                 Button("在 Bangumi 打开") { CommunityNav.openWeb("https://bgm.tv/subject/\(s.id)") }
                             }
@@ -330,6 +331,7 @@ struct BangumiWatchingCard: View {
     let missing: Bool
     let opening: Bool
     var width: CGFloat? = nil
+    /// nil: no server was picked.
     let onOpen: (BangumiLibraryIndex.Hit?) -> Void
     @State private var serverPickerOpen = false
 
@@ -337,7 +339,7 @@ struct BangumiWatchingCard: View {
         let posterSize = width.map { CGSize(width: $0, height: $0 * 1.5) } ?? CGSize(width: 185, height: 278)
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topTrailing) {
-                Button { onOpen(hits.first) } label: {
+                Button { onOpen(nil) } label: {
                     ArtworkImage(subject.image.flatMap(URL.init(string:)), size: posterSize, symbol: "star.square.on.square")
                         .frame(width: width, height: width.map { $0 * 1.5 })
                         .aspectRatio(2 / 3, contentMode: .fit)
@@ -408,7 +410,7 @@ struct BangumiWatchingCard: View {
                 }
             }
 
-            Button { onOpen(hits.first) } label: {
+            Button { onOpen(nil) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(subject.display)
                         .font(.system(size: 13, weight: .medium))
