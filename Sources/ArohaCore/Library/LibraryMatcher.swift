@@ -100,8 +100,10 @@ struct LibraryMatcher: Sendable {
         let keys = Self.names(query, known), near = known.filter { !$0.said.titles.isDisjoint(with: keys) }
         if near.isEmpty, let hint = query.hints.first { try await ask(hint) }
         let fits = near.filter { (query.isFilm ? $0.isFilm : $0.isShow && $0.said.part == query.part ?? 1) && $0.said.season == query.season ?? 1 }
+        // Without a sign of anime there may be a live-action show of that name and length.
+        let isShared = !query.isFilm && !query.isAnime && query.year == nil && fits.contains { $0.eps >= query.numbers.max() ?? 0 }
         return LibraryMatch(candidates: Array((near + known.filter { !near.contains($0) }).prefix(6)), numbers: query.numbers,
-                            reason: fits.isEmpty ? .nothing : fits.count > 1 ? .several : .mismatch)
+                            reason: fits.isEmpty ? .nothing : fits.count > 1 || isShared ? .several : .mismatch)
     }
 
     /// What a subject the user picked means for these episodes.

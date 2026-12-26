@@ -43,6 +43,9 @@ private let gundam = [LibrarySubject.show(61, "机动战士高达", 43, "1979-04
 private let some = [LibrarySubject.show(71, "某番", 12, "2020-01-05"), .show(72, "某番 第二季", 13, "2022-01-05")]
 private let hunter = [LibrarySubject.show(81, "全职猎人", 62, "1999-10-16"), .show(82, "全职猎人", 148, "2011-10-02")]
 private let gourmet = [LibrarySubject.show(41, "孤独的美食家", 10, "2017-11-29")]
+private let hill = [LibrarySubject.show(101, "孤山", 12, "2020-01-05"), .show(102, "孤山 第二季", 12, "2022-01-05")]
+private let ranma = [LibrarySubject.show(111, "乱马1/2", 161, "1989-04-15", ["Ranma 1/2"]), .show(112, "乱马1/2", 12, "2024-10-05", ["Ranma 1/2"])]
+private let basket = [LibrarySubject.show(121, "Fruits Basket", 26, "2001-07-05"), .show(122, "Fruits Basket", 25, "2019-04-05")]
 
 /// A folder as it is on a disk, "#" for the number, and the subject its files must get.
 private let folders: [(path: String, numbers: ClosedRange<Int>, all: [LibrarySubject], subject: Int?)] = [
@@ -73,6 +76,20 @@ private let folders: [(path: String, numbers: ClosedRange<Int>, all: [LibrarySub
     ("[ANi] 某番 第二季 - #.mp4", 5...8, some, 72),
     ("动漫/某番/某番 S02E#.mp4", 13...13, some, 72),
     ("[ANi] 某番 第二季 - #.mp4", 5...8, [some[1]], nil),
+    ("动漫/鬼灭之刃/游郭篇/[G] 鬼灭之刃 - #.mkv", 1...11, demon, 52),
+    ("动漫/鬼灭之刃 (2019)/02 游郭篇/鬼灭之刃 #.mkv", 1...11, demon, 52),
+    ("鬼灭之刃/游郭篇/[G] 鬼灭之刃 - #.mkv", 1...11, [demon[0]], nil),
+    ("鬼灭之刃/第一季 立志篇/[G] 鬼灭之刃 - #.mkv", 1...26, demon, 51),
+    ("名侦探柯南/0001-0100/[G] 名侦探柯南 - #.mkv", 1...3, [.show(91, "名侦探柯南", 1100, "1996-01-08")], 91),
+    ("[G] 孤山 BD/[G] 孤山 - #.mkv", 1...12, hill, 101),
+    ("孤山 第二季 BD/[G] 孤山 - #.mkv", 1...12, hill, 102),
+    ("孤山系列/[G] 孤山 - #.mkv", 1...12, hill, 101),
+    ("孤山/[G] 孤山 TV - #.mkv", 1...12, hill, 101),
+    ("孤山/Season 1/[G] 孤山 S01E#.mkv", 1...12, hill, nil),
+    ("番剧/孤山/Season 1/[G] 孤山 S01E#.mkv", 1...12, hill, 101),
+    ("Fruits Basket (2019)/[G] Fruits Basket 2019 - #.mkv", 1...25, basket, 122),
+    ("[SubsPlease] Ranma 1-2 (2024) - # (1080p).mkv", 1...12, ranma, 112),
+    ("Ranma 1-2 (2024)/[SubsPlease] Ranma 1-2 (2024) - # (1080p).mkv", 1...12, ranma, 112),
 ]
 
 private func shelf(_ paths: [String]) -> LibraryShelf {
@@ -115,7 +132,8 @@ private func shelf(_ paths: [String]) -> LibraryShelf {
     @Test func worksDoNotShareAnId() {
         let paths = ["鬼灭之刃/[G] 鬼灭之刃 - 01.mkv", "鬼灭之刃/[G] 鬼灭之刃 游郭篇 - 01.mkv", "Fate (2006)/[G] Fate Zero - 01.mkv", "Fate (2006)/[G] Fate stay night - 01.mkv",
                      "A/TV/01.mkv", "B/TV/01.mkv", "C/正片/01.mkv", "D/正片/01.mkv", "E/剧场版/01.mkv", "F/剧场版/01.mkv", "G/1080p/01.mkv", "H/1080p/01.mkv",
-                     "TV/01.mkv", "动漫/TV/01.mkv", "I/Disc 1/01.mkv", "I/Disc 2/01.mkv", "J/TV/[G] J - 01.mkv", "J/剧场版/[G] J - 01.mkv"]
+                     "TV/01.mkv", "动漫/TV/01.mkv", "I/Disc 1/01.mkv", "I/Disc 2/01.mkv", "J/TV/[G] J - 01.mkv", "J/剧场版/[G] J - 01.mkv",
+                     "孤山/立志篇/[G] 孤山 - 01.mkv", "孤山/游郭篇/[G] 孤山 - 01.mkv", "孤山/[G] 孤山 - 01.mkv"]
         let episodes = shelf(paths).shows.flatMap(\.episodes)
         #expect(Set(episodes.map(\.id)).count == paths.count && Set(episodes.map(\.file.path)) == Set(paths))
     }
@@ -172,7 +190,9 @@ private func shelf(_ paths: [String]) -> LibraryShelf {
     /// A live-action show has the name of its anime.
     @Test func withoutASignOfAnimeTheNameIsNotEnough() async throws {
         let lookup = FakeLookup([.show(41, "孤独的美食家", 10, "2017-11-29")])
-        #expect(try await match(query("孤独的美食家", 1...6, isAnime: false), lookup).subject == nil)
+        let open = try await match(query("孤独的美食家", 1...6, isAnime: false), lookup)
+        #expect(open.subject == nil && open.reason == .several)
+        #expect(try await match(query("孤独的美食家", 1...12, isAnime: false), lookup).reason == .mismatch)
         // Its length is that of half of all shows, and a year next to it is another one.
         #expect(try await match(query("孤独的美食家", 1...10, isAnime: false), lookup).subject == nil)
         #expect(try await match(query("孤独的美食家", 1...10, year: 2018, isAnime: false), lookup).subject == nil)

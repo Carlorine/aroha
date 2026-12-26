@@ -49,7 +49,7 @@ struct LibraryName: Codable, Hashable, Sendable {
 
     /// `path`: below the source, with "/". `beside`: what the names in the same folder have in common.
     static func read(_ path: String, beside: Neighbours = Neighbours([])) -> LibraryName {
-        let parts = path.split(separator: "/").map(String.init), folders = parts.dropLast().map { (text: $0, mark: Mark(cleaned($0).text)) }
+        let parts = path.split(separator: "/").map(String.init), folders = parts.dropLast().map { (text: $0, mark: Mark(cleaned($0).text, isFolder: true)) }
         let nearest = folders.last { !$0.mark.isLayout }
         let isInSeasonFolder = nearest.map { specialFolder.matches($0.text) || $0.mark.season != nil } ?? false
         var name = file(parts.last ?? path, beside, isInSeasonFolder: isInSeasonFolder)
@@ -60,7 +60,7 @@ struct LibraryName: Codable, Hashable, Sendable {
             name.title = ""
         }
 
-        var show: Mark?, isInSeason = false
+        var show: Mark?, above = folders[..<0], isInSeason = false
         for (depth, folder) in folders.enumerated().reversed() {
             let mark = folder.mark
             if Self.specialFolder.matches(folder.text) {
@@ -78,7 +78,7 @@ struct LibraryName: Codable, Hashable, Sendable {
                 isInSeason = true
                 name.take(mark)
             } else if !mark.isLayout {
-                if !Self.category.matches(mark.title) { show = mark }
+                if !Self.category.matches(mark.title) { (show, above) = (mark, folders[..<depth]) }
                 break
             }
         }
@@ -89,10 +89,22 @@ struct LibraryName: Codable, Hashable, Sendable {
         }
         guard let show else { return name }
 
+        if name.isArc(show, of: above.map(\.mark)) {
+            // 鬼灭之刃/游郭篇/鬼灭之刃 - 01: only both together say which work it is, and the year above is that of the first.
+            name.folder = name.title
+            name.title += " " + show.title.replacing(ordinal, with: "")
+            name.others = []
+            name.year = show.year ?? name.year
+            name.take(show)
+            return name
+        }
         switch name.title.isEmpty ? .same : name.relation(to: show) {
         case .same:
             if key(name.title) != key(show.title) { name.others.append(name.title) }
             name.use(show)
+        case .edition:
+            name.use(show)
+            name.title = Self.plain(show.title)
         case .less:
             // 「鬼灭之刃 - 01」 in a folder for one arc: alone it would be the first season.
             name.others = []
@@ -112,17 +124,31 @@ struct LibraryName: Codable, Hashable, Sendable {
         return name
     }
 
-    private enum Relation { case same, less, more, none }
+    /// `edition`: the same but for words like BD or TV.
+    private enum Relation { case same, edition, less, more, none }
 
     /// What the file's name says, compared with that of its folder.
     private func relation(to folder: Mark) -> Relation {
         func keys(_ names: [String]) -> Set<String> { Set(names.map(Self.key).filter { !$0.isEmpty }) }
         let own = keys([title] + others), theirs = keys([folder.title] + folder.others)
         if !own.isDisjoint(with: theirs) { return .same }
+        // A year behind the name is the folder's own once more.
+        let isRepeated = folder.year != nil && Self.lastYear.groups(title)?["year"].flatMap { Int($0) } == folder.year
+        let mine = [isRepeated ? title.replacing(Self.lastYear, with: "") : title] + others
+        if !keys(mine.map(Self.plain)).isDisjoint(with: keys(([folder.title] + folder.others).map(Self.plain))) { return .edition }
         if !own.isDisjoint(with: keys(folder.halves)) || own.contains(where: { name in theirs.contains { $0.hasPrefix(name) } }) { return .less }
         if !theirs.isDisjoint(with: keys(Mark(title).halves)) || theirs.contains(where: { name in own.contains { $0.hasPrefix(name) } }) { return .more }
         return .none
     }
+
+    /// The folder names something else than the file does, and one above it is the file's show.
+    private func isArc(_ folder: Mark, of above: [Mark]) -> Bool {
+        !isSpecial && !title.isEmpty && folder.season == nil && folder.part == nil && !Self.numbersOnly.matches(folder.title)
+            && relation(to: folder) == .none && above.contains { [.same, .edition, .less].contains(relation(to: $0)) }
+    }
+
+    /// Without the words behind a name that only say which edition it is. Only for comparing: a work may be called so.
+    private static func plain(_ title: String) -> String { title.replacing(edition, with: "") }
 
     private mutating func use(_ folder: Mark) {
         title = folder.title
@@ -367,7 +393,7 @@ struct LibraryName: Codable, Hashable, Sendable {
         /// Only without the year.
         var whole: String
 
-        init(_ text: String) {
+        init(_ text: String, isFolder: Bool = false) {
             var text = text.replacing(LibraryName.brackets, with: " ")
             if let found = LibraryName.year.groups(text), let value = found["year"].flatMap({ Int($0) }) {
                 year = value
@@ -396,6 +422,11 @@ struct LibraryName: Codable, Hashable, Sendable {
                 text = show
             }
             text = text.replacing(LibraryName.wholeSet, with: " ")
+            // 「某番 01-12」 is a folder with twelve files, "Ranma 1-2" a name.
+            if isFolder, let found = LibraryName.range.groups(text), let first = found["first"], let last = found["last"].flatMap({ Int($0) }),
+               first == "01" || last - (Int(first) ?? 0) > 1 {
+                text = text.replacing(LibraryName.range, with: "").replacing(LibraryName.wholeSet, with: " ")
+            }
             let names = Self.tidy(text).split(separator: LibraryName.slash).map { Self.tidy(String($0)) }.filter { !$0.isEmpty }
             title = names.first ?? ""
             others = Array(names.dropFirst())
@@ -481,9 +512,14 @@ struct LibraryName: Codable, Hashable, Sendable {
     private static let animeCount = Pattern(
         #"\s-\s+(?:S\d{1,2}\s?E|EP?\s?|#)?\d{1,4}(?:\.\d)?(?:v\d)?(?:\s?[-~]\s?\d{1,4})?(?=[\s\[【(]|$)|[\[【](?:EP?\s?|#)?(?:1[0-8]\d\d|\d{1,3})(?:\.\d)?(?:v\d)?(?:\s?[-~]\s?\d{1,4})?(?:\s*(?:END|FIN|完))?[\]】]|\d\s*[话話]|\b(?:OVA|OAD)\b"#)
     private static let seriesCount = Pattern(#"第\s*\d+\s*集|\bS\d{1,2}\s?E\d|\bEP?\s?\d"#)
-    /// How much of a show there is: 「某番 01-12 合集」, 「某番 TV版+OVA」.
+    /// How much of a show there is: 「某番 全12集 合集」, 「某番 TV版+OVA」.
     fileprivate static let wholeSet = Pattern(
-        #"(?<=\S)(?:[\s+&]*(?:全集|合集|全\s*\d{1,4}\s*[集话話]|完结|完結|TV(?:版|动画|動畫))|\s+TV(?=\s*[+&])|\s+\d{1,3}\s?[-~]\s?\d{1,3}(?!\d)|\s*[+&]\s*(?:OVA|OAD|SPs?|剧场版|劇場版|特典|特别篇|特別篇)s?)+\s*$"#)
+        #"(?<=\S)(?:[\s+&]*(?:全集|合集|全\s*\d{1,4}\s*[集话話]|完结|完結|TV(?:版|动画|動畫))|\s+TV(?=\s*[+&])|\s*[+&]\s*(?:OVA|OAD|SPs?|剧场版|劇場版|特典|特别篇|特別篇)s?)+\s*$"#)
+    fileprivate static let range = Pattern(#"(?<=\S)\s+(?<first>\d{1,3})\s?[-~]\s?(?<last>\d{1,3})\s*$"#)
+    /// 「0001-0100」, 「第1-26集」
+    private static let numbersOnly = Pattern(#"^第?\s*(?:EP?\s?)?\d+(?:\s*[-~至]\s*(?:EP?\s?)?\d+)?\s*[集话話回]?$"#)
+    /// 「02 游郭篇」
+    private static let ordinal = Pattern(#"^\d{1,2}(?:\s*[-.、]\s*|\s+)(?=\D)"#)
     private static let release = Pattern(#"[\[【(\s](?:\d{3,4}[pi]\b|4K\b|UHD\b|(?:BD|HD|DVD|WEB|TV)[- ]?Rip\b|WEB[- ]?DL\b|Blu-?Ray\b|BDMV\b|HDTV\b|REMUX\b|x26[45]\b|[hx][. ]?26[45]\b|HEVC\b|AVC\b|10-?bit\b|Ma10p|AAC\b|FLAC\b|\d{3,4}x\d{3,4}\b)"#)
 
     private static let specialFolder = Pattern(#"^(?:Specials?|SPs?|OVAs?|OADs?|Season\s*0+|S0+|特别篇|特別篇|番外篇?)$"#)
@@ -494,8 +530,10 @@ struct LibraryName: Codable, Hashable, Sendable {
     private static let category = Pattern(#"^(?:downloads?|下载|videos?|视频|影视|anim[eé]s?|番剧|新番|动漫|动画|动画片|TV|TV ?Shows?|series|剧集|电视剧|美剧|日剧|韩剧|movies?|films?|电影|media|媒体|complete[d]?|\d{4})$"#)
     private static let filmWord = Pattern(#"^(?:剧场版|劇場版|the movies?|movies?|films?|电影|電影)$"#)
     private static let disc = Pattern(#"^(?:(?:disc|disk|cd|dvd|bd|vol(?:ume)?)[\s._-]*\d{1,3}|第\s*[\d一二三四五六七八九十]{1,3}\s*[卷碟盘])$"#)
-    fileprivate static let format = Pattern(
-        #"^(?:(?:\d{3,4}[pi]|\d{3,4}x\d{3,4}|[48]K|UHD|SDR|HDR(?:10)?|(?:BD|HD|DVD|WEB|TV)[- ]?Rip|WEB(?:[- ]?DL)?|Blu-?Ray|BDMV|BD|DVD|HDTV|REMUX|[xh][. ]?26[45]|HEVC|AVC|AV1|(?:8|10)-?bit|Ma10p|AAC|FLAC|mkv|mp4|chs|cht|简体|繁体|简中|繁中|简繁|内封|外挂|内嵌|字幕)[\s._+&-]*)+$"#)
+    private static let formats = #"\d{3,4}[pi]|\d{3,4}x\d{3,4}|[48]K|UHD|SDR|HDR(?:10)?|(?:BD|HD|DVD|WEB|TV)[- ]?Rip|WEB(?:[- ]?DL)?|Blu-?Ray|BDMV|BD|DVD|HDTV|REMUX|[xh][. ]?26[45]|HEVC|AVC|AV1|(?:8|10)-?bit|Ma10p|AAC|FLAC|mkv|mp4|chs|cht|简体|繁体|简中|繁中|简繁|内封|外挂|内嵌|字幕"#
+    fileprivate static let format = Pattern(#"^(?:(?:"# + formats + #")[\s._+&-]*)+$"#)
+    private static let edition = Pattern(
+        #"(?<=\S)(?:[\s._+&(（-]*(?:(?<![A-Za-z0-9])(?:"# + formats + #"|TV(?:\s?Series)?|Completed?(?:\s?Series)?)(?![A-Za-z0-9])|全?系列|\d{1,2}\s?[-~]\s?\d{1,2}\s*季)[)）]*)+\s*$"#)
     fileprivate static let nameless = Pattern(
         #"^(?:(?:剧场版|劇場版|电影版?|電影版?|the movie|movies?|films?|正片|本篇|全集|合集|tv版?|tv ?series|bdmv|bd|dvd|disc|disk|vol|volume|episodes?|ep|videos?|视频|影片|main|feature|title|track|untitled)[\s._#-]*)+\d{0,4}$"#)
 }
