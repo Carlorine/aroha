@@ -47,6 +47,17 @@ actor LibraryBook {
     }
 }
 
+extension LibraryBook {
+    /// Changes nothing about shows and films, so they aren't put together again.
+    func setFavorite(_ id: String, _ favorite: Bool) throws {
+        var found = read()
+        if favorite { found.index.favorites.insert(id) } else { found.index.favorites.remove(id) }
+        try FileManager.default.createDirectory(at: keptFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(found.index.kept).write(to: keptFile, options: .atomic)
+        known = found
+    }
+}
+
 /// Files on a disk, a share or a WebDAV address as a media server. What it holds comes from the index, so it can be looked
 /// at while the source is away. Positions and marks are in `WorkStore` alone.
 final class LibraryClient: MediaServerClient, @unchecked Sendable {
@@ -386,7 +397,7 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
     func report(_ report: PlaybackReport, source: PlaybackSource, position: Double, paused: Bool) async {}
     func setPlayed(_ itemId: String, _ played: Bool) async throws {}
     func setFavorite(_ itemId: String, _ favorite: Bool) async throws {
-        await book.change { index in if favorite { index.favorites.insert(itemId) } else { index.favorites.remove(itemId) } }
+        try await book.setFavorite(itemId, favorite)
     }
 }
 
