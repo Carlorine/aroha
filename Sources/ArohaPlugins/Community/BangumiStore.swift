@@ -373,7 +373,8 @@ final class BangumiStore {
     func adopt(_ ref: BangumiSeriesRef, subject: BangumiSubject) -> Bool {
         guard ref.season > 0 else { return false }
         if let saved = savedSubject(ref) { return saved == subject.id }
-        guard !WorkStore.shared.hasCorrection(ref.place) else { return false }
+        // A library leaves open what it isn't sure of, and that is for the user to decide.
+        guard ItemRef.isServer(ref.serverId), !WorkStore.shared.hasCorrection(ref.place) else { return false }
         return link(ref, subject: subject.id, origin: .title, title: subject.display)
     }
 
@@ -593,12 +594,13 @@ final class BangumiStore {
     private func chapter(_ ref: BangumiSeriesRef, number: Int, hint: Int?, subject: Int, _ pass: Pass) async -> Found {
         let read = await listing(subject, pass)
         guard let list = read.episodes else { return .failed(read.code) }
-        // A download is counted by `ep` from the start. Which files its folder holds says nothing about that.
-        if ref.serverId == LocalShows.serverId {
-            guard let episode = list.first(where: { $0.ep == number }) else { return list.isEmpty ? .unsure : .absent(list.map(\.ep)) }
+        let linked = match(ref, episode: number)
+        // Files without a server were tied to their chapters when they were found. Which of them are there says nothing.
+        if !ItemRef.isServer(ref.serverId) {
+            let ep = linked?.subject == subject ? linked?.episode ?? number : number
+            guard let episode = list.first(where: { $0.ep == ep }) else { return list.isEmpty ? .unsure : .absent(list.map(\.ep)) }
             return .chapter(subject, episode, isUser: read.isUser)
         }
-        let linked = match(ref, episode: number)
         // The link already says which chapter this number is, unless it comes from a library that counts differently.
         if linked?.subject == subject, let ep = linked?.episode, ep != number {
             guard let episode = list.first(where: { $0.ep == ep }) else { return .unsure }
@@ -748,8 +750,9 @@ final class BangumiStore {
             var known = BangumiSeriesRef(episode: item)
             if known == nil, item.parentIndex == nil { known = await BangumiRefs.ref(for: item) }
             guard let ref = known, ref.season > 0 else { continue }
-            // 不是这部: nothing on Bangumi to mark.
-            if WorkStore.shared.hasCorrection(ref.place), match(ref, episode: episode)?.subject == nil { continue }
+            // 不是这部, or files nobody could name: nothing on Bangumi to mark.
+            if match(ref, episode: episode)?.subject == nil,
+               !ItemRef.isServer(ref.serverId) || WorkStore.shared.hasCorrection(ref.place) { continue }
             let mark = PendingMark(ref: ref, episode: episode, added: change.date, attempts: 0, owner: account,
                                    watched: change.watched, chapter: BangumiRefs.bangumiId(item).flatMap { Int($0) })
             if let i = pending.firstIndex(where: { $0.id == mark.id && isMine($0) }) {
@@ -857,6 +860,8 @@ final class BangumiStore {
         }
         let ref = await completed(mark.ref, episode: episode, pass)
         guard episode < pass.unresolved[place] ?? .max, let sid = await subject(ref, episode: episode) else {
+            // No longer tied to anything since.
+            if !ItemRef.isServer(ref.serverId) { return .settled(.drop, nil) }
             pass.unresolved[place] = min(episode, pass.unresolved[place] ?? .max)
             return .settled(.retry, "待同步，暂时无法确认条目，请检查网络或校正匹配")
         }

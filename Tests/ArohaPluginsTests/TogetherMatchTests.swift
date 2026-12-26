@@ -129,6 +129,23 @@ struct TogetherMatchTests {
 
     // MARK: Describing
 
+    /// A friend hears which work it is, and finds it in a library of their own. Nothing about where the file is.
+    @Test func aFileOfALibraryIsNamedByItsWork() async throws {
+        let own = "aroha-library-1234"
+        var item = MediaItem(ref: ItemRef(serverId: own, itemId: "0a1b-2-3"), kind: .episode, title: "E3")
+        (item.seriesId, item.seriesTitle, item.parentIndex, item.index) = ("0a1b", "Show", 2, 3)
+        item.path = "/Volumes/nas/private/[Group] Show S2 - 03.mkv"
+        link(own, "0a1b", season: 2, subject: 20)
+        let media = TogetherMatch.media(for: item, in: store)
+        #expect(media.bangumi == .init(subject: 20, episode: 3))
+        let told = String(decoding: try JSONEncoder().encode(media), as: UTF8.self)
+        #expect(["aroha-library", "0a1b", "Volumes", "private", "Group", "mkv"].allSatisfy { !told.contains($0) }, "\(told)")
+
+        let friend = FakeClient("emby"), copies = friend.add("s", "Другое имя", seasons: [2: [2, 3]])
+        link("emby", "s", season: 2, subject: 20)
+        #expect(same(await TogetherMatch.find(media, in: library([friend]))) == copies[1].id)
+    }
+
     @Test func bangumiNumberIsTheOneInsideTheSubject() {
         let client = FakeClient("a")
         let own = client.add("s", "Show", ids: ["Tmdb": "100"], seasons: [2: [3]])
