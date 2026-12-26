@@ -45,8 +45,11 @@ let package = Package(
             .product(name: "Nuke", package: "Nuke"),
             .product(name: "NukeUI", package: "Nuke"),
         ]),
+        // Headers that FFmpeg's own modules need to compile.
+        .target(name: "CFFmpegSupport"),
         .target(name: "ArohaPlayer", dependencies: [
             "ArohaCore",
+            "CFFmpegSupport",
             .product(name: "MPVKit", package: mpvPackage),
         ]),
         .target(name: "ArohaPluginSDK", dependencies: ["ArohaCore", "ArohaDesign", "ArohaPlayer"]),
