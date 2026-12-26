@@ -1,0 +1,371 @@
+// The two subtitle modules against a pretend player and AI service. Offline: runs the exact scripts offered in Discover.
+//
+//   node Examples/check-subtitle-modules.mjs
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
+
+const load = (name) => readFile(new URL(`../modules/${name}.arohaplugin/main.js`, import.meta.url), "utf8");
+const translate = await load("subtitle-translate"), speech = await load("speech-subtitles");
+const plain = (value) => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
+
+/** One launch of the app. `kept` is what survives a relaunch: settings and cache. */
+class Player {
+  constructor(script, kept = { settings: {}, cache: new Map() }) {
+    Object.assign(this, { kept, film: "s/1", position: 0, duration: 1000, tracks: [], comments: [], replaced: null, added: [], chats: [], heard: [] });
+    this.status = { chat: true, transcribe: true };
+    this.playback = []; this.changed = []; this.commentsChanged = []; this.waiting = new Set(); this.reads = 0;
+    this.answer = (lines) => ({ lines: Object.fromEntries(Object.entries(lines).map(([n, text]) => [n, "译" + text])) });
+    this.hear = () => ({ segments: [] });
+    const player = this;
+    const running = (work) => new Promise((ok, no) => {
+      const cancel = () => { player.waiting.delete(cancel); no(new Error("已取消")); };
+      player.waiting.add(cancel);
+      setImmediate(async () => {
+        try { const value = await work(); if (player.waiting.delete(cancel)) ok(plain(value)); } catch (error) { if (player.waiting.delete(cancel)) no(error); }
+      });
+    });
+    const aroha = {
+      settings: { get: (key) => kept.settings[key], set: (key, value) => { kept.settings[key] = value; } },
+      log: (text) => { throw new Error("logged: " + text); },
+      onPlayback: (f) => player.playback.push(f),
+      player: { get film() { return player.film; }, get position() { return player.position; }, get duration() { return player.duration; }, title: "Film" },
+      ai: {
+        status: () => player.status,
+        chat: ({ messages, json }) => running(async () => {
+          // OpenAI refuses to answer in JSON when nothing in the messages says so.
+          assert(json && messages.some(({ content }) => /json/i.test(content)));
+          const asked = JSON.parse(messages[1].content);
+          player.chats.push(asked);
+          const reply = await player.answer(asked.lines, asked, messages[0].content);
+          return { text: typeof reply === "string" ? reply : JSON.stringify(reply), finish: "stop" };
+        }),
+        transcribe: (asked) => running(async () => {
+          player.heard.push(plain(asked));
+          const to = Math.min(asked.from + asked.length, player.duration);
+          return { from: asked.from, to, done: to >= player.duration, silent: false, track: "日语", ...await player.hear(asked, to) };
+        }),
+        cancel: () => { for (const cancel of [...player.waiting]) cancel(); },
+      },
+      subtitles: {
+        panel: (_, open) => { player.open = open; },
+        list: () => plain(player.tracks),
+        read: async (id) => { player.reads += 1; return { cues: plain(player.tracks.find((t) => t.id === id).cues) }; },
+        add: (track) => {
+          player.added.push(plain(track));
+          const known = player.tracks.find((t) => t.own === track.id);
+          if (known) Object.assign(known, { title: track.title, cues: plain(track.cues) });
+          else player.tracks.push({ id: 100 + player.tracks.length, text: true, own: track.id, title: track.title, cues: plain(track.cues) });
+          if (track.select === "primary") player.tracks.forEach((t) => { t.selected = t.own === track.id; });
+        },
+        onChange: (f) => player.changed.push(f),
+      },
+      danmaku: { texts: () => plain(player.comments), replace: (map) => { player.replaced = plain(map); }, onChange: (f) => player.commentsChanged.push(f) },
+      cache: {
+        get: async (key) => kept.cache.has(key) ? JSON.parse(kept.cache.get(key)) : undefined,
+        set: async (key, value) => { assert(key.length <= 200); kept.cache.set(key, JSON.stringify(value)); },
+        remove: async (key) => { kept.cache.delete(key); },
+      },
+    };
+    runInNewContext(script, { aroha, setTimeout: (f) => setImmediate(f), clearTimeout: clearImmediate });
+    this.open({ isOpen: true, show: (view) => { this.view = view; }, redraw: () => { this.view(); } });
+  }
+
+  subtitle(cues, more) { this.tracks.push({ id: this.tracks.length + 1, title: "原文", text: true, own: null, selected: this.tracks.length === 0, cues, ...more }); }
+  parts() {
+    const all = [], walk = (part) => [part].flat(Infinity).filter(Boolean).forEach((p) => { all.push(p); walk(p.children); });
+    walk(this.view());
+    return all;
+  }
+  words() { return this.parts().flatMap((p) => [p.text, p.title]).filter(Boolean).join("|"); }
+  part(title) { return this.parts().find((p) => p.title === title) ?? assert.fail(`no ${title} in ${this.words()}`); }
+  tap(title) { const part = this.part(title); assert(!part.disabled, title); part.onTap(); }
+  async event(type) { for (const f of this.playback) f({ type }); await settle(); }
+  get running() { return this.parts().some((p) => p.title === "取消"); }
+  async finish() { await until(() => !this.running); await settle(); }
+  get last() { return this.added.at(-1); }
+}
+
+async function until(done) {
+  for (let i = 0; i < 20000; i++) { if (done()) return; await new Promise(setImmediate); }
+  assert.fail("never happened: " + done);
+}
+const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(setImmediate); };
+const WORDS = ["red", "house", "river", "night", "again", "maybe", "never", "doctor", "window", "train"];
+const cues = (n, from = 0) => Array.from({ length: n }, (_, i) => ({ start: from + i * 4, end: from + i * 4 + 3, text: `${WORDS[i % 10]} ${WORDS[(i * 7 + 3) % 10]} ${i}` }));
+
+const checks = {
+  async "every line keeps its time and place"() {
+    const p = new Player(translate), source = cues(95);
+    p.subtitle(source);
+    p.tap("翻译");
+    await p.finish();
+    assert.deepEqual(p.last.cues, source.map((cue) => ({ ...cue, text: "译" + cue.text })));
+    assert.equal(p.last.language, "zh-Hans");
+    assert.equal(p.added.filter((track) => track.select).length, 1, "selected once, later the choice is the viewer's");
+    p.part("重新翻译");
+  },
+
+  async "starts where the viewer is"() {
+    const p = new Player(translate);
+    p.subtitle(cues(200));
+    p.position = 400;
+    p.tap("翻译");
+    await until(() => p.added.length > 0);
+    assert.equal(Object.keys(p.chats[0].lines)[0], "101");
+    assert.equal(p.chats[0].before.length, 6);
+    assert.equal(p.added[0].cues.length, 200, "lines that are still to come show the original");
+    await p.finish();
+    assert(p.last.cues.every((cue) => cue.text.startsWith("译")));
+  },
+
+  async "missing, merged, empty and untranslated lines are asked again"() {
+    const p = new Player(translate), source = cues(60);
+    source[44].text = "This whole sentence comes back as it was";
+    p.subtitle(source);
+    const seen = new Set();
+    p.answer = (lines) => {
+      const out = {}, once = (n) => lines[n] && !seen.has(n) && seen.add(n), numbers = Object.keys(lines);
+      for (const n of numbers) out[n] = "译" + lines[n];
+      if (once("5")) { out["4"] += out["5"]; delete out["5"]; }
+      if (once("20")) out["20"] = "  ";
+      if (once("30")) out["30"] = out["29"] ?? "";
+      if (once("45")) out["45"] = lines["45"];
+      if (once("50")) out["999"] = "多出来的一行";
+      return { lines: out };
+    };
+    p.tap("翻译");
+    await p.finish();
+    assert.deepEqual(p.last.cues.map((cue) => cue.text), source.map((cue) => "译" + cue.text));
+    assert.equal(p.last.cues.length, 60);
+  },
+
+  async "a line that never works keeps the original, the others are fine"() {
+    const p = new Player(translate), source = cues(40);
+    p.subtitle(source);
+    p.answer = (lines) => {
+      if (lines["12"]) { if (Object.keys(lines).length === 1) throw new Error("AI 服务没有接受这段内容（400）"); return "sorry"; }
+      return { lines: Object.fromEntries(Object.entries(lines).map(([n, text]) => [n, "译" + text])) };
+    };
+    p.tap("翻译");
+    await p.finish();
+    assert.deepEqual(p.last.cues.flatMap((cue, i) => cue.text.startsWith("译") ? [] : [i]), [11]);
+    assert.match(p.words(), /有 1 句没有译好/);
+  },
+
+  async "a model that can't do it is given up soon"() {
+    const p = new Player(translate);
+    p.subtitle(cues(400));
+    p.answer = () => "I'm sorry, I can't.";
+    p.tap("翻译");
+    await p.finish();
+    assert(p.chats.length <= 9, `${p.chats.length} requests`);
+    assert.match(p.words(), /换一个对话模型/);
+    assert.equal(p.added.length, 0);
+  },
+
+  async "an error keeps what is done and goes on from there"() {
+    const p = new Player(translate);
+    p.subtitle(cues(200));
+    let left = 3;
+    const good = p.answer;
+    p.answer = (lines) => { if (left-- <= 0) throw new Error("AI 服务的余额不足"); return good(lines); };
+    p.tap("翻译");
+    await p.finish();
+    assert.match(p.words(), /余额不足/);
+    const done = p.last.cues.filter((cue) => cue.text.startsWith("译")).length;
+    assert(done >= 40, String(done));
+    p.answer = good;
+    p.chats = [];
+    p.tap("继续翻译");
+    await p.finish();
+    assert.equal(p.chats.flatMap((chat) => Object.keys(chat.lines)).length, 200 - done);
+    assert(p.last.cues.every((cue) => cue.text.startsWith("译")));
+  },
+
+  async "cancel stops the requests at once"() {
+    const p = new Player(translate);
+    p.subtitle(cues(300));
+    p.tap("翻译");
+    await until(() => p.added.length > 0);
+    p.tap("取消");
+    await p.finish();
+    const asked = p.chats.length;
+    await settle();
+    assert.equal(p.chats.length, asked);
+    assert.doesNotMatch(p.words(), /已取消/);
+    p.part("继续翻译");
+  },
+
+  async "after a relaunch the result is there without a question"() {
+    const p = new Player(translate);
+    p.subtitle(cues(30));
+    p.tap("翻译");
+    await p.finish();
+    p.part("双语").onChange(true);
+    assert.equal(p.last.cues[3].note, p.tracks[0].cues[3].text);
+
+    const next = new Player(translate, p.kept);
+    next.subtitle(cues(30));
+    await next.event("started");
+    assert.equal(next.chats.length + next.reads, 0);
+    assert.equal(next.last.cues[3].text, p.last.cues[3].text);
+    assert.equal(next.last.select, "primary");
+
+    const other = new Player(translate, p.kept);
+    other.film = "s/2";
+    other.subtitle(cues(30));
+    await other.event("started");
+    assert.equal(other.added.length, 0);
+
+    // Turned off by hand: it is offered but not switched on.
+    next.tracks.forEach((track) => { track.selected = false; });
+    next.changed.forEach((f) => f());
+    await settle();
+    const off = new Player(translate, p.kept);
+    await off.event("started");
+    assert.equal(off.last.select, undefined);
+  },
+
+  async "nothing of one film reaches the next"() {
+    const p = new Player(translate);
+    p.subtitle(cues(300));
+    p.tap("翻译");
+    await until(() => p.added.length > 0);
+    p.film = "s/2"; p.tracks = [];
+    await p.event("willLoad");
+    const added = p.added.length;
+    await p.event("started");
+    assert.equal(p.added.length, added);
+    assert(!p.running);
+  },
+
+  async "names stay the same between batches"() {
+    const p = new Player(translate), source = cues(80);
+    source[2].text = "Maomao is here"; source[70].text = "Where is Maomao";
+    p.subtitle(source);
+    const good = p.answer;
+    p.answer = (lines) => ({ ...good(lines), names: lines["3"] ? { Maomao: "猫猫" } : { Maomao: "毛毛" } });
+    p.tap("翻译");
+    await p.finish();
+    assert.deepEqual(p.chats.find((chat) => chat.lines["71"]).names, { Maomao: "猫猫" });
+    assert(p.chats.every((chat) => !chat.lines["40"] || !chat.names.Maomao), "only names that occur");
+  },
+
+  async "pictures are refused, and it says where to fill in the service"() {
+    const p = new Player(translate);
+    p.subtitle([], { text: false, title: "PGS" });
+    assert.match(p.words(), /图片字幕/);
+    assert(p.part("翻译").disabled);
+    assert(p.part("字幕").options[0].disabled);
+    p.status = { chat: false, transcribe: false };
+    assert.match(p.words(), /设置 → AI 服务/);
+  },
+
+  async "comments: only what needs it, most frequent first, originals on failure"() {
+    const p = new Player(translate);
+    p.subtitle(cues(3));
+    p.comments = [{ text: "哈哈哈哈", count: 90 }, { text: "233333", count: 80 }, { text: "好看", count: 70 }, { text: "かわいい", count: 2 },
+      { text: "ここ好き", count: 9 }, { text: "だめ", count: 1 }];
+    p.part("同时翻译弹幕").onChange(true);
+    p.answer = (lines) => ({ lines: Object.fromEntries(Object.entries(lines).map(([n, text]) => [n, text === "だめ" ? "" : "译:" + text.length])) });
+    p.tap("翻译");
+    await p.finish();
+    assert.deepEqual(Object.values(p.chats.find((chat) => Object.values(chat.lines).includes("ここ好き")).lines), ["ここ好き", "かわいい", "だめ"]);
+    assert.equal(p.replaced["ここ好き"], "译:4");
+    assert(!("だめ" in p.replaced) && !("好看" in p.replaced));
+    p.part("同时翻译弹幕").onChange(false);
+    assert.equal(p.replaced, null);
+  },
+
+  async "speech: from the viewer to the end, then the beginning, all of it once"() {
+    const p = new Player(speech);
+    p.position = 500;
+    p.hear = ({ from }, to) => {
+      const cut = to >= p.duration ? to : to - 7.5, segments = [];
+      for (let t = Math.ceil(from / 5) * 5; t < cut; t += 5) segments.push({ start: t, end: t + 2, text: `せりふ${t}番`, noSpeech: 0, quiet: false });
+      return { to: cut, segments };
+    };
+    p.tap("识别");
+    await p.finish();
+    assert.equal(p.heard[0].from, 498);
+    assert.equal(p.heard[0].length, 60);
+    assert(p.heard.length <= 8, `${p.heard.length} requests`);
+    assert.deepEqual(p.last.cues.map((cue) => cue.start), Array.from({ length: 200 }, (_, i) => i * 5));
+    assert.equal(p.last.language, "ja");
+    assert.match(p.heard[1].prompt, /番/);
+    assert.match(p.words(), /音轨：日语/);
+    p.part("重新识别");
+
+    const next = new Player(speech, p.kept);
+    await next.event("started");
+    assert.equal(next.heard.length, 0);
+    assert.equal(next.last.cues.length, 200);
+  },
+
+  async "speech: a cancel keeps what was heard, another track starts over"() {
+    const p = new Player(speech);
+    p.hear = ({ from }) => ({ segments: [{ start: from + 1, end: from + 3, text: `line at ${from}`, noSpeech: 0, quiet: false }] });
+    p.tap("识别");
+    await until(() => p.heard.length >= 3);
+    p.tap("取消");
+    await p.finish();
+    p.heard = [];
+    p.tap("继续识别");
+    await p.finish();
+    assert(p.heard[0].from >= 300);
+    assert.equal(p.last.cues[0].text, "line at 0");
+
+    const q = new Player(speech);
+    q.hear = ({ from }) => ({ track: "A", segments: [{ start: from + 1, end: from + 3, text: "from A", noSpeech: 0, quiet: false }] });
+    q.tap("识别");
+    await until(() => q.heard.length >= 2);
+    q.tap("取消");
+    await q.finish();
+    q.hear = ({ from }) => ({ track: "B", segments: [{ start: from + 1, end: from + 3, text: `from B ${from}`, noSpeech: 0, quiet: false }] });
+    q.tap("继续识别");
+    await q.finish();
+    assert(q.last.cues.every((cue) => cue.text.startsWith("from B")));
+    assert.equal(q.last.cues[0].start, 1);
+  },
+
+  async "speech: nothing invented, repeated, overlapping or endless"() {
+    const p = new Player(speech);
+    p.duration = 100;
+    const say = (start, end, text, quiet = false, noSpeech = 0.1) => ({ start, end, text, quiet, noSpeech });
+    p.hear = () => ({ done: true, to: 100, segments: [
+      say(1, 3, "ご視聴ありがとうございました。", true, 0.3), say(5, 7, "え？", true, 0.9), say(8, 10, "行こう"), say(8.2, 10.2, "行こう。"),
+      say(12, 13, "待って"), say(13, 14, "待って"), say(14, 15, "待って"), say(15, 16, "待って"), say(16, 17, "待って"),
+      say(20, 24, "あ、雨だ"), say(23, 26, "帰ろう"), say(30, 60, "うん"),
+      say(62, 76, "これはとても長い台詞で、途中に読点があって、まだまだ続いて、字幕の一行にはとても入りきらない。だから分けないと、読めないんだ。"),
+      say(80, 82, "ありがとう"), say(85, 95, "ララ".repeat(60)),
+    ] });
+    p.tap("识别");
+    await p.finish();
+    const { cues: out } = p.last, all = out.map((cue) => cue.text);
+    assert(!all.some((text) => /視聴|え？/.test(text)), "invented lines");
+    assert.equal(all.filter((text) => /行こう/.test(text)).length, 1);
+    assert.equal(all.filter((text) => text === "待って").length, 3);
+    assert(all.includes("ありがとう"), "a plain thank you is speech");
+    assert(out.find((cue) => cue.text === "うん").end <= 34);
+    assert(all.every((text) => text.length <= 60) && all.filter((text) => /[台字分読]/.test(text)).length >= 2);
+    out.forEach((cue, i) => { assert(cue.end > cue.start); if (i) assert(cue.start >= out[i - 1].end - 1e-9); });
+  },
+
+  async "speech: a host that doesn't move on is not asked forever"() {
+    const p = new Player(speech);
+    p.hear = ({ from }) => ({ to: from, silent: true, segments: [] });
+    p.tap("识别");
+    await p.finish();
+    assert(p.heard.length <= 8);
+    assert.match(p.words(), /没有听到对白/);
+  },
+};
+
+for (const [name, check] of Object.entries(checks)) {
+  try { await check(); } catch (error) {
+    console.error("FAIL " + name);
+    throw error;
+  }
+}
+console.log(`PASS subtitle modules (${Object.keys(checks).length} scenarios)`);

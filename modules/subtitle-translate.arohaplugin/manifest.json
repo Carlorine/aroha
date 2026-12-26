@@ -1,0 +1,17 @@
+{
+  "id": "aroha.translate",
+  "name": "字幕翻译",
+  "summary": "用你的 AI 服务把字幕翻译成别的语言，可以显示双语",
+  "symbol": "character.bubble",
+  "tint": "#5B8DEF",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "requires": ["settings", "playback", "subtitles", "danmaku", "cache", "ai"],
+  "ai": ["chat"],
+  "author": "Aroha",
+  "kind": "script",
+  "enabledByDefault": true,
+  "category": "字幕",
+  "homepageURL": "https://aroha.win/",
+  "config": []
+}

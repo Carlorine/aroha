@@ -1,0 +1,17 @@
+{
+  "id": "aroha.speech",
+  "name": "语音识别字幕",
+  "summary": "听对白生成字幕，给没有字幕的影片用",
+  "symbol": "waveform",
+  "tint": "#3FA796",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "requires": ["settings", "playback", "subtitles", "cache", "ai"],
+  "ai": ["transcribe"],
+  "author": "Aroha",
+  "kind": "script",
+  "enabledByDefault": true,
+  "category": "字幕",
+  "homepageURL": "https://aroha.win/",
+  "config": []
+}

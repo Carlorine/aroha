@@ -621,3 +621,4 @@ for (const [name, check] of Object.entries(checks)) {
 }
 console.log(`PASS module rules and collector (${Object.keys(checks).length} scenarios)`);
 await import("./check-schedule.mjs");
+await import("./check-subtitle-modules.mjs");
