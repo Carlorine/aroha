@@ -55,44 +55,78 @@ final class ScriptArtwork: PageArtwork {
     private static func pixels(_ width: CGFloat) -> Int { [64, 128, 320, 480, 640].first { CGFloat($0) >= width * 2 } ?? 1080 }
 
     private func fetch(_ image: PageImage, _ pixels: Int) async -> (image: NSImage, bytes: Int)? {
-        await enter()
-        defer { leave() }
-        guard !isClosed else { return nil }
-        let data = switch image {
-        case .site(let url): await site(url)
+        let decoded = switch image {
+        case .site(let url): await decode(await download { await self.site(url) }, pixels)
         case .work(let work): await poster(work, pixels)
         }
-        guard let data, !isClosed, let picture = await PictureDecoder.shared.decode(data, pixels: pixels), !isClosed else { return nil }
+        guard let picture = decoded, !isClosed else { return nil }
         return (NSImage(cgImage: picture, size: .zero), picture.bytesPerRow * picture.height)
     }
 
-    /// No cache on disk: the address of a Plex picture has the token in it.
+    private func decode(_ data: Data?, _ pixels: Int) async -> CGImage? {
+        guard let data, !isClosed else { return nil }
+        return await PictureDecoder.shared.decode(data, pixels: pixels)
+    }
+
+    /// The session has no cache: the address of a Plex picture has the token in it.
     private static let library: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         return URLSession(configuration: configuration)
     }()
 
-    /// From the media server. The address stays in here.
-    private func poster(_ work: String, _ pixels: Int) async -> Data? {
-        for place in places(work) {
-            guard !isClosed, let client = ServerManager.shared.client(place.server) else { continue }
-            var url: URL?
-            if let number = place.season, let season = try? await client.seasons(seriesId: place.series).first(where: { $0.index == number }) {
-                url = client.imageURL(for: season, kind: .primary, maxWidth: pixels)
+    /// From the disk, else from the media server. The address stays in here, so the picture is stored under the
+    /// place of the work. A server that is signed out has no client and shows nothing.
+    private func poster(_ work: String, _ pixels: Int) async -> CGImage? {
+        let found = places(work).compactMap { place in
+            ServerManager.shared.client(place.server).map {
+                (place: place, client: $0, name: "work \(pixels) \(place.server)/\(place.series)/\(place.season ?? -1)")
             }
-            if url == nil, let item = try? await client.item(place.series) { url = client.imageURL(for: item, kind: .primary, maxWidth: pixels) }
-            guard let url, let (data, response) = try? await Self.library.data(for: URLRequest(url: url, timeoutInterval: 20)),
-                  (response as? HTTPURLResponse)?.statusCode == 200 else { continue }
-            return data
+        }
+        for (place, client, name) in found {
+            // A file that can't be decoded counts as missing.
+            guard let picture = await decode(await ArtworkPipeline.storedPicture(named: name), pixels) else { continue }
+            // It may have been changed on the server. What is there now shows after the next launch.
+            Task { [weak self] in _ = await self?.poster(at: place, client, pixels, storeAs: name) }
+            return picture
+        }
+        for (place, client, name) in found {
+            if let picture = await poster(at: place, client, pixels, storeAs: name) { return picture }
         }
         return nil
     }
 
-    // MARK: Six at a time
+    /// Stores only what can be decoded: a sign-in page can answer 200 too.
+    private func poster(at place: WorkPlace, _ client: any MediaServerClient, _ pixels: Int, storeAs name: String) async -> CGImage? {
+        await download {
+            var url: URL?, isForPlace = true
+            if let number = place.season {
+                do {
+                    let season = try await client.seasons(seriesId: place.series).first { $0.index == number }
+                    url = season.flatMap { client.imageURL(for: $0, kind: .primary, maxWidth: pixels) }
+                } catch {
+                    // The series poster will do for now, but may not be kept as the season's.
+                    isForPlace = false
+                }
+            }
+            if url == nil, let item = try? await client.item(place.series) { url = client.imageURL(for: item, kind: .primary, maxWidth: pixels) }
+            guard let url, let (data, response) = try? await Self.library.data(for: URLRequest(url: url, timeoutInterval: 20)),
+                  (response as? HTTPURLResponse)?.statusCode == 200, let picture = await decode(data, pixels) else { return nil }
+            if isForPlace { ArtworkPipeline.storePicture(data, named: name) }
+            return picture
+        }
+    }
+
+    // MARK: Six downloads at a time
 
     private var running = 0
     private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    private func download<T: Sendable>(_ work: @MainActor () async -> T?) async -> T? {
+        await enter()
+        defer { leave() }
+        return isClosed ? nil : await work()
+    }
 
     private func enter() async {
         if running < 6 { running += 1 } else if !isClosed { await withCheckedContinuation { waiting.append($0) } }

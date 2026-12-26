@@ -85,6 +85,16 @@ public enum ArtworkPipeline {
         }
     }
 
+    /// For pictures whose address can't be their name. Kept with the server artwork: one size limit, one clearing.
+    public static func storedPicture(named name: String) async -> Data? {
+        let cache = ImagePipeline.shared.configuration.dataCache
+        return await Task.detached(priority: .userInitiated) { cache?.cachedData(for: name) }.value
+    }
+
+    public static func storePicture(_ data: Data, named name: String) {
+        ImagePipeline.shared.configuration.dataCache?.storeData(data, for: name)
+    }
+
     nonisolated public static var cacheFolder: URL { caches.appendingPathComponent("Aroha/artwork", isDirectory: true) }
 
     /// Pictures on the pages of modules, kept as long as their sites allow. One file may take up to 5% of the capacity.
