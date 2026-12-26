@@ -254,7 +254,7 @@ struct SettingsRow<Trailing: View>: View {
     }
 }
 
-private struct SettingsAccentButtonStyle: ButtonStyle {
+struct SettingsAccentButtonStyle: ButtonStyle {
     var compact: Bool = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -278,7 +278,8 @@ private struct SettingsAccentButtonStyle: ButtonStyle {
     }
 }
 
-private struct SettingsTrashButton: View {
+struct SettingsTrashButton: View {
+    var help = "移除服务器"
     let action: () -> Void
     @State private var hovering = false
 
@@ -293,7 +294,7 @@ private struct SettingsTrashButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help("移除服务器")
+        .help(help)
     }
 }
 
@@ -314,9 +315,17 @@ struct ServersSettings: View {
     @State private var removing: ServerAccount?
     @State private var status: [String: Bool] = [:]
     @State private var checking = false
+    @State private var matching: Matching?
+
+    private struct Matching: Identifiable {
+        let account: ServerAccount
+        let isOpen: Bool
+        var id: String { account.id }
+    }
 
     var body: some View {
         let accounts = ServerManager.shared.accounts
+        let hasServer = accounts.contains { !$0.kind.isLibrary }
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .center, spacing: 10) {
                 Text("媒体服务器").font(.title2.weight(.bold)).foregroundStyle(Theme.onBackground)
@@ -333,8 +342,8 @@ struct ServersSettings: View {
                         Label("检查连接", systemImage: "arrow.clockwise")
                     }
                 }
-                .disabled(checking || accounts.isEmpty)
-                Button("添加服务器…") { adding = true }
+                .disabled(checking || !hasServer)
+                Button("添加…") { adding = true }
                     .buttonStyle(SettingsAccentButtonStyle())
             }
 
@@ -344,20 +353,20 @@ struct ServersSettings: View {
                         Image(systemName: "server.rack")
                             .font(.system(size: 26))
                             .foregroundStyle(Theme.tertiaryText)
-                        Text("还没有添加媒体服务器")
+                        Text("还没有添加服务器或文件夹")
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(Theme.secondaryText)
-                        Button("添加服务器…") { adding = true }
+                        Button("添加…") { adding = true }
                             .buttonStyle(SettingsAccentButtonStyle(compact: true))
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 32)
                 }
             } else {
-                SettingsSection("已登录的服务器") {
+                SettingsSection("已添加") {
                     ForEach(Array(accounts.enumerated()), id: \.element.id) { idx, a in
                         if idx > 0 { ArohaHairline() }
-                        serverRow(a, index: idx, total: accounts.count)
+                        if a.kind.isLibrary { libraryRow(a, index: idx, total: accounts.count) } else { serverRow(a, index: idx, total: accounts.count) }
                     }
                 }
             }
@@ -368,17 +377,22 @@ struct ServersSettings: View {
                 .onDisappear { Task { await check() } }
         }
         .sheet(item: $editing) { account in
-            ServerEditorSheet(account: account) {
-                Task { await check() }
+            if account.kind.isLibrary {
+                LibraryEditSheet(account: account)
+            } else {
+                ServerEditorSheet(account: account) {
+                    Task { await check() }
+                }
             }
         }
+        .sheet(item: $matching) { LibraryMatchSheet(account: $0.account, isOpen: $0.isOpen) }
         .confirmationDialog(
             "移除「\(removing?.effectiveName ?? "")」？",
             isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })
         ) {
             Button("移除", role: .destructive) {
                 if let r = removing {
-                    ServerManager.shared.remove(r.id)
+                    if r.kind.isLibrary { LibraryCenter.shared.remove(r.id) } else { ServerManager.shared.remove(r.id) }
                     MediaCache.shared.remove(prefix: "\(r.id)/")
                     Task { await LibraryStore.shared.load(force: true) }
                     AppState.shared.refresh()
@@ -386,8 +400,17 @@ struct ServersSettings: View {
                 removing = nil
             }
         } message: {
-            Text("将退出登录并删除本机保存的令牌与密码。")
+            Text(removing?.kind.isLibrary == true ? "文件不会删除。" : "将退出登录并删除本机保存的令牌与密码。")
         }
+    }
+
+    private func libraryRow(_ a: ServerAccount, index: Int, total: Int) -> some View {
+        let state = LibraryCenter.shared.state(a.id)
+        return LibrarySourceRow(
+            account: a, state: state, edit: { editing = a }, remove: { removing = a },
+            scan: { if state.activity == nil { LibraryCenter.shared.scan(a.id) } else { LibraryCenter.shared.stop(a.id) } },
+            match: { matching = Matching(account: a, isOpen: $0) }
+        ) { orderButtons(index: index, total: total) }
     }
 
     private func serverRow(_ a: ServerAccount, index: Int, total: Int) -> some View {
@@ -421,33 +444,7 @@ struct ServersSettings: View {
 
             reachLabel(a.id)
 
-            if total > 1 {
-                HStack(spacing: 2) {
-                    Button {
-                        ServerManager.shared.move(fromOffsets: IndexSet(integer: index), toOffset: index - 1)
-                    } label: {
-                        Image(systemName: "chevron.up").font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(index == 0 ? Theme.tertiaryText.opacity(0.35) : Theme.tertiaryText)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(index == 0)
-                    .help("上移")
-
-                    Button {
-                        ServerManager.shared.move(fromOffsets: IndexSet(integer: index), toOffset: index + 2)
-                    } label: {
-                        Image(systemName: "chevron.down").font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(index == total - 1 ? Theme.tertiaryText.opacity(0.35) : Theme.tertiaryText)
-                            .frame(width: 22, height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(index == total - 1)
-                    .help("下移")
-                }
-            }
+            orderButtons(index: index, total: total)
 
             Button("编辑") { editing = a }
                 .controlSize(.small)
@@ -456,6 +453,32 @@ struct ServersSettings: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
+    }
+
+    @ViewBuilder
+    private func orderButtons(index: Int, total: Int) -> some View {
+        if total > 1 {
+            HStack(spacing: 2) {
+                orderButton("chevron.up", "上移", isEnd: index == 0) {
+                    ServerManager.shared.move(fromOffsets: IndexSet(integer: index), toOffset: index - 1)
+                }
+                orderButton("chevron.down", "下移", isEnd: index == total - 1) {
+                    ServerManager.shared.move(fromOffsets: IndexSet(integer: index), toOffset: index + 2)
+                }
+            }
+        }
+    }
+
+    private func orderButton(_ symbol: String, _ help: String, isEnd: Bool, _ move: @escaping () -> Void) -> some View {
+        Button(action: move) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .medium))
+                .foregroundStyle(isEnd ? Theme.tertiaryText.opacity(0.35) : Theme.tertiaryText)
+                .frame(width: 22, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isEnd)
+        .help(help)
     }
 
     @ViewBuilder
@@ -481,7 +504,7 @@ struct ServersSettings: View {
         defer { checking = false }
         status = [:]
         await withTaskGroup(of: (String, Bool).self) { g in
-            for a in ServerManager.shared.accounts {
+            for a in ServerManager.shared.accounts where !a.kind.isLibrary {
                 let client = ServerManager.shared.client(a.id)
                 g.addTask {
                     guard let client else { return (a.id, false) }

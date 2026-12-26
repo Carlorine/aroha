@@ -267,7 +267,7 @@ struct SidebarView: View {
         let visibleLibs = store.orderedLibraries(of: account.id, includeHidden: false)
         let allLibs = store.orderedLibraries(of: account.id, includeHidden: true)
         let hiddenCount = store.hiddenCount(of: account.id)
-        let isUnreachable = ServerManager.shared.unreachable.contains(account.id)
+        let isUnreachable = ServerManager.shared.unreachable.contains(account.id) || LibraryCenter.shared.state(account.id).isOffline
         let sectionTitle = accountsCount > 1 ? account.effectiveName : "媒体库"
 
         VStack(alignment: .leading, spacing: 4) {
@@ -292,7 +292,7 @@ struct SidebarView: View {
                             Text("离线")
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(Theme.tertiaryText)
-                                .help("服务器无法连接")
+                                .help("无法连接")
                         }
                     }
                     .contentShape(Rectangle())
@@ -517,7 +517,7 @@ struct SidebarView: View {
     // MARK: - Honest two-button utility footer
 
     private func footer(accounts: [ServerAccount]) -> some View {
-        let unreachableCount = accounts.filter { ServerManager.shared.unreachable.contains($0.id) }.count
+        let unreachableCount = accounts.filter { ServerManager.shared.unreachable.contains($0.id) || LibraryCenter.shared.state($0.id).isOffline }.count
 
         return HStack(spacing: 6) {
             Button {
@@ -572,10 +572,7 @@ struct SidebarView: View {
                         showServersPopover = false
                         openSettings()
                     },
-                    onRefresh: {
-                        app.refresh()
-                        Task { await LibraryStore.shared.load(force: true) }
-                    }
+                    onRefresh: { app.refreshAll() }
                 )
             }
 
@@ -758,7 +755,7 @@ private struct ServersQuickPopover: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("媒体服务器")
+                Text("服务器")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Theme.onBackground)
                 Spacer()
@@ -775,7 +772,7 @@ private struct ServersQuickPopover: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { hoveredAction = $0 ? "refresh" : (hoveredAction == "refresh" ? nil : hoveredAction) }
-                .help("刷新所有服务器")
+                .help("刷新")
             }
             .padding(.horizontal, 12)
             .padding(.top, 10)
@@ -784,7 +781,7 @@ private struct ServersQuickPopover: View {
             Rectangle().fill(Theme.divider).frame(height: 1)
 
             if accounts.isEmpty {
-                Text("尚未添加服务器")
+                Text("还没有添加")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.tertiaryText)
                     .padding(.horizontal, 12)
@@ -792,9 +789,9 @@ private struct ServersQuickPopover: View {
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(accounts) { account in
-                        let isDown = ServerManager.shared.unreachable.contains(account.id)
+                        let isDown = ServerManager.shared.unreachable.contains(account.id) || LibraryCenter.shared.state(account.id).isOffline
                         HStack(spacing: 9) {
-                            Image(systemName: "server.rack")
+                            Image(systemName: account.kind.symbol)
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(isDown ? Theme.tertiaryText : Theme.secondaryText)
                                 .frame(width: 16)
@@ -823,7 +820,7 @@ private struct ServersQuickPopover: View {
             Rectangle().fill(Theme.divider).frame(height: 1)
 
             VStack(spacing: 2) {
-                popoverButton(id: "add", title: "添加服务器…", symbol: "plus", action: onAddServer)
+                popoverButton(id: "add", title: "添加…", symbol: "plus", action: onAddServer)
                 popoverButton(id: "manage", title: "管理服务器…", symbol: "slider.horizontal.3", action: onManageServers)
             }
             .padding(6)

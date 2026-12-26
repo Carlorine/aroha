@@ -175,8 +175,13 @@ struct AppShell: View {
                 WindowChromeMetrics.shared.measure(window: w)
             }
         }
-        .task { await LibraryStore.shared.load() }
+        .task {
+            LibraryCenter.shared.refresh()
+            await LibraryStore.shared.load()
+        }
         .task(id: app.refreshTick) { if app.refreshTick > 0 { await LibraryStore.shared.load(force: true) } }
+        // A scan or a match changed what a library shows. The tick also reloads the list of libraries.
+        .onReceive(NotificationCenter.default.publisher(for: LibraryCenter.changed)) { _ in app.refresh() }
         .onChange(of: LibraryStore.shared.all.count) { applyStartPage() }
         .onAppear {
             applyStartPage()
@@ -657,7 +662,7 @@ public struct ArohaCommands: Commands {
             Button("切换边栏") { AppState.shared.toggleSidebar() }
                 .keyboardShortcut("s", modifiers: [.command, .option])
             Divider()
-            Button("刷新") { AppState.shared.refresh() }
+            Button("刷新") { AppState.shared.refreshAll() }
                 .keyboardShortcut("r", modifiers: .command)
             Button("搜索") { AppState.shared.focusSearch() }
                 .keyboardShortcut("f", modifiers: .command)

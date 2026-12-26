@@ -153,6 +153,12 @@ final class AppState {
 
     func refresh() { refreshTick &+= 1 }
 
+    /// Asked for by the user: looks for new files too. Not part of `refresh`, which follows every scan that found something.
+    func refreshAll() {
+        LibraryCenter.shared.refresh(force: true)
+        refresh()
+    }
+
     /// Focuses the sidebar search box without jumping to an empty Search page. Only libraries can be searched.
     func focusSearch() {
         guard !ServerManager.shared.accounts.isEmpty else { return }

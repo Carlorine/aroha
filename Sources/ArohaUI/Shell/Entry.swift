@@ -63,7 +63,7 @@ struct HomeWithoutServer: View {
             EmptyStateView(symbol: "play.rectangle", title: "这里还没有内容").fixedSize()
             HStack(spacing: 10) {
                 PrimaryCapsuleButton("打开视频文件", symbol: "folder") { ArohaCommands.openFile() }
-                ArohaPill("添加服务器", symbol: "plus") { AppState.shared.addingServer = true }
+                ArohaPill("添加媒体库", symbol: "plus") { AppState.shared.addingServer = true }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

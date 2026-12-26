@@ -166,10 +166,10 @@ struct WelcomeView: View {
                         .resizable().frame(width: 88, height: 88)
                     VStack(spacing: 6) {
                         Text("欢迎使用 Aroha").font(.largeTitle.weight(.bold)).foregroundStyle(Theme.onBackground)
-                        Text("连接你的 Emby、Jellyfin 或 Plex 服务器开始观看。")
+                        Text("连接媒体服务器，或添加自己的文件夹。")
                             .font(.title3).foregroundStyle(Theme.tertiaryText)
                     }
-                    SignInForm { _ in
+                    AddSourceForm {
                         Task { await LibraryStore.shared.load(force: true) }
                     }
                     .frame(width: 420)
@@ -192,13 +192,13 @@ struct AddServerSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("添加服务器").font(.title2.weight(.semibold))
+                Text("添加").font(.title2.weight(.semibold))
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(Theme.tertiaryText) }
                     .buttonStyle(.plain)
                     .keyboardShortcut(.cancelAction)
             }
-            SignInForm { _ in
+            AddSourceForm {
                 Task { await LibraryStore.shared.load(force: true) }
                 AppState.shared.refresh()
                 dismiss()

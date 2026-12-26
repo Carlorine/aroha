@@ -197,21 +197,10 @@ struct LibraryGridView: View {
             Spacer(minLength: 12)
             ArohaChip("未看", selected: model.unplayedOnly) { model.unplayedOnly.toggle() }
             ArohaChip("收藏", selected: model.favoritesOnly) { model.favoritesOnly.toggle() }
-            Menu {
-                Button { model.genre = nil } label: { if model.genre == nil { Label("全部类型", systemImage: "checkmark") } else { Text("全部类型") } }
-                if !model.genres.isEmpty { Divider() }
-                ForEach(model.genres, id: \.self) { g in
-                    Button { model.genre = g } label: { if model.genre == g { Label(g, systemImage: "checkmark") } else { Text(g) } }
-                }
-            } label: {
-                Label(model.genre ?? "类型", systemImage: "line.3.horizontal.decrease")
-            }
-            .menuStyle(.button)
-            .fixedSize()
-            .disabled(model.genres.isEmpty && model.genre == nil)
+            if !isOwn { genreMenu }
             Menu {
                 Picker("排序", selection: Binding(get: { model.sort }, set: { model.sort = $0 })) {
-                    ForEach([SortField.title, .dateAdded, .premiereDate, .communityRating, .runtime, .random], id: \.self) {
+                    ForEach(isOwn ? Self.ownSorts : Self.sorts, id: \.self) {
                         Text($0.label).tag($0)
                     }
                 }
@@ -228,6 +217,26 @@ struct LibraryGridView: View {
             .menuStyle(.button)
             .fixedSize()
         }
+    }
+
+    private static let sorts: [SortField] = [.title, .dateAdded, .premiereDate, .communityRating, .runtime, .random]
+    /// Files have no rating, and their length is only known once they were played.
+    private static let ownSorts: [SortField] = [.title, .dateAdded, .premiereDate, .random]
+    private var isOwn: Bool { ServerManager.shared.isLibrary(model.library.serverId) }
+
+    private var genreMenu: some View {
+        Menu {
+            Button { model.genre = nil } label: { if model.genre == nil { Label("全部类型", systemImage: "checkmark") } else { Text("全部类型") } }
+            if !model.genres.isEmpty { Divider() }
+            ForEach(model.genres, id: \.self) { g in
+                Button { model.genre = g } label: { if model.genre == g { Label(g, systemImage: "checkmark") } else { Text(g) } }
+            }
+        } label: {
+            Label(model.genre ?? "类型", systemImage: "line.3.horizontal.decrease")
+        }
+        .menuStyle(.button)
+        .fixedSize()
+        .disabled(model.genres.isEmpty && model.genre == nil)
     }
 }
 

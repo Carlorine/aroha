@@ -89,7 +89,7 @@ struct SearchView: View {
         let q = app.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         Group {
             if q.isEmpty {
-                EmptyStateView(symbol: "magnifyingglass", title: "搜索所有服务器", detail: "输入片名、演员或歌曲 · ⌘K")
+                EmptyStateView(symbol: "magnifyingglass", title: "搜索媒体库", detail: "输入片名、演员或歌曲 · ⌘K")
             } else if model.groups.isEmpty && (model.searching || model.term != q) {
                 LoadingStateView("正在搜索…")
             } else if model.groups.isEmpty {
