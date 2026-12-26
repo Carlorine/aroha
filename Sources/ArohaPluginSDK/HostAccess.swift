@@ -8,7 +8,7 @@ import ArohaCore
 enum HostAccess {
     // MARK: Manifest
 
-    /// Format of `hosts`, `access`, `service`, `platforms` and `minAppVersion`.
+    /// Format of `hosts`, `access`, `service`, `ai`, `platforms` and `minAppVersion`.
     static func valid(_ m: PluginManifest) -> Bool {
         if let hosts = m.hosts {
             guard hosts.count <= 16, Set(hosts).count == hosts.count,
@@ -18,6 +18,9 @@ enum HostAccess {
             guard access.count <= 16, Set(access).count == access.count, access.allSatisfy({ matches($0, "[a-z]{2,16}") }) else { return false }
         }
         if let service = m.service, !matches(service, "[a-z][a-z0-9-]{1,31}") { return false }
+        if let ai = m.ai {
+            guard (1...8).contains(ai.count), Set(ai).count == ai.count, ai.allSatisfy({ matches($0, "[a-z]{2,16}") }) else { return false }
+        }
         if let platforms = m.platforms {
             guard !platforms.isEmpty, platforms.count <= 16, Set(platforms).count == platforms.count,
                   platforms.allSatisfy({ matches($0, "[a-z]{2,16}") }) else { return false }

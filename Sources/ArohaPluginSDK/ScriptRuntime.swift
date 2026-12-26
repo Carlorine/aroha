@@ -35,6 +35,8 @@ import ArohaPlayer
 //   aroha.history.summary({from, to})               → Promise<{minutes, episodes, days, …}>, `access`: history
 //   aroha.service.status() / .call(name, {query, body, timeout}) / .files()      the program in the manifest's `service`
 //   aroha.service.install() / .connect() / .restart() / .openFolder() / .play({path, subject, title, season, episode})
+//   aroha.ai.status() / .chat({messages, json, …}) / .transcribe({from, length, language, prompt}) / .cancel()
+//                                                   the AI service in the settings, for official modules with `ai`
 //   aroha.open({subject, url}) / aroha.share(card)  like the line above: once per click on the page, within 1 s; the
 //                                                   script learns nothing
 //   setTimeout(fn, ms) / clearTimeout(id)
@@ -119,6 +121,9 @@ final class ScriptPlugin: ArohaPlugin {
     /// `PluginHost.allowsService`, as it was when this instance was made.
     let usesService: Bool
     private var isUsingService = false
+    /// `PluginHost.allowsAI`, likewise.
+    private let usesAI: Bool
+    private(set) var ai: ScriptAI?
     /// Where the works of the last summaries are.
     private var workPlaces: [String: [WorkPlace]] = [:]
     private(set) lazy var artwork = ScriptArtwork(site: { [weak self] in await self?.picture($0) },
@@ -143,9 +148,10 @@ final class ScriptPlugin: ArohaPlugin {
         "video-aspect-override", "video-zoom", "video-rotate",
     ]
 
-    init(manifest: PluginManifest, folder: URL, resolver: HostResolver = .system, protocols: [AnyClass] = [], usesService: Bool = false) {
+    init(manifest: PluginManifest, folder: URL, resolver: HostResolver = .system, protocols: [AnyClass] = [], usesService: Bool = false,
+         usesAI: Bool = false) {
         self.manifest = manifest; self.folder = folder; self.resolver = resolver; self.protocols = protocols
-        self.usesService = usesService
+        self.usesService = usesService; self.usesAI = usesAI
     }
 
     private var tag: String { "script.\(manifest.id)" }
@@ -179,6 +185,7 @@ final class ScriptPlugin: ArohaPlugin {
             }
         }
         jsContext = js
+        if usesAI { ai = ScriptAI(context.host.ai, uses: manifest.ai ?? []) }
         installAPI(js)
         let main = folder.appendingPathComponent("main.js")
         guard let source = try? String(contentsOf: main, encoding: .utf8) else {
@@ -205,6 +212,8 @@ final class ScriptPlugin: ArohaPlugin {
             isUsingService = false
             context?.host.useService(manifest.id, false)
         }
+        ai?.close()
+        ai = nil
         pages.forEach { $0.close() }
         pages = []
         artwork.close()
@@ -448,11 +457,12 @@ final class ScriptPlugin: ArohaPlugin {
         }
         def("share", share)
         installService(def)
+        installAI(def)
 
         let manifestObject: Any = (try? JSONSerialization.jsonObject(with: JSONEncoder().encode(manifest))) ?? [:]
         // The built-ins are kept in constants: a script may replace the globals later.
         let prelude = """
-        (function (native, manifest, version, capabilities, partTypes, noService) {
+        (function (native, manifest, version, capabilities, partTypes, noService, noAI) {
           const { String, Number, Array, Object, Promise, Error, TypeError, Set } = globalThis;
           const { stringify, parse } = JSON;
           const isFunction = (f) => typeof f === "function";
@@ -597,6 +607,16 @@ final class ScriptPlugin: ArohaPlugin {
                 native.servicePlay(json);
               },
             },
+            ai: {
+              status: () => {
+                const status = native.aiStatus();
+                if (status == null) throw new Error(noAI);
+                return parse(status);
+              },
+              chat: (options) => asked((ok, no) => native.aiAsk("chat", stringify(options || {}), ok, no)),
+              transcribe: (options) => asked((ok, no) => native.aiAsk("transcribe", stringify(options || {}), ok, no)),
+              cancel: () => native.aiCancel(),
+            },
             // The script learns nothing from these two, not even that they failed.
             open: (target) => {
               let from = 0, to = null;
@@ -617,7 +637,7 @@ final class ScriptPlugin: ArohaPlugin {
         })
         """
         js.evaluateScript(prelude)?.call(withArguments: [native, manifestObject, ScriptPlugins.apiVersion, ScriptPlugins.capabilities, PagePart.types,
-                                                         noService])
+                                                         noService, noAI])
     }
 
     private func addFilter(id: String?, title: String?, note: String?, shader: String?) {

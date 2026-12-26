@@ -130,6 +130,7 @@ node aroha/Tools/build-catalog.mjs --module 你的模块文件夹
 | `hosts` | 否 | 要访问的网站，见下文。不写就不能联网 |
 | `access` | 否 | 要读取的记录，见下文。不写就读不到 |
 | `service` | 否 | 要用到的程序，见下文。只给官方模块 `aroha.anirss` 用 |
+| `ai` | 否 | 要用的 AI 服务，见下文。只给官方模块用 |
 | `platforms` | 否 | 只支持部分平台时才写：`macos` `ios` `android` `windows` `linux` |
 | `minAppVersion` | 否 | 需要的最低 Aroha 版本，如 `2.1.0` |
 | `author` | 否 | 作者名，最多 100 个字符。非官方区显示仓库所有者 |
@@ -179,6 +180,12 @@ open -a Aroha --args --allow-local-services
 
 卸载联调用的模块，会把装好的程序一起删掉，订阅和番剧留下。
 
+### ai
+
+用用户在「设置 → AI 服务」里填的服务来翻译或识别语音，用法见[脚本接口](SCRIPT_API.md#ai-服务)。写 `["chat"]`、`["transcribe"]` 或两个都写，并且同时在 `requires` 里写 `"ai"`，只写一处通不过检查。
+
+**只有从「发现」安装的官方模块能用**，因为调用会花用户的钱。第一次安装前会显示「你在设置里填的 AI 服务，可能产生费用」。联调方法和 `service` 一样。
+
 ### config
 
 最多 48 项，应用会自动生成设置界面。
@@ -201,7 +208,7 @@ open -a Aroha --args --allow-local-services
 
 合并后随官网发布，以后每次更新也走这个流程。
 
-Aroha 2.0.4 到 2.0.8 仍会读取官方目录，但不认识 `hosts`、`access`、`service`、`platforms` 和 `minAppVersion`。官方模块不能靠这五个字段挡住旧版。`requires` 可以：写上旧版没有的能力，如 `pages`，旧版就装不了。
+Aroha 2.0.4 到 2.0.8 仍会读取官方目录，但不认识 `hosts`、`access`、`service`、`ai`、`platforms` 和 `minAppVersion`。官方模块不能靠这几个字段挡住旧版。`requires` 可以：写上旧版没有的能力，如 `pages`，旧版就装不了。
 
 ## 分享
 

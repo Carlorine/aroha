@@ -24,6 +24,8 @@ public struct PluginManifest: Codable, Sendable, Hashable, Identifiable {
     public var access: [String]?
     /// A program the app installs and runs for the module: `ani-rss`. Who gets it: `PluginHost.allowsService`.
     public var service: String?
+    /// What the module asks of the AI service in the settings: `chat`, `transcribe`. Who gets it: `PluginHost.allowsAI`.
+    public var ai: [String]?
     /// Platforms and lowest app version the module runs on. Missing means any.
     public var platforms: [String]?
     public var minAppVersion: String?

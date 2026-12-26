@@ -40,7 +40,8 @@ struct CatalogReceipt: Codable, Hashable, Sendable {
     let catalogSource: CatalogSource?
 }
 
-/// What the user has to agree to before an unofficial module is installed for the first time. Updates never ask.
+/// What the user has to agree to before an unofficial module, or one that costs money, is installed for the first time.
+/// Updates never ask.
 public struct InstallConsent: Identifiable, Hashable, Sendable {
     public let plugin: CatalogPlugin
     public var id: String { plugin.id }
@@ -276,7 +277,7 @@ public final class PluginCatalog {
 
     /// nil: installs with one click.
     public func consent(for plugin: CatalogPlugin) -> InstallConsent? {
-        plugin.source != nil && host.manifest(plugin.id) == nil ? InstallConsent(plugin: plugin) : nil
+        (plugin.source != nil || plugin.manifest.ai != nil) && host.manifest(plugin.id) == nil ? InstallConsent(plugin: plugin) : nil
     }
 
     private func destination(_ plugin: CatalogPlugin) -> URL {

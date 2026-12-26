@@ -29,6 +29,9 @@ for (const access of [[], ["library"], ["history"]]) assert.deepEqual(manifestEr
 const serviced = { ...good, id: "aroha.anirss", requires: ["pages", "service"], service: "ani-rss" };
 assert.deepEqual(manifestErrors(serviced), []);
 assert.equal(cleanManifest(serviced).service, "ani-rss");
+const paid = { ...good, id: "aroha.translate", requires: ["settings", "playback", "subtitles", "danmaku", "cache", "ai"], ai: ["chat"] };
+for (const ai of [["chat"], ["transcribe"], ["chat", "transcribe"]]) assert.deepEqual(manifestErrors({ ...paid, ai }), []);
+assert.deepEqual(cleanManifest(paid).ai, ["chat"]);
 
 const field = extra => ({ config: [{ key: "x", title: "X", type: "text", ...extra }], hosts: [] });
 const bad = {
@@ -43,6 +46,8 @@ const bad = {
   "service": [...["ANI-RSS", "", null, 1, ["ani-rss"], {}, "toString", "sh"].map(service => ({ service, requires: ["service"] })),
     { service: "ani-rss" }, { service: "ani-rss", requires: undefined }, { requires: ["pages", "service"] }]
     .map(change => ({ id: "aroha.anirss", ...change })).concat({ service: "ani-rss", requires: ["pages", "service"] }),
+  "ai": [...["chat", [], null, {}, [1], ["Chat"], ["toString"], ["chat", "chat"]].map(ai => ({ ai, requires: ["ai"] })),
+    { ai: ["chat"] }, { ai: ["chat"], requires: undefined }, { requires: ["ai"] }],
   "text": [{ name: "  " }, { name: "名".repeat(81) }, { name: "a\u202eb" }, { name: "a\nb" }, { name: "\ud800" }, { summary: "s".repeat(1001) },
     { category: "c".repeat(33) }, { author: "a".repeat(101) }],
   "look": [{ symbol: "a b" }, { tint: "red" }],
@@ -86,6 +91,7 @@ assert.equal(JSON.stringify(cleanManifest(odd)), JSON.stringify(good));
 assert.equal(communityErrors({ id: "aroha.x" }).length + communityErrors({ id: "example.x" }).length, 2);
 assert.deepEqual(communityErrors({ id: "arohafan.x" }), []);
 for (const part of [{ service: "ani-rss" }, { requires: ["service"] }]) assert.match(communityErrors({ id: "mira.subs", ...part }).join(), /官方/);
+for (const part of [{ ai: ["chat"] }, { requires: ["ai"] }]) assert.match(communityErrors({ id: "mira.subs", ...part }).join(), /ai 只给官方模块/);
 
 assert.deepEqual(scriptErrors(Buffer.from("throw new Error('must not run')")), []);
 for (const source of ["", " \n", "let = ;", "a\0b", "x".repeat(1048577)]) assert.equal(scriptErrors(Buffer.from(source)).length, 1);

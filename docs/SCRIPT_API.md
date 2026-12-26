@@ -14,11 +14,11 @@
 | `platforms` | 适用平台：`macos` `ios` `android` `windows` `linux`，省略表示不限 |
 | `minAppVersion` | 最低 Aroha 版本，省略表示不限 |
 
-能力名：`settings` `fetch` `playback` `menu` `overlay.text` `tracks` `markers` `mpv` `video.filters` `pages` `service`。
+能力名：`settings` `fetch` `playback` `menu` `overlay.text` `tracks` `markers` `mpv` `video.filters` `pages` `service` `ai`。
 
 可有可无的能力在脚本里判断：`aroha.capabilities.includes("markers")`。接口版本是 `aroha.apiVersion`，清单内容是 `aroha.manifest`。
 
-`requires` 只说明兼容性，不授予权限。能访问哪些网站只看 `hosts`，能读到哪些记录只看 `access`，能用哪个程序只看 `service`。
+`requires` 只说明兼容性，不授予权限。能访问哪些网站只看 `hosts`，能读到哪些记录只看 `access`，能用哪个程序只看 `service`，能不能用 AI 服务只看 `ai`。
 
 ## 联网
 
@@ -529,6 +529,91 @@ const files = await aroha.service.files();   // [{ path: "番名/Season 1/[字�
 4. 模块停用后，还没回来的结果直接丢弃。更新模块不重启程序。
 5. 程序和模块一起卸载，用户的订阅和番剧留下。
 6. 能不能用只看安装时宿主自己记下的来源。文件夹里写的编号和来源都不算数，不许用的模块被停用或卸载时，也不能动到程序。
+
+## AI 服务
+
+需要能力 `ai`，只给从「发现」安装的官方模块用，因为调用会花用户的钱。地址、密钥和模型由用户在「设置 → AI 服务」里填一次，所有模块共用，脚本拿不到。
+
+```json
+"requires": ["ai"],
+"ai": ["chat", "transcribe"]
+```
+
+| `ai` | 能做什么 |
+|---|---|
+| `chat` | 向对话模型提问，用来翻译 |
+| `transcribe` | 识别正在播放的影片里说了什么 |
+
+只写用到的。没声明或不许用时，`status()` 会抛错，其他调用的 Promise 失败。
+
+### 填好了没有
+
+```js
+const { chat, transcribe } = aroha.ai.status();   // 填好了是 true
+```
+
+直接返回，不是 Promise。只说明填没填好，不保证能连上。
+
+### 对话
+
+```js
+const { text, finish } = await aroha.ai.chat({
+  messages: [{ role: "system", content: "…" }, { role: "user", content: "…" }],
+  json: true,
+});
+```
+
+| 字段 | 说明 |
+|---|---|
+| `messages` | 必填，1–100 条。`role` 是 `system` `user` `assistant` |
+| `json` | 要求只回答一个 JSON 对象。宿主会打开模型的 JSON 模式，消息里没提到 JSON 时再补一句要求。模型不支持这个模式时，宿主去掉它重问一次。所以不保证回答一定是合格的 JSON，解析时要接住错误 |
+| `temperature` | 0–2。省略就不发送 |
+| `timeout` | 秒，5–600，默认 120 |
+
+`finish` 是 `stop`，回答被截断时是 `length`，也可能是服务给的其他值。全部内容最多 1 MB。服务不肯处理某段内容时，错误里有「没有接受这段内容」。
+
+### 识别语音
+
+```js
+let from = 0;
+for (;;) {
+  const r = await aroha.ai.transcribe({ from, length: 300, language: "ja" });
+  use(r.segments);
+  if (r.done) break;
+  from = r.to;
+}
+```
+
+| 参数 | 说明 |
+|---|---|
+| `from` | 必填，从影片的第几秒开始 |
+| `length` | 最多识别多少秒，10–600，默认 300 |
+| `language` | 语言代码，如 `ja`。省略时由模型判断 |
+| `prompt` | 上文，帮模型接上语气和人名，只用最后 600 字 |
+
+| 返回 | 含义 |
+|---|---|
+| `from` `to` | 这次实际识别的范围。`to` 落在声音最小的地方，下一次从这里开始 |
+| `done` | 声音到头了 |
+| `silent` | 这一段没有声音，没有上传 |
+| `track` | 用的是哪条音轨，没有名字和语言时是 `""` |
+| `segments` | 每句的 `start` `end` `text`，时间是影片里的秒数。`quiet` 表示这句落在几乎没有声音的地方，`noSpeech` 是模型认为没人说话的可能性，0–1，没给就是 `null`。`quiet` 是 `true`、`noSpeech` 又高的，多半是模型编出来的 |
+
+只对正在播放的影片有效。音轨由宿主选：先找标明台词或人声的，再用正在听的，再用默认的。有别的音轨时不用评论音轨。
+
+### 取消
+
+`aroha.ai.cancel()` 取消本模块所有进行中的请求，它们的 Promise 失败，错误是 `已取消`。换片时宿主也会这样取消。
+
+### 宿主必须做到
+
+1. 不把地址、密钥和模型名交给脚本，错误里也不能有。密钥不写进日志、普通设置和设置导出。
+2. 能不能用只看安装时宿主自己记下的来源，和 [`service`](#下载番剧的程序) 一样。
+3. 不带着密钥跳转到别的主机。
+4. 错误是一句给用户看的话。遇到 429 和 5xx 时再试两次，额度用完就不再试。
+5. 识别用的声音由宿主另开一个连接读取，用到哪读到哪，不提前下载整部影片。播放器缓冲不够时先让播放器读。媒体服务器不能因此多记一次播放。
+6. 时间要和播放器显示的一致，算上影片和音轨各自的起始时间。
+7. 每次上传不超过 25 MB。模型不返回时间时，直接说明要换哪一类模型。
 
 ## 外挂字幕
 

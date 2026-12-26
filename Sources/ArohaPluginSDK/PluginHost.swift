@@ -191,6 +191,10 @@ public final class PluginHost {
     /// Sites besides `hosts` that the service may be sent to. Only a check has any, for a feed on this Mac.
     @ObservationIgnored let feeds: Set<Origin>
     @ObservationIgnored private let allowsLocalServices: Bool
+    /// The AI service from the settings, another one in a check.
+    @ObservationIgnored let ai: AIService
+    /// Where `aroha.cache` keeps its folders.
+    @ObservationIgnored let caches: URL
 
     /// For developing a module with a `service` from a local folder. A release does so only when it was started with this
     /// argument. Read from the process itself: `UserDefaults` sees arguments too, but scripts and settings can write there.
@@ -205,9 +209,10 @@ public final class PluginHost {
     init(startMarker: URL = ArohaPaths.plugins.appendingPathComponent("starting"), resolver: HostResolver = .system,
          protocols: [AnyClass] = [], openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
          service: @escaping @MainActor () -> AniRssService = { .shared }, feeds: Set<Origin> = [],
-         allowsLocalServices: Bool = PluginHost.isDevelopment) {
+         allowsLocalServices: Bool = PluginHost.isDevelopment, ai: AIService = .shared,
+         caches: URL = ArohaPaths.caches.appendingPathComponent("Modules", isDirectory: true)) {
         self.startMarker = startMarker; self.resolver = resolver; self.protocols = protocols; self.openURL = openURL
-        makeService = service; self.feeds = feeds; self.allowsLocalServices = allowsLocalServices
+        makeService = service; self.feeds = feeds; self.allowsLocalServices = allowsLocalServices; self.ai = ai; self.caches = caches
     }
 
     /// The one place that decides whether a module gets the `service` it names: only the official one, as it came from the
@@ -216,6 +221,12 @@ public final class PluginHost {
         guard let service = manifest.service, let owner = ScriptPlugins.services[service] else { return false }
         guard let receipt else { return allowsLocalServices }
         return receipt.catalogSource == nil && manifest.id == owner
+    }
+
+    /// Likewise for `ai`, which costs the user money: any official module that names it.
+    func allowsAI(_ manifest: PluginManifest, _ receipt: CatalogReceipt?) -> Bool {
+        guard manifest.ai?.isEmpty == false else { return false }
+        return receipt.map { $0.catalogSource == nil } ?? allowsLocalServices
     }
 
     /// Does this installed module get its `service`?
@@ -241,7 +252,7 @@ public final class PluginHost {
     func registerScript(_ manifest: PluginManifest, at folder: URL, receipt: CatalogReceipt?) {
         let entry = Entry(manifest: manifest, folder: folder, receipt: receipt, make: { [resolver, protocols, unowned self] in
             ScriptPlugin(manifest: manifest, folder: folder, resolver: resolver, protocols: protocols,
-                         usesService: allowsService(manifest, receipt))
+                         usesService: allowsService(manifest, receipt), usesAI: allowsAI(manifest, receipt))
         }, config: nil)
         // An update stays where the module was in the list.
         if let index = entries.firstIndex(where: { $0.id == manifest.id }) { entries[index] = entry } else { entries.append(entry) }
@@ -414,7 +425,7 @@ public final class PluginHost {
         registerScript(manifest, at: folder, receipt: receipt)
         if enabled {
             let plugin = ScriptPlugin(manifest: manifest, folder: folder, resolver: resolver, protocols: protocols,
-                                      usesService: allowsService(manifest, receipt))
+                                      usesService: allowsService(manifest, receipt), usesAI: allowsAI(manifest, receipt))
             let context = PluginContext(pluginId: id, host: self)
             start(plugin, context)
             guard plugin.jsContext != nil, plugin.lastError == nil else {

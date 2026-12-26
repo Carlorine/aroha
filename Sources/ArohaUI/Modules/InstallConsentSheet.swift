@@ -2,7 +2,7 @@ import SwiftUI
 import ArohaDesign
 import ArohaPluginSDK
 
-/// Asked before an unofficial module is installed.
+/// Asked before an unofficial module, or one that uses the AI service, is installed.
 struct InstallConsentSheet: View {
     let consent: InstallConsent
     let confirm: () -> Void
@@ -25,9 +25,16 @@ struct InstallConsentSheet: View {
                     }
                     ArohaHairline()
                 }
-                row("可访问") {
-                    let hosts = manifest.hosts ?? []
-                    list(hosts.isEmpty ? ["不联网"] : manifest.hostLabels(hosts))
+                // What goes to the AI service leaves this Mac too.
+                if manifest.ai == nil || manifest.hosts?.isEmpty == false {
+                    row("可访问") {
+                        let hosts = manifest.hosts ?? []
+                        list(hosts.isEmpty ? ["不联网"] : manifest.hostLabels(hosts))
+                    }
+                    if manifest.ai != nil { ArohaHairline() }
+                }
+                if manifest.ai != nil {
+                    row("会使用") { list(["你在设置里填的 AI 服务，可能产生费用"]) }
                 }
                 if let access = manifest.access, !access.isEmpty {
                     ArohaHairline()
