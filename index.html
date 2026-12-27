@@ -656,6 +656,31 @@
       border-color: transparent;
     }
 
+    .platform-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .platform-item {
+      padding: 16px 18px;
+      background: var(--surface);
+      border-radius: 12px;
+      box-shadow: var(--card-shadow);
+    }
+
+    .roadmap-head {
+      margin-top: 40px;
+    }
+
+    .roadmap-subtitle {
+      margin: 0 0 6px;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+
     .roadmap-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1008,6 +1033,14 @@
         grid-template-columns: 1fr;
       }
 
+      .platform-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .platform-item:first-child {
+        grid-column: 1 / -1;
+      }
+
       .install-grid {
         grid-template-columns: 1fr;
       }
@@ -1123,8 +1156,9 @@
         <div class="pill-strip" aria-label="支持的平台">
           <span class="spec-pill">macOS · <span data-mac-version>已可用</span></span>
           <span class="spec-pill">iPhone、iPad · 计划中</span>
-          <span class="spec-pill">Windows · 计划中</span>
           <span class="spec-pill">Android · 计划中</span>
+          <span class="spec-pill">Windows · 计划中</span>
+          <span class="spec-pill">Linux · 计划中</span>
         </div>
         <img class="hero-shot" src="docs/screenshots/home.webp" width="2430" height="1460" alt="Aroha 首页：继续观看、追番进度和媒体库最新内容">
       </div>
@@ -1300,7 +1334,37 @@
           <div>
             <div class="section-eyebrow">Roadmap</div>
             <h2 class="section-title">开发路线</h2>
-            <p class="section-desc">以下功能还在规划中，顺序不分先后。已可安装的扩展见<a class="inline-link" href="#module-center">模块中心</a>。</p>
+            <p class="section-desc">每个平台都会有 Aroha 官方版本。先做好 macOS 版，再做 iPhone、iPad、Android 和 Windows 版，最后是 Linux 版。想一起开发，欢迎看<a class="inline-link" href="https://github.com/asashiki/aroha/blob/main/CONTRIBUTING.md#开发其他平台" target="_blank" rel="noopener noreferrer">参与指南 ↗</a>。</p>
+          </div>
+        </div>
+
+        <div class="platform-grid">
+          <div class="platform-item">
+            <h3 class="roadmap-name">macOS</h3>
+            <p class="roadmap-desc">已发布</p>
+          </div>
+          <div class="platform-item">
+            <h3 class="roadmap-name">iPhone、iPad</h3>
+            <p class="roadmap-desc">计划中</p>
+          </div>
+          <div class="platform-item">
+            <h3 class="roadmap-name">Android</h3>
+            <p class="roadmap-desc">计划中</p>
+          </div>
+          <div class="platform-item">
+            <h3 class="roadmap-name">Windows</h3>
+            <p class="roadmap-desc">计划中</p>
+          </div>
+          <div class="platform-item">
+            <h3 class="roadmap-name">Linux</h3>
+            <p class="roadmap-desc">计划中</p>
+          </div>
+        </div>
+
+        <div class="section-head roadmap-head">
+          <div>
+            <h3 class="roadmap-subtitle">计划中的功能</h3>
+            <p class="section-desc">顺序不分先后。已可安装的扩展见<a class="inline-link" href="#module-center">模块中心</a>。</p>
           </div>
           <div class="filter-bar" role="group" aria-label="按分类筛选模块">
             <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">全部 23</button>
@@ -1529,7 +1593,7 @@
           <div>
             <div class="section-eyebrow">Download &amp; Build</div>
             <h2 class="section-title">下载</h2>
-            <p class="section-desc">macOS 版需要 Apple 芯片和 macOS 14 或更新版本。iPhone、iPad、Windows 和 Android 版在计划中。</p>
+            <p class="section-desc">macOS 版需要 Apple 芯片和 macOS 14 或更新版本。iPhone、iPad、Android、Windows 和 Linux 版在计划中，见<a class="inline-link" href="#roadmap">开发路线</a>。</p>
           </div>
         </div>
 

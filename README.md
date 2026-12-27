@@ -8,6 +8,8 @@
 
 本地视频和媒体库，打开就能看。弹幕、追番、超分补帧、一起看，想用哪个开哪个。
 
+目前有 macOS 版。iPhone、iPad、Android、Windows 和 Linux 都会有官方版本，正在计划中。
+
 [**下载**](https://github.com/asashiki/aroha/releases/latest) ·
 [官网](https://aroha.win) ·
 [宣传片](https://aroha.win/videos/aroha.mp4) ·
@@ -41,8 +43,11 @@
 | --- | --- |
 | **macOS** | [下载最新版](https://github.com/asashiki/aroha/releases/latest)，需要 Apple 芯片和 macOS 14 或更新版本 |
 | iPhone、iPad | 计划中 |
-| Windows | 计划中 |
 | Android | 计划中 |
+| Windows | 计划中 |
+| Linux | 计划中 |
+
+这些版本都由 Aroha 官方开发。先做好 macOS 版，再做其他平台，Linux 版排在最后。想一起做，见[参与指南](CONTRIBUTING.md#开发其他平台)。
 
 macOS 版下载文件名以 `-macOS-arm64.dmg` 结尾的安装包，打开后把 Aroha 拖进「应用程序」。以后的新版本会自动更新，也可以在「设置 → 关于」里关掉。
 

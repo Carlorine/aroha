@@ -20,6 +20,12 @@ Tools/build.sh Debug    # 生成 .dd/Build/Products/Debug/Aroha.app
 - 界面改动请附截图，性能改动请附设备、系统版本和前后数据。
 - 版本号和更新日志由维护者在发布时统一写，PR 里不用改。
 
+## 开发其他平台
+
+iPhone、iPad、Android、Windows 和 Linux 版都会在 Aroha 项目里开发，由官方发布。想参与某个平台，请先[开一个 issue](https://github.com/asashiki/aroha/issues/new)，说说想做哪个平台、擅长哪部分，免得重复开发。
+
+各平台共用脚本模块、模块目录和数据格式，界面和视频画面可以各自实现，见[架构](docs/ARCHITECTURE.md#跨平台)。
+
 ## 开发模块
 
 模块放在你自己的仓库里，不用提交到这里。写法和发布步骤见 [docs/MODULES.md](docs/MODULES.md)。
