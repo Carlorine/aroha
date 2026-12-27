@@ -177,11 +177,12 @@ import Testing
         play(first, duration: 10)
         let module = try await Module(AIServiceTests.service(web.address))
         defer { module.close() }
-        for (index, end) in [{ self.play(second, duration: 10) }, { module.start("null"); module.plugin.ai?.cancel() }].enumerated() {
+        let ends: [@MainActor () -> Void] = [{ self.play(second, duration: 10) }, { module.start("null"); module.plugin.ai?.cancel() }]
+        for index in ends.indices {
             module.start(hello)
             for _ in 0..<300 where web.requests.count <= index { try await Task.sleep(for: .milliseconds(10)) }
             #expect(web.requests.count == index + 1)
-            end()
+            ends[index]()
             if index == 0 { #expect(try await module.answer() == "error: 已取消") }
         }
         // Still good for the next one.
