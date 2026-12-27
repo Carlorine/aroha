@@ -683,8 +683,11 @@
       display: none;
     }
 
-    button.roadmap-item {
+    button.roadmap-item:nth-child(odd) {
       grid-column: 1 / -1;
+    }
+
+    button.roadmap-item {
       width: 100%;
       border: 0;
       font: inherit;
@@ -1300,7 +1303,7 @@
             <p class="section-desc">以下功能还在规划中，顺序不分先后。已可安装的扩展见<a class="inline-link" href="#module-center">模块中心</a>。</p>
           </div>
           <div class="filter-bar" role="group" aria-label="按分类筛选模块">
-            <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">全部 22</button>
+            <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">全部 23</button>
             <button class="filter-btn" type="button" data-filter="弹幕" aria-pressed="false">弹幕</button>
             <button class="filter-btn" type="button" data-filter="字幕" aria-pressed="false">字幕</button>
             <button class="filter-btn" type="button" data-filter="追番" aria-pressed="false">追番</button>
@@ -1458,6 +1461,14 @@
             <div>
               <h3 class="roadmap-name">听歌识曲</h3>
               <p class="roadmap-desc">查出正在播放的插曲和配乐</p>
+            </div>
+            <span class="tag roadmap-cat">工具</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="工具">
+            <div>
+              <h3 class="roadmap-name">KTV</h3>
+              <p class="roadmap-desc">放 OP、ED 时显示歌词，可以关掉原唱</p>
             </div>
             <span class="tag roadmap-cat">工具</span>
           </div>
