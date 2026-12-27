@@ -115,7 +115,7 @@ macOS 上的记录在 `~/Library/Application Support/Aroha/viewing-history.sqlit
 
 ## 参与
 
-遇到问题，欢迎[提 issue](https://github.com/asashiki/aroha/issues/new?template=bug.yml)。想要新功能，[写在这里](https://github.com/asashiki/aroha/issues/new?template=feature.yml)就行，不会写代码也没关系，已经在计划里的见[官网](https://aroha.win/#roadmap)。想改代码，先看[参与指南](CONTRIBUTING.md)和[架构](docs/ARCHITECTURE.md)。
+遇到问题，欢迎[提 issue](https://github.com/asashiki/aroha/issues/new?template=bug.yml)。想要新功能，可以在[官网的开发路线](https://aroha.win/#roadmap)里留言，不用登录，也可以[在 GitHub 上提](https://github.com/asashiki/aroha/issues/new?template=feature.yml)。想改代码，先看[参与指南](CONTRIBUTING.md)和[架构](docs/ARCHITECTURE.md)。
 
 画面增强的源码在 [aroha-anime-engine](https://github.com/asashiki/aroha-anime-engine)，播放内核是 [mpv](https://mpv.io)。
 

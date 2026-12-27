@@ -683,9 +683,79 @@
       display: none;
     }
 
-    a.roadmap-item {
+    button.roadmap-item {
+      width: 100%;
+      border: 0;
+      font: inherit;
       color: inherit;
-      text-decoration: none;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .wish {
+      margin-top: 10px;
+      padding: 18px;
+      background: var(--surface);
+      border-radius: 12px;
+      box-shadow: var(--card-shadow);
+    }
+
+    .wish label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 13px;
+      font-weight: 540;
+      color: var(--text);
+    }
+
+    .wish-field {
+      display: block;
+      width: 100%;
+      margin-bottom: 14px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      color: var(--text);
+      font: inherit;
+      font-size: 14px;
+    }
+
+    .wish-field::placeholder {
+      color: var(--text-tertiary);
+    }
+
+    .wish-field:focus {
+      outline: none;
+      border-color: var(--text-tertiary);
+    }
+
+    textarea.wish-field {
+      min-height: 96px;
+      resize: vertical;
+    }
+
+    .wish-trap {
+      position: absolute;
+      left: -9999px;
+    }
+
+    .wish-end {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px 14px;
+    }
+
+    .wish-end .btn:disabled {
+      opacity: 0.5;
+      cursor: default;
+    }
+
+    .wish-note {
+      margin: 0;
+      font-size: 13px;
+      color: var(--text-secondary);
     }
 
     .roadmap-name {
@@ -1407,14 +1477,28 @@
             <span class="tag roadmap-cat">工具</span>
           </div>
 
-          <a class="roadmap-item" href="https://github.com/asashiki/aroha/issues/new?template=feature.yml" target="_blank" rel="noopener noreferrer">
+          <button class="roadmap-item" id="wishOpen" type="button" aria-expanded="false" aria-controls="wish">
             <div>
-              <h3 class="roadmap-name">想要别的功能？</h3>
-              <p class="roadmap-desc">不会写代码也没关系，说说你想要什么。需要 GitHub 账号</p>
+              <h3 class="roadmap-name">提交功能建议</h3>
+              <p class="roadmap-desc">列表里没有你想要的功能？在这里留言，不用登录</p>
             </div>
-            <span class="tag roadmap-cat">去写 ↗</span>
-          </a>
+            <span class="tag roadmap-cat">留言</span>
+          </button>
         </div>
+
+        <form class="wish" id="wish" hidden>
+          <label for="wishText">想要的功能</label>
+          <textarea class="wish-field" id="wishText" maxlength="1000" required placeholder="例如：播放时按住空格键倍速"></textarea>
+          <label for="wishContact">联系方式（选填）</label>
+          <input class="wish-field" id="wishContact" type="text" maxlength="100" autocomplete="off" placeholder="邮箱或其他，需要确认细节时使用">
+          <div class="wish-trap" aria-hidden="true">
+            <input id="wishWebsite" type="text" tabindex="-1" autocomplete="off">
+          </div>
+          <div class="wish-end">
+            <button class="btn btn-primary" id="wishSend" type="submit">发送</button>
+            <p class="wish-note" id="wishNote" role="status">留言仅开发者可见。也可以<a class="inline-link" href="https://github.com/asashiki/aroha/issues/new?template=feature.yml" target="_blank" rel="noopener noreferrer">在 GitHub 上公开讨论 ↗</a></p>
+          </div>
+        </form>
       </div>
     </section>
 
@@ -1530,6 +1614,47 @@
             var cat = item.getAttribute('data-cat');
             item.hidden = target !== 'all' && cat !== target;
           });
+        });
+      });
+
+      var wishOpen = document.getElementById('wishOpen');
+      var wish = document.getElementById('wish');
+      var wishText = document.getElementById('wishText');
+      var wishContact = document.getElementById('wishContact');
+      var wishSend = document.getElementById('wishSend');
+      var wishNote = document.getElementById('wishNote');
+      wishOpen.addEventListener('click', function () {
+        wish.hidden = !wish.hidden;
+        wishOpen.setAttribute('aria-expanded', String(!wish.hidden));
+        if (!wish.hidden) wishText.focus();
+      });
+      wish.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!wishText.value.trim()) {
+          wishNote.textContent = '请先填写想要的功能。';
+          return;
+        }
+        wishSend.disabled = true;
+        wishNote.textContent = '正在发送…';
+        fetch('https://wishes.aroha.win/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: wishText.value, contact: wishContact.value, website: document.getElementById('wishWebsite').value })
+        }).then(function (r) {
+          if (r.ok) {
+            wish.reset();
+            wishNote.textContent = '已收到，感谢你的建议。';
+          } else if (r.status === 429) {
+            wishNote.textContent = '发送过于频繁，请一分钟后再试。';
+          } else if (r.status === 503) {
+            wishNote.textContent = '今天的留言已满，请明天再试。';
+          } else {
+            wishNote.textContent = '发送失败，请稍后再试。';
+          }
+        }).catch(function () {
+          wishNote.textContent = '发送失败，请检查网络后再试。';
+        }).then(function () {
+          wishSend.disabled = false;
         });
       });
 
