@@ -218,14 +218,19 @@ final class PreInterpStore {
             try Task.checkCancellation()
             let stem = PreInterpPaths.sanitizedFileStem("\(job.key)_\(job.fps)fps")
             let key = job.key
-            let finalURL = try await PreInterpWorker.process(
-                source: source, targetFps: job.fps,
-                workDir: workDir, outputDir: PreInterpPaths.cacheDir, fileStem: stem
-            ) { [weak self] progress, stage in
+            let show: @Sendable (Double, String) -> Void = { [weak self] progress, stage in
                 Task { @MainActor [weak self] in
                     guard let self, self.activeKey == key else { return }
                     self.states[key] = .working(progress: min(1, max(0, progress)), stage: stage)
                 }
+            }
+            let film = try await PreInterpSource.file(source, in: workDir) { show($0 * 0.25, "下载片源") }
+            let finalURL = try await PreInterpWorker.process(
+                sourceURL: film, headers: [:], targetFps: job.fps,
+                workDir: workDir, outputDir: PreInterpPaths.cacheDir, fileStem: stem
+            ) { progress, stage in
+                // The worker's first quarter is the download, which is over.
+                if progress >= 0.25 { show(progress, stage) }
             }
             let size = ((try? FileManager.default.attributesOfItem(atPath: finalURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
             if let old = entries.first(where: { $0.id == job.key }), !old.fileName.isEmpty, old.fileName != finalURL.lastPathComponent {

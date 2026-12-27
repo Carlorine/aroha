@@ -194,8 +194,9 @@ import Testing
         for path in ["/Film.mkv", "/moved.mkv"] {
             let shelf = Shelf(.webdav, URL(string: web.address + path)!, account: web.address)
             let source = try await shelf.playbackSource(for: shelf.item, startPosition: nil, audioStream: nil, subtitleStream: nil)
-            let (file, _) = try await PreInterpWorker.fetchSource(source, workDir: work) { _ in }
+            let file = try await PreInterpSource.file(source, in: work) { _ in }
             #expect(try Data(contentsOf: file) == Self.film)
+            if path == "/Film.mkv" { #expect(file.lastPathComponent == "source.mkv") }
         }
         #expect(!drive.requests.isEmpty && drive.requests.allSatisfy { $0.headers["authorization"] == nil })
 
@@ -203,6 +204,18 @@ import Testing
         let file = work.appendingPathComponent("own.mkv")
         let shelf = Shelf(.folder, file, account: folder.path)
         let source = try await shelf.playbackSource(for: shelf.item, startPosition: nil, audioStream: nil, subtitleStream: nil)
-        #expect(try await PreInterpWorker.fetchSource(source, workDir: work) { _ in }.0 == file)
+        #expect(try await PreInterpSource.file(source, in: work) { _ in } == file)
+
+        // Refused, and given up: both end.
+        let closed = try await LocalWeb { _ in LocalWeb.Answer(status: 403) }, stuck = try await LocalWeb { _ in LocalWeb.Answer(body: Self.film, stalls: true) }
+        defer { closed.stop(); stuck.stop() }
+        await #expect(throws: PreInterpWorker.PipelineError.self) {
+            try await PreInterpSource.file(PlaybackSource(item: shelf.item, url: URL(string: closed.address + "/Film.mkv")!), in: work) { _ in }
+        }
+        let away = PlaybackSource(item: shelf.item, url: URL(string: stuck.address + "/Film.mkv")!)
+        let task = Task { try await PreInterpSource.file(away, in: work) { _ in } }
+        #expect(await TestRoom.until(5) { !stuck.requests.isEmpty })
+        task.cancel()
+        await #expect(throws: (any Error).self) { try await task.value }
     }
 }
