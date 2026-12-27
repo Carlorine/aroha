@@ -478,6 +478,27 @@ private struct PlayerSubtitlePopover: View {
 
 // MARK: - Speed
 
+/// An icon at normal speed, otherwise the speed itself.
+struct PlayerSpeedButton: View {
+    let model: PlayerModel
+    let chrome: PlayerChrome
+    @State private var open = false
+
+    var body: some View {
+        PlayerIconButton(symbol: "gauge.with.dots.needle.67percent",
+                         text: abs(model.speed - 1) < 0.01 ? nil : PlayerFormat.speed(model.speed),
+                         tooltip: "播放速度", active: open, suppressTooltip: open) {
+            open.toggle()
+        }
+        .playerPopover("speed", chrome: chrome, isPresented: $open) {
+            PlayerSpeedSection(model: model)
+                .padding(12)
+                .frame(width: 316)
+                .frostedPanel(cornerRadius: 16)
+        }
+    }
+}
+
 private struct PlayerSpeedSection: View {
     let model: PlayerModel
     @Namespace private var speedNS
@@ -605,7 +626,6 @@ private struct PlayerMorePopover: View {
     private var rootPage: some View {
         let overflowItems = PluginHost.shared.overflowMoreMenuItems(player: model)
         return VStack(alignment: .leading, spacing: 10) {
-            PlayerSpeedSection(model: model)
             // Video zoom / aspect segmented pills
             VStack(alignment: .leading, spacing: 6) {
                 Text("画面比例")

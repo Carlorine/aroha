@@ -194,6 +194,7 @@ struct PlayerControlBar: View {
                         PlayerSubtitleButton(model: model, chrome: chrome)
                         PlayerBarDivider()
                         PlayerModulesButton(chrome: chrome)
+                        PlayerSpeedButton(model: model, chrome: chrome)
                         PlayerMoreButton(model: model, chrome: chrome)
                         PlayerIconButton(
                             symbol: chrome.isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
@@ -287,6 +288,8 @@ extension View {
 struct PlayerIconButton: View {
     var symbol = ""
     var glyph: PlayerGlyph.Kind?
+    /// Shown instead of the icon, in a wider button.
+    var text: String?
     var tooltip: String = ""
     var shortcut: String? = nil
     var size: CGFloat = 14
@@ -301,14 +304,16 @@ struct PlayerIconButton: View {
         let _ = ThemeState.shared.accent
         Button(action: action) {
             Group {
-                if let glyph {
+                if let text {
+                    Text(text).font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize()
+                } else if let glyph {
                     PlayerGlyph(glyph)
                 } else {
                     Image(systemName: symbol).font(.system(size: size, weight: .medium))
                 }
             }
                 .foregroundStyle(active ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: dimmed && !hovering ? 0.60 : 0.90))
-                .frame(width: 28, height: 28)
+                .frame(width: text == nil ? 28 : 42, height: 28)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(active ? Theme.accentSoft : .white.opacity(hovering ? 0.12 : 0))
