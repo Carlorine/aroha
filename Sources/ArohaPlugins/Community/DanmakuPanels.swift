@@ -14,13 +14,9 @@ struct DanmakuButton: View {
         Button {
             dm.panelOpen.toggle()
         } label: {
-            Text("弹幕")
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-                .fixedSize()
+            PlayerGlyph(.danmaku)
                 .foregroundStyle(highlighted ? Theme.accent : .white.opacity(hovering ? 0.9 : 0.6))
-                .padding(.horizontal, 9)
-                .frame(height: 28)
+                .frame(width: 28, height: 28)
                 .background(
                     dm.panelOpen ? Theme.accentSoft : (hovering ? Color.white.opacity(0.10) : .clear),
                     in: RoundedRectangle(cornerRadius: 7, style: .continuous)

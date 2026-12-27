@@ -26,7 +26,7 @@ final class DanmakuPlugin: BuiltinPlugin {
         context.add(PlayerOverlay(id: "aroha.danmaku.hud", layer: .hud, interactive: true) { _ in
             DanmakuHUD()
         })
-        context.add(PlayerControl(id: "aroha.danmaku.button", order: 10, fallbackMenu: Self.menu()) { _ in
+        context.add(PlayerControl(id: "aroha.danmaku.button", title: "弹幕", symbol: "text.bubble", order: 20, isFixed: true) { _ in
             DanmakuButton()
         })
         context.add(PlayerMenuEntry(id: "aroha.danmaku.menu", placement: .both, order: 10) { _ in Self.menu() })

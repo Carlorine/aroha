@@ -31,11 +31,8 @@ final class CastPlugin: BuiltinPlugin {
         self.controller = controller
         controller.start()
 
-        context.add(PlayerControl(id: "cast.airplay", order: 90, fallbackMenu: PluginMenuItem(
-            id: "cast.airplay.menu", title: "AirPlay 声音输出…", symbol: "airplayaudio", kind: .action { CastController.openSoundSettings() }
-        )) { _ in
-            AirPlayRouteButton()
-                .frame(width: 28, height: 28)
+        context.add(PlayerControl(id: "cast.airplay", title: "隔空播放", symbol: "airplayaudio", order: 90) { _ in
+            PlayerControlLabel("隔空播放") { AirPlayRouteButton().frame(width: 28, height: 28) }
                 .help("AirPlay 音频输出")
         })
 
@@ -117,10 +114,6 @@ final class CastController {
         pairingPanel = nil
         remotePanel?.close()
         remotePanel = nil
-    }
-
-    static func openSoundSettings() {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") { NSWorkspace.shared.open(url) }
     }
 
     // MARK: Receiver

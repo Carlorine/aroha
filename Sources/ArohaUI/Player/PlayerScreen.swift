@@ -124,6 +124,9 @@ final class PlayerChrome {
     var controlsObscureSubtitles: Bool { controlsVisible && !isPositionPreviewing }
     var isFullscreen = false
     var showStats = false
+    var showsModules = false {
+        didSet { if showsModules != oldValue { setPopover("modules", showsModules) } }
+    }
     var screenshot: ScreenshotItem?
     var screenshotFlash = false
     var isEditingScreenshot = false
@@ -158,6 +161,8 @@ final class PlayerChrome {
 
     func setPopover(_ id: String, _ open: Bool) {
         if open {
+            // One panel at a time.
+            if id != "modules" { showsModules = false }
             openPopovers.insert(id)
             activity()
         } else {
@@ -219,6 +224,8 @@ final class PlayerChrome {
 
     func stop() {
         dismissScreenshot()
+        showsModules = false
+        PlayerModules.shared.drag = nil
         timer?.invalidate()
         timer = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
@@ -343,6 +350,7 @@ final class PlayerChrome {
         case 53:
             // The repeat of an escape that just closed a text field must not close the film too.
             if event.isARepeat { return true }
+            if showsModules { showsModules = false; return true }
             if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) } else { close() }
             return true
         case 36, 76:

@@ -13,9 +13,9 @@ final class TogetherPlugin: BuiltinPlugin {
     init() {}
 
     func activate(_ context: PluginContext) async {
-        context.add(PlayerControl(id: "aroha.together.button", order: 30, fallbackMenu: PluginMenuItem(
-            id: "aroha.together.menu", title: "一起看", symbol: "person.2",
-            kind: .action { TogetherRoom.shared.copyInvitation() })) { _ in TogetherControl() })
+        context.add(PlayerControl(id: "aroha.together.button", title: "一起看", symbol: "person.2.fill", order: 30) { _ in
+            TogetherControl()
+        })
         context.add(PlayerOverlay(id: "aroha.together.overlay", layer: .top, interactive: true) { _ in TogetherLayer() })
     }
 

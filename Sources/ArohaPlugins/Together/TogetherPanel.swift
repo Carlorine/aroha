@@ -12,7 +12,7 @@ struct TogetherControl: View {
     var body: some View {
         @Bindable var room = TogetherRoom.shared
         Button { room.isPanelOpen.toggle() } label: {
-            TogetherControlIcon(isLit: room.isInRoom, isHovering: hovering)
+            PlayerControlLabel("一起看") { TogetherControlIcon(isLit: room.isInRoom, isHovering: hovering) }
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }

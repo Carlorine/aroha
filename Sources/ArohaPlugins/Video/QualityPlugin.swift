@@ -49,7 +49,7 @@ final class QualityPlugin: BuiltinPlugin {
         speed = context.player.speed
         context.onPlayback { [weak self] event in self?.handle(event) }
 
-        context.add(PlayerControl(id: "aroha.quality.button", order: 10) { [state] player in
+        context.add(PlayerControl(id: "aroha.quality.button", title: "画面", symbol: "photo", order: 10, isFixed: true) { [state] player in
             QualityButton(state: state, player: player)
         })
         context.add(PlayerMenuEntry(id: "aroha.quality.menu", order: 10) { [weak self] _ in self?.menu() })

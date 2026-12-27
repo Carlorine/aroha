@@ -4,10 +4,7 @@ import ArohaPlayer
 
 // The extension points ("slots") the app opens to plugins. Each contribution carries the id of the plugin that made it
 // (filled in by `PluginContext`), an `order` (lower first) and a view builder. The host keeps them in arrays the UI
-// reads; the UI decides placement and limits (e.g. at most `PlayerControlLimit` control-bar buttons).
-
-/// Max plugin buttons on the player's control bar; extra ones fall into the "…" menu as menu items.
-public let PlayerControlLimit = 3
+// reads; the UI decides placement.
 
 public struct SidebarPage: Identifiable {
     public var id: String
@@ -139,16 +136,60 @@ public struct DetailSection: Identifiable {
     }
 }
 
-/// A button on the player's control bar (it may open its own popover). Over the limit → shown as `fallbackMenu`.
+/// A button of the player (it may open its own popover). `isFixed` ones are always on the control bar. The others are in
+/// the 模块 panel, from where the user can pin them to the control bar.
 public struct PlayerControl: Identifiable {
     public var id: String
     public var pluginId = ""
+    public var title: String
+    public var symbol: String
     public var order: Int
+    public var isFixed: Bool
     public var content: @MainActor (PlayerModel) -> AnyView
-    public var fallbackMenu: PluginMenuItem?
-    public init<V: View>(id: String, order: Int = 100, fallbackMenu: PluginMenuItem? = nil, @ViewBuilder content: @escaping @MainActor (PlayerModel) -> V) {
-        self.id = id; self.order = order; self.fallbackMenu = fallbackMenu
+    public init<V: View>(id: String, title: String, symbol: String, order: Int = 100, isFixed: Bool = false,
+                         @ViewBuilder content: @escaping @MainActor (PlayerModel) -> V) {
+        self.id = id; self.title = title; self.symbol = symbol; self.order = order; self.isFixed = isFixed
         self.content = { AnyView(content($0)) }
+    }
+}
+
+/// How the player shows a module's button: only its icon, or in the 模块 panel with the name below.
+public enum PlayerControlStyle: Sendable { case icon, tile }
+
+private struct PlayerControlStyleKey: EnvironmentKey {
+    static let defaultValue = PlayerControlStyle.icon
+}
+
+public extension EnvironmentValues {
+    var playerControlStyle: PlayerControlStyle {
+        get { self[PlayerControlStyleKey.self] }
+        set { self[PlayerControlStyleKey.self] = newValue }
+    }
+}
+
+/// The label of a `PlayerControl` that is not fixed. Follows `playerControlStyle`.
+public struct PlayerControlLabel<Icon: View>: View {
+    private let title: String
+    private let icon: Icon
+    @Environment(\.playerControlStyle) private var style
+
+    public init(_ title: String, @ViewBuilder icon: () -> Icon) {
+        self.title = title
+        self.icon = icon()
+    }
+
+    public var body: some View {
+        if style == .tile {
+            VStack(spacing: 2) {
+                icon
+                Text(title).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+            }
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        } else {
+            icon
+        }
     }
 }
 

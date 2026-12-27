@@ -488,25 +488,16 @@ public final class PluginHost {
 
     /// Menu items for a placement, built now.
     public func menuItems(_ placement: MenuPlacement, player: PlayerModel) -> [PluginMenuItem] {
-        var items = playerMenu.filter { $0.placement.contains(placement) }.compactMap { $0.make(player) }
-        if placement.contains(.moreMenu) {
-            items += playerControls.dropFirst(PlayerControlLimit).compactMap(\.fallbackMenu)
-        }
-        return items
+        playerMenu.filter { $0.placement.contains(placement) }.compactMap { $0.make(player) }
     }
 
-    public var visibleControls: [PlayerControl] { Array(playerControls.prefix(PlayerControlLimit)) }
+    public var fixedControls: [PlayerControl] { playerControls.filter(\.isFixed) }
 
-    public var visibleControlPluginIds: Set<String> { Set(visibleControls.map(\.pluginId)) }
-
-    /// Menu items for the player's `···` More popover: excludes plugins that already have a visible bar button,
-    /// plus fallback items for any controls overflowing `PlayerControlLimit`.
+    /// Menu items for the player's `···` More popover, without the modules that are always on the control bar.
     public func overflowMoreMenuItems(player: PlayerModel) -> [PluginMenuItem] {
-        let visible = visibleControlPluginIds
-        var items = playerMenu
-            .filter { $0.placement.contains(.moreMenu) && !visible.contains($0.pluginId) }
+        let fixed = Set(fixedControls.map(\.pluginId))
+        return playerMenu
+            .filter { $0.placement.contains(.moreMenu) && !fixed.contains($0.pluginId) }
             .compactMap { $0.make(player) }
-        items += playerControls.dropFirst(PlayerControlLimit).compactMap(\.fallbackMenu)
-        return items
     }
 }

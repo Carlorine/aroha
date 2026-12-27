@@ -17,13 +17,9 @@ struct QualityButton: View {
     var body: some View {
         let highlighted = open || state.compare
         Button { open.toggle() } label: {
-            Text(state.compare ? "原画" : "画面")
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-                .fixedSize()
+            PlayerGlyph(.picture)
                 .foregroundStyle(highlighted ? Theme.accent : .white.opacity(hovering ? 1 : 0.88))
-                .padding(.horizontal, 9)
-                .frame(height: 28)
+                .frame(width: 28, height: 28)
                 .background(
                     highlighted ? Theme.accentSoft : (hovering ? Color.white.opacity(0.10) : .clear),
                     in: RoundedRectangle(cornerRadius: 7, style: .continuous)
@@ -36,7 +32,8 @@ struct QualityButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .help("画面：\(state.qualityPillLabel)")
+        .help(state.compare ? "画面：原画对比" : "画面：\(state.qualityPillLabel)")
+        .accessibilityLabel("画面")
         .accessibilityIdentifier("aroha.quality")
         .popover(isPresented: $open, arrowEdge: .top) {
             QualityPopover(state: state)

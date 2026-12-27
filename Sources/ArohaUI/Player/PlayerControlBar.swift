@@ -12,6 +12,10 @@ struct PlayerChromeLayer: View {
 
     var body: some View {
         ZStack {
+            if chrome.showsModules {
+                // A click beside the panel closes it and does not pause the film.
+                Color.clear.contentShape(Rectangle()).onTapGesture { chrome.showsModules = false }
+            }
             if chrome.isPositionPreviewing { SubtitlePositionSample(model: model) }
             if chrome.controlsObscureSubtitles {
                 VStack(spacing: 0) {
@@ -42,7 +46,22 @@ struct PlayerChromeLayer: View {
                         .transition(.opacity.combined(with: .offset(y: 8)))
                 }
             }
+            if chrome.controlsObscureSubtitles, PlayerModules.shared.showsFloatingBar {
+                PlayerFloatingModules(model: model, chrome: chrome).transition(.opacity)
+            }
+            if chrome.showsModules, chrome.controlsObscureSubtitles {
+                // Above the control bar, which is 92 high and 20 from the window's edge.
+                PlayerModulesPanel(model: model, chrome: chrome)
+                    .padding(.trailing, 42)
+                    .frame(maxWidth: 940, alignment: .trailing)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 120)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .transition(.opacity)
+            }
+            PlayerModuleDragPreview()
         }
+        .coordinateSpace(.named(PlayerModules.space))
         .overlayPreferenceValue(PlayerTooltipKey.self) { tooltip in
             if let tooltip, chrome.controlsObscureSubtitles {
                 GeometryReader { geometry in
@@ -58,6 +77,8 @@ struct PlayerChromeLayer: View {
             }
         }
         .animation(.easeOut(duration: 0.15), value: chrome.isPositionPreviewing)
+        .animation(.easeOut(duration: 0.15), value: chrome.showsModules)
+        .animation(.easeOut(duration: 0.15), value: PlayerModules.shared.showsFloatingBar)
     }
 }
 
@@ -128,7 +149,6 @@ struct PlayerTopBar: View {
 struct PlayerControlBar: View {
     let model: PlayerModel
     let chrome: PlayerChrome
-    @AppStorage(SettingKey.screenshotShortcut.rawValue) private var screenshotKey = ScreenshotShortcut.defaultKey
 
     var body: some View {
         let _ = ThemeState.shared.accent
@@ -153,23 +173,7 @@ struct PlayerControlBar: View {
                             Task { try? await launcher.previous() }
                         }
                     }
-                    PlayerIconButton(
-                        symbol: "gobackward.\(Self.seekSymbol(model.seekShortSeconds))",
-                        tooltip: "快退 \(Int(model.seekShortSeconds)) 秒",
-                        shortcut: "←",
-                        size: 15
-                    ) {
-                        chrome.seek(-model.seekShortSeconds)
-                    }
                     PlayerPlayButton(model: model)
-                    PlayerIconButton(
-                        symbol: "goforward.\(Self.seekSymbol(model.seekShortSeconds))",
-                        tooltip: "快进 \(Int(model.seekShortSeconds)) 秒",
-                        shortcut: "→",
-                        size: 15
-                    ) {
-                        chrome.seek(model.seekShortSeconds)
-                    }
                     if launcher.hasNext {
                         PlayerIconButton(symbol: "forward.end.fill", tooltip: "下一集", size: 13.5) {
                             Task { try? await launcher.next() }
@@ -180,32 +184,16 @@ struct PlayerControlBar: View {
                 // Trailing: Unified glass popover controls with crisp visual rhythm
                 HStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    let pluginControls = PluginHost.shared.visibleControls
                     HStack(spacing: 6) {
-                        Rectangle()
-                            .fill(.white.opacity(0.14))
-                            .frame(width: 1, height: 16)
-                            .padding(.trailing, 4)
-
-                        if !pluginControls.isEmpty {
-                            HStack(spacing: 6) {
-                                ForEach(pluginControls) { control in
-                                    control.content(model)
-                                }
-                            }
-                            Rectangle()
-                                .fill(.white.opacity(0.12))
-                                .frame(width: 1, height: 14)
-                                .padding(.horizontal, 2)
+                        PlayerPinnedModules(model: model)
+                        ForEach(PluginHost.shared.fixedControls) { control in
+                            // These open their own popovers, which would cover the panel.
+                            control.content(model)
+                                .simultaneousGesture(TapGesture().onEnded { chrome.showsModules = false })
                         }
-
                         PlayerSubtitleButton(model: model, chrome: chrome)
-                        PlayerAudioButton(model: model, chrome: chrome)
-                        PlayerSpeedButton(model: model, chrome: chrome)
-                        PlayerIconButton(symbol: "camera", tooltip: String(localized: "截图"),
-                                         shortcut: ScreenshotShortcut.effective(screenshotKey) ?? "⇧⌘S", size: 14) {
-                            chrome.takeScreenshot()
-                        }
+                        PlayerBarDivider()
+                        PlayerModulesButton(chrome: chrome)
                         PlayerMoreButton(model: model, chrome: chrome)
                         PlayerIconButton(
                             symbol: chrome.isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
@@ -223,15 +211,11 @@ struct PlayerControlBar: View {
         .frame(maxWidth: 940)
         .frostedPanel(cornerRadius: 20)
         .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PlayerModules.space)) } action: {
+            PlayerModules.shared.barFrame = $0
+        }
         .onHover { chrome.setHovering("controlBar", $0) }
         .onDisappear { chrome.setHovering("controlBar", false) }
-    }
-
-    /// SF Symbols has gobackward.5/10/15/30/45/60/75/90.
-    static func seekSymbol(_ seconds: Double) -> String {
-        let options = [5, 10, 15, 30, 45, 60, 75, 90]
-        let s = Int(seconds)
-        return String(options.min { abs($0 - s) < abs($1 - s) } ?? 10)
     }
 }
 
@@ -301,11 +285,14 @@ extension View {
 
 /// Uniform 28×28 round icon button with restrained theme-accent active state and instant hover tooltip.
 struct PlayerIconButton: View {
-    let symbol: String
+    var symbol = ""
+    var glyph: PlayerGlyph.Kind?
     var tooltip: String = ""
     var shortcut: String? = nil
     var size: CGFloat = 14
     var active = false
+    /// What the button is for is off.
+    var dimmed = false
     var suppressTooltip = false
     let action: () -> Void
     @State private var hovering = false
@@ -313,9 +300,14 @@ struct PlayerIconButton: View {
     var body: some View {
         let _ = ThemeState.shared.accent
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: size, weight: .medium))
-                .foregroundStyle(active ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: 0.90))
+            Group {
+                if let glyph {
+                    PlayerGlyph(glyph)
+                } else {
+                    Image(systemName: symbol).font(.system(size: size, weight: .medium))
+                }
+            }
+                .foregroundStyle(active ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: dimmed && !hovering ? 0.60 : 0.90))
                 .frame(width: 28, height: 28)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -359,6 +351,8 @@ struct PlayerPlayButton: View {
 struct PlayerVolumeControl: View {
     let model: PlayerModel
     let chrome: PlayerChrome
+    @State private var hovering = false
+    @State private var expanded = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -373,25 +367,38 @@ struct PlayerVolumeControl: View {
                 model.osdMessage = nextMuted ? "静音" : "取消静音"
                 chrome.activity()
             }
-            ArohaSlider(
-                value: Binding(
-                    get: { model.isMuted ? 0 : min(model.volume, 100) },
-                    set: { v in
-                        if model.isMuted, v > 0 { model.toggleMute() }
-                        model.setVolume(v)
-                        chrome.activity()
-                    }
-                ),
-                in: 0...100
-            )
-            .frame(width: 82)
-            .help("音量 \(Int(model.isMuted ? 0 : model.volume))% (↑ / ↓)")
+            if expanded {
+                ArohaSlider(
+                    value: Binding(
+                        get: { model.isMuted ? 0 : min(model.volume, 100) },
+                        set: { v in
+                            if model.isMuted, v > 0 { model.toggleMute() }
+                            model.setVolume(v)
+                            chrome.activity()
+                        }
+                    ),
+                    in: 0...100
+                )
+                .frame(width: 82)
+                .help("音量 \(Int(model.isMuted ? 0 : model.volume))% (↑ / ↓)")
 
-            Text("\(Int(model.isMuted ? 0 : model.volume))%")
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.62))
-                .frame(width: 34, alignment: .leading)
+                Text("\(Int(model.isMuted ? 0 : model.volume))%")
+                    .font(.system(size: 11, weight: .medium).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.62))
+                    .frame(width: 34, alignment: .leading)
+            }
         }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .task(id: hovering) {
+            if hovering { expanded = true; return }
+            // The pointer may leave the slider while it drags the knob.
+            repeat {
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            } while NSEvent.pressedMouseButtons & 1 != 0
+            expanded = false
+        }
+        .animation(.easeOut(duration: 0.15), value: expanded)
     }
 
     private var volumeSymbol: String {

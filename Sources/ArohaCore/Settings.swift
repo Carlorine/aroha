@@ -39,6 +39,9 @@ public enum SettingKey: String, CaseIterable, Sendable {
     case subtitleBorder = "subtitle.border"
     // Screenshots
     case screenshotShortcut = "screenshot.shortcut"
+    case playerPinnedModules = "player.pinnedModules"   // JSON string list: ids of the buttons on the control bar
+    case playerModulesFloat = "player.modulesFloat"     // Bool
+    case playerModulesPosition = "player.modulesPosition" // JSON string list: x, y of the floating bar, 0...1
     case screenshotIncludeSubtitles = "screenshot.subtitles"          // Bool, default false
     case screenshotIncludeDanmaku = "screenshot.includeDanmaku"       // Bool, default false
     case screenshotWatermark = "screenshot.watermark"

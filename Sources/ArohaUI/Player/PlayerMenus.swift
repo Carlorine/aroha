@@ -176,48 +176,16 @@ extension View {
     }
 }
 
-// MARK: - Audio popover
+// MARK: - Audio tracks, a tab of the subtitle popover
 
-struct PlayerAudioButton: View {
+private struct PlayerAudioTracks: View {
     let model: PlayerModel
-    let chrome: PlayerChrome
-    @State private var open = false
-
-    var body: some View {
-        PlayerIconButton(symbol: "waveform", tooltip: "音轨", shortcut: "A", size: 14, active: open, suppressTooltip: open) {
-            open.toggle()
-        }
-        .playerPopover("audio", chrome: chrome, isPresented: $open) {
-            PlayerAudioPopover(model: model, dismiss: { open = false })
-                .frostedPanel(cornerRadius: 16)
-        }
-    }
-}
-
-private struct PlayerAudioPopover: View {
-    let model: PlayerModel
-    let dismiss: () -> Void
     @Namespace private var audioNS
 
     var body: some View {
         let _ = ThemeState.shared.accent
         let tracks = model.tracks.filter { $0.kind == .audio }
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("音轨")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(rgb: 0xF5F5F7))
-                Spacer()
-                if !tracks.isEmpty {
-                    Text("\(tracks.count) 条")
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.50))
-                }
-            }
-            .padding(.horizontal, 4)
-
-            PopoverDivider()
-
             if tracks.isEmpty {
                 Text("无音轨")
                     .font(.system(size: 12))
@@ -238,7 +206,6 @@ private struct PlayerAudioPopover: View {
                                 withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
                                     model.selectTrack(.audio, id: track.id)
                                 }
-                                dismiss()
                             }
                         }
                     }
@@ -250,8 +217,6 @@ private struct PlayerAudioPopover: View {
             PopoverDivider()
             PopoverAirPlayRow(title: "隔空播放 / 音频输出")
         }
-        .padding(12)
-        .frame(width: 280)
     }
 }
 
@@ -268,11 +233,11 @@ struct PlayerSubtitleButton: View {
 
     var body: some View {
         PlayerIconButton(
-            symbol: hasActiveSubtitle ? "captions.bubble.fill" : "captions.bubble",
-            tooltip: "字幕",
+            glyph: .subtitle,
+            tooltip: "字幕和音轨",
             shortcut: "⇧S",
-            size: 14,
             active: open,
+            dimmed: !hasActiveSubtitle,
             suppressTooltip: open
         ) {
             open.toggle()
@@ -289,7 +254,7 @@ private struct PlayerSubtitlePopover: View {
     let model: PlayerModel
     let chrome: PlayerChrome
     let closePopover: () -> Void
-    @State private var tab = 0 // 0 = 轨道, 1 = 样式
+    @State private var tab = 0 // 0 = 字幕, 1 = 样式, 2 = 音轨
     @Namespace private var tabNS
     @Namespace private var primarySubNS
     @Namespace private var secondarySubNS
@@ -304,8 +269,9 @@ private struct PlayerSubtitlePopover: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 HStack(spacing: 2) {
-                    tabPill("轨道", index: 0)
+                    tabPill("字幕", index: 0)
                     tabPill("样式", index: 1)
+                    tabPill("音轨", index: 2)
                     ForEach(panels) { item in
                         // Once its module is off, the tracks come back.
                         tabPill(item.title, isActive: shownPanel?.id == item.id) { tab = 0; panel = item.id }
@@ -316,8 +282,8 @@ private struct PlayerSubtitlePopover: View {
                 .animation(.spring(response: 0.24, dampingFraction: 0.85), value: tab)
                 .animation(.spring(response: 0.24, dampingFraction: 0.85), value: shownPanel?.id)
                 Spacer()
-                if shownPanel != nil {
-                    // Nothing to reset in a module's tab.
+                if shownPanel != nil || tab == 2 {
+                    // Nothing to reset here.
                 } else if tab == 1 {
                     Button("重置") {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
@@ -343,8 +309,10 @@ private struct PlayerSubtitlePopover: View {
                 shownPanel.content()
             } else if tab == 0 {
                 tracksTab
-            } else {
+            } else if tab == 1 {
                 PlayerSubtitleStyleContent(model: model, chrome: chrome)
+            } else {
+                PlayerAudioTracks(model: model)
             }
         }
         .padding(14)
@@ -364,7 +332,7 @@ private struct PlayerSubtitlePopover: View {
                 .font(.system(size: 12, weight: isActive ? .semibold : .medium))
                 .foregroundStyle(isActive ? Color(rgb: 0xF5F5F7) : Color(rgb: 0xF5F5F7, opacity: 0.60))
                 .lineLimit(1)
-                .padding(.horizontal, panels.reduce(0) { $0 + $1.title.count } > 4 ? 6 : 12)
+                .padding(.horizontal, panels.isEmpty ? 12 : 6)
                 .frame(height: 24)
                 .background {
                     if isActive {
@@ -508,52 +476,19 @@ private struct PlayerSubtitlePopover: View {
     }
 }
 
-// MARK: - Speed popover (Fixed-width 46×28 slot — ZERO layout shift)
+// MARK: - Speed
 
-struct PlayerSpeedButton: View {
+private struct PlayerSpeedSection: View {
     let model: PlayerModel
-    let chrome: PlayerChrome
-    @State private var open = false
-    @State private var hovering = false
-
-    private var isCustom: Bool { abs(model.speed - 1) > 0.01 }
-
-    var body: some View {
-        let _ = ThemeState.shared.accent
-        Button { open.toggle() } label: {
-            Text(PlayerFormat.speed(model.speed))
-                .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                .foregroundStyle((open || isCustom) ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: 0.90))
-                .lineLimit(1)
-                .frame(width: 46, height: 28)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(open ? Theme.accentSoft : .white.opacity(hovering ? 0.12 : 0))
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .playerHoverTooltip("倍速", shortcut: "[ / ]", hovering: hovering && !open)
-        .playerPopover("speed", chrome: chrome, isPresented: $open) {
-            PlayerSpeedPopover(model: model, dismiss: { open = false })
-                .frostedPanel(cornerRadius: 16)
-        }
-    }
-}
-
-private struct PlayerSpeedPopover: View {
-    let model: PlayerModel
-    let dismiss: () -> Void
     @Namespace private var speedNS
 
     var body: some View {
         let _ = ThemeState.shared.accent
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("播放速度")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(rgb: 0xF5F5F7))
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.58))
                 Spacer()
                 Text(PlayerFormat.speed(model.speed))
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
@@ -561,7 +496,6 @@ private struct PlayerSpeedPopover: View {
                 if abs(model.speed - 1) > 0.01 {
                     Button("重置") {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) { model.setSpeed(1) }
-                        dismiss()
                     }
                     .buttonStyle(.plain)
                     .font(.system(size: 11.5, weight: .medium))
@@ -569,13 +503,13 @@ private struct PlayerSpeedPopover: View {
                     .padding(.leading, 4)
                 }
             }
+            .padding(.horizontal, 4)
 
             HStack(spacing: 3) {
                 ForEach(PlayerChrome.speeds, id: \.self) { speed in
                     let selected = abs(model.speed - speed) < 0.01
                     Button {
                         withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) { model.setSpeed(speed) }
-                        dismiss()
                     } label: {
                         Text(PlayerFormat.speed(speed))
                             .font(.system(size: 11.5, weight: selected ? .semibold : .medium).monospacedDigit())
@@ -611,8 +545,6 @@ private struct PlayerSpeedPopover: View {
                 step: 0.05
             )
         }
-        .padding(14)
-        .frame(width: 316)
     }
 }
 
@@ -624,7 +556,7 @@ struct PlayerMoreButton: View {
     @State private var open = false
 
     var body: some View {
-        PlayerIconButton(symbol: "ellipsis.circle", tooltip: "更多", size: 14, active: open, suppressTooltip: open) {
+        PlayerIconButton(symbol: "ellipsis", tooltip: "更多", size: 14, active: open, suppressTooltip: open) {
             open.toggle()
         }
         .playerPopover("more", chrome: chrome, isPresented: $open) {
@@ -648,6 +580,7 @@ private struct PlayerMorePopover: View {
     @AppStorage(SettingKey.autoSkipIntro.rawValue) private var skipIntro = false
     @AppStorage(SettingKey.autoSkipCredits.rawValue) private var skipCredits = false
     @AppStorage(SettingKey.autoPlayNext.rawValue) private var autoNext = true
+    @AppStorage(SettingKey.screenshotShortcut.rawValue) private var screenshotKey = ScreenshotShortcut.defaultKey
     @State private var submenuStack: [MoreSubmenuPage] = []
     @State private var refreshTick = 0
     @Namespace private var zoomNS
@@ -664,7 +597,7 @@ private struct PlayerMorePopover: View {
             }
         }
         .padding(12)
-        .frame(width: 280)
+        .frame(width: 316)
         .animation(.snappy(duration: 0.18), value: showChapters)
         .animation(.snappy(duration: 0.18), value: submenuStack.count)
     }
@@ -672,6 +605,7 @@ private struct PlayerMorePopover: View {
     private var rootPage: some View {
         let overflowItems = PluginHost.shared.overflowMoreMenuItems(player: model)
         return VStack(alignment: .leading, spacing: 10) {
+            PlayerSpeedSection(model: model)
             // Video zoom / aspect segmented pills
             VStack(alignment: .leading, spacing: 6) {
                 Text("画面比例")
@@ -716,6 +650,11 @@ private struct PlayerMorePopover: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
+                    PopoverOptionRow(title: "截图", symbol: "camera",
+                                     badge: ScreenshotShortcut.effective(screenshotKey) ?? "⇧⌘S", showCheckSlot: false) {
+                        dismiss()
+                        chrome.takeScreenshot()
+                    }
                     playbackToggle("自动跳过片头", "forward.fill", $skipIntro)
                     playbackToggle("自动跳过片尾", "forward.end.fill", $skipCredits)
                     playbackToggle("自动播放下一集", "play.square.stack", $autoNext)
