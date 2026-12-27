@@ -1,0 +1,27 @@
+name: 想要功能
+description: 不会写代码也没关系，说说你想要什么
+labels: [enhancement]
+body:
+  - type: textarea
+    id: want
+    attributes:
+      label: 你想要什么
+      description: 一两句话就行。
+    validations:
+      required: true
+  - type: textarea
+    id: when
+    attributes:
+      label: 什么时候会用到
+      description: 选填。
+  - type: input
+    id: reference
+    attributes:
+      label: 有没有类似的
+      description: 选填。别的软件或网站里见过的，贴个链接或截图。
+  - type: checkboxes
+    id: help
+    attributes:
+      label: 参与
+      options:
+        - label: 我想自己动手做

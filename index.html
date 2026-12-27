@@ -625,7 +625,7 @@
       opacity: 0.72;
     }
 
-    /* ── Roadmap (14 Upcoming Modules) ── */
+    /* ── Roadmap ── */
     .filter-bar {
       display: flex;
       align-items: center;
@@ -681,6 +681,11 @@
 
     .roadmap-item[hidden] {
       display: none;
+    }
+
+    a.roadmap-item {
+      color: inherit;
+      text-decoration: none;
     }
 
     .roadmap-name {
@@ -1221,18 +1226,99 @@
           <div>
             <div class="section-eyebrow">Roadmap</div>
             <h2 class="section-title">开发路线</h2>
-            <p class="section-desc">以下功能还在规划中。已可安装的扩展见<a class="inline-link" href="#module-center">模块中心</a>。</p>
+            <p class="section-desc">以下功能还在规划中，顺序不分先后。已可安装的扩展见<a class="inline-link" href="#module-center">模块中心</a>。</p>
           </div>
           <div class="filter-bar" role="group" aria-label="按分类筛选模块">
-            <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">全部 10</button>
+            <button class="filter-btn" type="button" data-filter="all" aria-pressed="true">全部 21</button>
             <button class="filter-btn" type="button" data-filter="弹幕" aria-pressed="false">弹幕</button>
             <button class="filter-btn" type="button" data-filter="字幕" aria-pressed="false">字幕</button>
             <button class="filter-btn" type="button" data-filter="追番" aria-pressed="false">追番</button>
+            <button class="filter-btn" type="button" data-filter="社区" aria-pressed="false">社区</button>
             <button class="filter-btn" type="button" data-filter="工具" aria-pressed="false">工具</button>
           </div>
         </div>
 
         <div class="roadmap-grid" id="roadmapGrid">
+          <div class="roadmap-item" data-cat="工具">
+            <div>
+              <h3 class="roadmap-name">名场面收藏</h3>
+              <p class="roadmap-desc">存下喜欢的画面和台词，点图就能跳回那一刻，也能导出</p>
+            </div>
+            <span class="tag roadmap-cat">工具</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="追番">
+            <div>
+              <h3 class="roadmap-name">圣地巡礼</h3>
+              <p class="roadmap-desc">放到取景地时告诉你这是哪里，还能在地图上看</p>
+            </div>
+            <span class="tag roadmap-cat">追番</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="社区">
+            <div>
+              <h3 class="roadmap-name">单集评论</h3>
+              <p class="roadmap-desc">看完一集，读读 Bangumi 上大家怎么说</p>
+            </div>
+            <span class="tag roadmap-cat">社区</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="社区">
+            <div>
+              <h3 class="roadmap-name">正在看</h3>
+              <p class="roadmap-desc">把正在看的作品和集数显示到 Discord 等地方</p>
+            </div>
+            <span class="tag roadmap-cat">社区</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="社区">
+            <div>
+              <h3 class="roadmap-name">公开放映室</h3>
+              <p class="roadmap-desc">各放各的片源，和更多人同步看同一集，边看边打字聊</p>
+            </div>
+            <span class="tag roadmap-cat">社区</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="弹幕">
+            <div>
+              <h3 class="roadmap-name">高能进度条</h3>
+              <p class="roadmap-desc">按弹幕多少画出起伏，一眼看出名场面在哪</p>
+            </div>
+            <span class="tag roadmap-cat">弹幕</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="工具">
+            <div>
+              <h3 class="roadmap-name">哈基米陪看</h3>
+              <p class="roadmap-desc">有只猫陪你一起看</p>
+            </div>
+            <span class="tag roadmap-cat">工具</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="工具">
+            <div>
+              <h3 class="roadmap-name">玩具箱</h3>
+              <p class="roadmap-desc">看图猜番、测测你的看番成分，再帮你挑今晚看什么</p>
+            </div>
+            <span class="tag roadmap-cat">工具</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="工具">
+            <div>
+              <h3 class="roadmap-name">桌面小组件</h3>
+              <p class="roadmap-desc">不打开应用，也能看到今天更新什么</p>
+            </div>
+            <span class="tag roadmap-cat">工具</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="工具">
+            <div>
+              <h3 class="roadmap-name">画面与色彩</h3>
+              <p class="roadmap-desc">改进播放内核，让颜色更准，HDR 片源更好看</p>
+            </div>
+            <span class="tag roadmap-cat">工具</span>
+          </div>
+
           <div class="roadmap-item" data-cat="弹幕">
             <div>
               <h3 class="roadmap-name">N 站弹幕</h3>
@@ -1253,6 +1339,14 @@
             <div>
               <h3 class="roadmap-name">边看边背单词</h3>
               <p class="roadmap-desc">用刚看过的台词复习生词</p>
+            </div>
+            <span class="tag roadmap-cat">字幕</span>
+          </div>
+
+          <div class="roadmap-item" data-cat="字幕">
+            <div>
+              <h3 class="roadmap-name">单句跟读</h3>
+              <p class="roadmap-desc">说完一句就停下来，等你跟着念完再继续</p>
             </div>
             <span class="tag roadmap-cat">字幕</span>
           </div>
@@ -1312,6 +1406,14 @@
             </div>
             <span class="tag roadmap-cat">工具</span>
           </div>
+
+          <a class="roadmap-item" href="https://github.com/asashiki/aroha/issues/new?template=feature.yml" target="_blank" rel="noopener noreferrer">
+            <div>
+              <h3 class="roadmap-name">想要别的功能？</h3>
+              <p class="roadmap-desc">不会写代码也没关系，说说你想要什么。需要 GitHub 账号</p>
+            </div>
+            <span class="tag roadmap-cat">去写 ↗</span>
+          </a>
         </div>
       </div>
     </section>
@@ -1417,7 +1519,7 @@
       }
 
       var filterBtns = document.querySelectorAll('.filter-btn');
-      var items = document.querySelectorAll('.roadmap-item');
+      var items = document.querySelectorAll('.roadmap-item[data-cat]');
       filterBtns.forEach(function (btn) {
         btn.addEventListener('click', function () {
           var target = btn.getAttribute('data-filter');
