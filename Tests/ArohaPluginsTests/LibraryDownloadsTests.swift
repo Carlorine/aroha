@@ -139,7 +139,9 @@ import Testing
         defer { web.stop(); drive.stop() }
         let shelf = Shelf(.webdav, URL(string: web.address + "/Film.mkv")!, account: web.address), first = store(shelf)
         first.enqueue(shelf.item)
-        #expect(await TestRoom.until(20) { (first.records.first?.received ?? 0) > 100_000 })
+        // Progress is told twice a second at most, and the first half may be here before the second time.
+        #expect(await TestRoom.until(20) { (first.records.first?.received ?? 0) > 0 })
+        try await Task.sleep(for: .milliseconds(500))
         let id = try #require(first.records.first?.id)
         first.pause(id)
         let resume = folder.appendingPathComponent("data/resume")
