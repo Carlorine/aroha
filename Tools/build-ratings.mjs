@@ -11,9 +11,6 @@
 // MAL_CLIENT_ID in the environment: MAL's own interface. Without it the public Jikan is asked for the same numbers.
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
-import { Readable } from "node:stream";
-import { createGunzip } from "node:zlib";
 import { compare, isAmong, links, match, reference, sources } from "./rating-score.mjs";
 import { json, wait } from "./site-data.mjs";
 
@@ -84,7 +81,7 @@ async function subjects(bucket) {
   return [...works.values()];
 }
 
-// MARK: The others: (bucket, ids) → Map of id → { score, votes, type, date | years, mal }
+// MARK: The others: (bucket, ids) → Map of id → { score, votes, type, date, mal }
 
 const askAniList = asker("AniList", 2200); // 30 requests a minute
 async function anilist(_, ids) {
@@ -130,28 +127,6 @@ async function jikan(bucket, ids) {
   return found;
 }
 
-/** IMDb's own daily files. One read covers every year. */
-async function table(name, wanted, take) {
-  // title.basics is over 200 MB: about six minutes on a slow line.
-  const r = await fetch(`https://datasets.imdbws.com/${name}.tsv.gz`, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(900000) });
-  if (!r.ok) throw new Error(`IMDb: HTTP ${r.status}`);
-  const packed = Readable.fromWeb(r.body), text = createGunzip();
-  packed.on("error", (e) => text.destroy(e));
-  for await (const line of createInterface({ input: packed.pipe(text) })) {
-    const cells = line.split("\t");
-    if (wanted.has(cells[0])) take(cells);
-  }
-}
-async function imdb(ids) {
-  const found = new Map(), wanted = new Set(ids), number = (text) => (text === "\\N" ? null : Number(text));
-  await table("title.ratings", wanted, ([id, score, votes]) => found.set(id, { score: Number(score), votes: Number(votes) }));
-  await table("title.basics", wanted, ([id, type, , , , from, to]) => {
-    if (found.has(id)) Object.assign(found.get(id), { type, years: [number(from), number(to)] });
-  });
-  for (const [id, entry] of found) if (!entry.years?.[0]) found.delete(id);
-  return found;
-}
-
 // MARK: One season
 
 const now = () => new Date().toISOString();
@@ -187,7 +162,6 @@ async function refresh(bucket, old, ids, log) {
     }
     for (const w of works) if (scores.has(w.id)) w.scores[site] = scores.get(w.id);
   }
-  for (const w of works) if (before.get(w.id)?.imdb) w.scores.imdb = before.get(w.id).imdb;
   return { checked, works };
 }
 
@@ -289,29 +263,10 @@ if (scoreOnly) {
     console.log(`::warning::${key(bucket)}: ${e.message}`);
   };
 
-  let ratings = null;
-  const rate = (list) => {
-    if (!ratings) return;
-    const scores = match(list.works, "imdb", ids, ratings);
-    for (const w of list.works) if (scores.has(w.id)) w.scores.imdb = scores.get(w.id); else delete w.scores.imdb;
-    list.checked.imdb = now();
-  };
-  try {
-    ratings = await imdb([...ids.imdb.values()]);
-    const works = [...kept.values()].flatMap((l) => l.works), had = works.filter((w) => w.scores.imdb);
-    const left = match(had, "imdb", ids, ratings).size, all = new Set(had.map((w) => w.id)).size;
-    if (left < all * 0.7) throw new Error(`IMDb: only ${left} of ${all} scores`);
-    for (const list of kept.values()) rate(list);
-  } catch (e) {
-    ratings = null;
-    log({}, e);
-  }
-
   let fresh = 0;
   for (const bucket of buckets) {
     const content = await refresh(bucket, kept.get(key(bucket)), ids, log);
     if (!content?.works.length) continue;
-    rate(content);
     kept.set(key(bucket), content);
     console.log(key(bucket), content.works.length, "works,", Object.keys(sources).map((s) => `${s} ${content.works.filter((w) => w.scores[s]).length}`).join(", "));
     if (Date.now() - Date.parse(content.checked.bangumi) >= hour) continue;

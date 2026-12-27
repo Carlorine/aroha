@@ -10,7 +10,7 @@ const source = await readFile(new URL("../modules/ratings.arohaplugin/main.js", 
 const types = /static let types = \[([^\]]+)\]/s.exec(await readFile(new URL("../Sources/ArohaDesign/PageParts.swift", import.meta.url), "utf8"))[1].match(/\w+/g);
 
 const sites = [{ id: "bangumi", name: "Bangumi", url: "https://bgm.tv", max: 10 }, { id: "anilist", name: "AniList", url: "https://anilist.co", max: 100 },
-  { id: "imdb", name: "IMDb", url: "https://www.imdb.com", max: 10 }];
+  { id: "mal", name: "MAL", url: "https://myanimelist.net", max: 10 }];
 const work = (id, more) => ({ id, title: `作品 ${id}`, date: "2026-10-03", type: "TV", eps: 12, image: `https://lain.bgm.tv/${id}.jpg`,
   scores: { bangumi: [7, 1000], anilist: [80, 12000] }, common: { bangumi: 7.4, anilist: 7.8 }, total: 7.6, apart: 0.4, ...more });
 const autumn = [
@@ -20,10 +20,10 @@ const autumn = [
 const files = {
   index: { schema: 1, updated: "2026-12-26T00:00:00.000Z", sources: sites, files: ["top", "2027", "2026", "2025"], lists: { "2027-1": 1, "2026-4": 80, "2026-3": 90, "2025-4": 70, top: 200 } },
   2026: { schema: 1, lists: { "2026-4": { checked: {}, works: autumn }, "2026-3": { checked: {}, works: [work(7, { date: "2025-12-31" }),
-    work(8, { total: 8, scores: { bangumi: [7, 1000], anilist: [80, 12000], imdb: [8.8, 104] } })] } } },
+    work(8, { total: 8, scores: { bangumi: [7, 1000], anilist: [80, 12000], mal: [8.8, 104] } })] } } },
   2025: { schema: 1, lists: { "2025-4": { checked: {}, works: [] } } },
   top: { schema: 1, lists: { top: { checked: {}, works: Array.from({ length: 200 }, (_, n) => work(n + 1, { total: 9 - n / 100,
-    scores: { bangumi: [7, 1000], anilist: [80, 12000], imdb: [8, 4000] }, common: { bangumi: 7, anilist: 7, imdb: 7 } })) } } },
+    scores: { bangumi: [7, 1000], anilist: [80, 12000], mal: [8, 4000] }, common: { bangumi: 7, anilist: 7, mal: 7 } })) } } },
 };
 
 const flat = (list) => [list].flat(Infinity).filter((p) => p && typeof p === "object" && types.includes(p.type));
@@ -63,7 +63,7 @@ assert.deepEqual(first.ranked(), [2, 3, 1, 4, 6], "by the combined score, withou
 assert.deepEqual(first.asked, ["index", "2026"], "only what is shown");
 assert(first.words().includes("1000 人") && first.words().includes("26 万 人") === false && first.words().includes("27 万 人"), "votes are said to be votes");
 assert(!parts(first.now).some((p) => p.type === "scale"), "no line outside of 分歧");
-assert(!first.words().includes("IMDb") || first.words().filter((w) => w === "IMDb").length <= 2, "a site without any score has no column");
+assert(!first.words().includes("MAL") || first.words().filter((w) => w === "MAL").length <= 2, "a site without any score has no column");
 
 await first.picker(1).onChange("bangumi");
 assert.deepEqual(first.ranked().slice(0, 2), [5, 4], "Bangumi's own order, by its own scores");
@@ -73,8 +73,8 @@ assert(!first.ranked().includes(5), "one site makes no disagreement");
 assert(first.words().includes("换算后差距") && first.words().includes("2.1"));
 assert.deepEqual([...parts(first.now).find((p) => p.type === "scale").labels], ["Bangumi", "AniList"]);
 assert.deepEqual([...parts(first.now).find((p) => p.type === "scale").hints], ["Bangumi 5.5", "AniList 88"], "each dot says whose it is");
-await first.picker(1).onChange("imdb");
-assert(first.words().includes("IMDb 还没有足够的评分"));
+await first.picker(1).onChange("mal");
+assert(first.words().includes("MAL 还没有足够的评分"));
 
 await first.picker(1).onChange("total");
 await first.button("往前").onTap();
@@ -82,7 +82,7 @@ assert.deepEqual([first.words().includes("2026 年夏季"), first.ranked()], [tr
 assert(first.words().some((w) => w.includes("2025 年 12 月 31 日")), "a date in another year says so");
 const thin = parts(first.now).find((p) => p.text === "8.8");
 assert.deepEqual([thin.dim, thin.label], [true, "评分人数太少，未计入"]);
-assert(parts(first.now).some((p) => p.onTap && p.label?.includes("IMDb 8.8，104 人，评分人数太少，未计入")));
+assert(parts(first.now).some((p) => p.onTap && p.label?.includes("MAL 8.8，104 人，评分人数太少，未计入")));
 await first.picker(0).onChange("year");
 assert.deepEqual(first.ranked().slice(0, 2), [2, 8], "both seasons of the year in one list");
 assert.equal(new Set(first.ranked()).size, first.ranked().length);

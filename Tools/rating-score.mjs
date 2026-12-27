@@ -5,7 +5,6 @@ export const sources = {
   bangumi: { name: "Bangumi", url: "https://bgm.tv", max: 10, least: 100 },
   anilist: { name: "AniList", url: "https://anilist.co", max: 100, least: 200 },
   mal: { name: "MAL", url: "https://myanimelist.net", max: 10, least: 200 },
-  imdb: { name: "IMDb", url: "https://www.imdb.com", max: 10, least: 200 },
 };
 /** The common scale is this site's, because every work is on it. */
 const base = "bangumi";
@@ -23,9 +22,9 @@ const counted = (work, key) => (work.scores[key]?.[1] >= sources[key].least ? wo
 /** Bangumi subject → its id on the other sites, only where nothing speaks against it. `agreed`: AniList ids that both
  *  lists name. `siblings`: when the other entries of the same series began. `rivals`: other entries with the same id. */
 export function links(bangumiData, extLinker) {
-  const found = { anilist: new Map(), mal: new Map(), imdb: new Map() }, agreed = new Set();
-  const doubtful = { anilist: new Set(), mal: new Set(), imdb: new Set() };
-  const series = new Map(), seriesOf = new Map(), seasons = new Map(), known = new Map();
+  const found = { anilist: new Map(), mal: new Map() }, agreed = new Set();
+  const doubtful = { anilist: new Set(), mal: new Set() };
+  const series = new Map(), seriesOf = new Map(), known = new Map();
   const add = (site, subject, id) => {
     if (!subject || !id) return;
     // The two lists disagree.
@@ -43,43 +42,32 @@ export function links(bangumiData, extLinker) {
     if (other && found.anilist.get(subject) === other) agreed.add(subject);
     add("anilist", subject, other);
     add("mal", subject, Number(row.mal_id) || null);
-    add("imdb", subject, /^tt\d+$/.test(row.imdb_id) ? row.imdb_id : null);
     if (row.date && !known.has(subject)) known.set(subject, { date: row.date, type: row.tmdb_id?.startsWith("movie/") ? "movie" : "" });
     const show = /^tv\/\d+(?!\d)/.exec(row.tmdb_id ?? "")?.[0];
     if (!show) continue;
     seriesOf.set(subject, show);
     series.set(show, [...(series.get(show) ?? []), { subject, date: row.date }]);
-    // Specials (season 0) don't make a second season.
-    if (!row.tmdb_id.includes("/season/0")) seasons.set(show, (seasons.get(show) ?? 0) + 1);
   }
   const owners = {};
   for (const [site, ids] of Object.entries(found)) {
     const by = owners[site] = new Map();
     for (const [subject, id] of ids) by.set(id, [...(by.get(id) ?? []), subject]);
-    for (const [subject, id] of ids) {
-      // IMDb rates a whole series.
-      if (doubtful[site].has(subject) || (site === "imdb" && (by.get(id).length > 1 || seasons.get(seriesOf.get(subject)) > 1))) ids.delete(subject);
-    }
+    for (const subject of doubtful[site]) ids.delete(subject);
   }
   const siblings = (subject) => (series.get(seriesOf.get(subject)) ?? []).filter((s) => s.subject !== subject && s.date).map((s) => s.date);
   const rivals = (site, subject) => owners[site].get(found[site].get(subject)).filter((s) => s !== subject).map((s) => known.get(s));
   return { ...found, agreed, siblings, rivals };
 }
 
-const isFilm = (type) => /^(剧场版|movie|tvmovie)$/i.test(type ?? "");
-const isShow = (type) => /^(tv|tv_short|tvseries|tvminiseries)$/i.test(type ?? "");
+const isFilm = (type) => /^(剧场版|movie)$/i.test(type ?? "");
+const isShow = (type) => /^(tv|tv_short)$/i.test(type ?? "");
 
-/** Could `entry` of another site be this work? `entry`: type, and either date (2026-10-04, or without a day) or years.
- *  `siblings`, only when the ids themselves prove it: then the dates may be a year apart (a first run that was cut
- *  short), unless another entry of the series is closer. */
+/** Could `entry` of another site be this work? `entry`: type and date (2026-10-04, or without a day). `siblings`, only
+ *  when the ids themselves prove it: then the dates may be a year apart (a first run that was cut short), unless
+ *  another entry of the series is closer. */
 export function fits(work, entry, siblings = null) {
   if (isFilm(work.type) ? isShow(entry.type) : isShow(work.type) && isFilm(entry.type)) return false;
   const year = Number(work.date.slice(0, 4));
-  if (entry.years) {
-    const [from, to] = entry.years;
-    // Still going, or went on for years: more than this one season.
-    return Math.abs(from - year) <= 1 && (isFilm(entry.type) || !to || to <= year + 1);
-  }
   const [y, m, d] = (entry.date ?? "").split("-").map(Number);
   if (!y || !m) return y === year;
   const days = (date) => {

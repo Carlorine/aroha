@@ -6,6 +6,7 @@
   "tint": "#4FB39A",
   "version": "1.1.0",
   "apiVersion": 1,
+  "minAppVersion": "2.3.0",
   "requires": ["settings", "fetch", "pages", "service"],
   "service": "ani-rss",
   "access": ["library", "history"],

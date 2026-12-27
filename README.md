@@ -80,7 +80,7 @@ macOS 版下载文件名以 `-macOS-arm64.dmg` 结尾的安装包，打开后把
 | --- | --- |
 | [番剧时间表](modules/schedule.arohaplugin) | 从今天往下列出每天更新的番 |
 | [观看统计](modules/stats.arohaplugin) | 按周、月、年看自己的观看记录，可以生成分享图 |
-| [动画评分排行](modules/ratings.arohaplugin) | 对比 Bangumi、AniList、MAL 和 IMDb 对每季动画的评分 |
+| [动画评分排行](modules/ratings.arohaplugin) | 对比 Bangumi、AniList 和 MAL 对每季动画的评分 |
 | [自动追番](modules/anirss.arohaplugin) | 新一集出来就自动下载。下载时会同时上传给别人，退出 Aroha 就停 |
 | [字幕翻译](modules/subtitle-translate.arohaplugin) | 用你的 AI 服务把字幕翻译成别的语言，可以显示双语，也能翻译弹幕 |
 | [语音识别字幕](modules/speech-subtitles.arohaplugin) | 用你的 AI 服务把影片里的对白识别成原文字幕 |

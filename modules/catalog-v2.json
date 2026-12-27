@@ -10,6 +10,7 @@
         "tint": "#4FB39A",
         "version": "1.1.0",
         "apiVersion": 1,
+        "minAppVersion": "2.3.0",
         "requires": [
           "settings",
           "fetch",
@@ -100,11 +101,12 @@
       "manifest": {
         "id": "aroha.ratings",
         "name": "动画评分排行",
-        "summary": "对比 Bangumi、AniList、MAL 和 IMDb 对每季动画的评分",
+        "summary": "对比 Bangumi、AniList 和 MAL 对每季动画的评分",
         "symbol": "chart.bar.xaxis",
         "tint": "#E8A23D",
         "version": "1.0.0",
         "apiVersion": 1,
+        "minAppVersion": "2.3.0",
         "requires": [
           "settings",
           "fetch",
@@ -116,8 +118,7 @@
           "bgm.tv",
           "lain.bgm.tv",
           "anilist.co",
-          "myanimelist.net",
-          "www.imdb.com"
+          "myanimelist.net"
         ],
         "author": "Aroha",
         "kind": "script",
@@ -177,6 +178,7 @@
         "tint": "#3FA796",
         "version": "1.0.0",
         "apiVersion": 1,
+        "minAppVersion": "2.3.0",
         "requires": [
           "settings",
           "playback",
@@ -232,6 +234,7 @@
         "tint": "#5B8DEF",
         "version": "1.0.0",
         "apiVersion": 1,
+        "minAppVersion": "2.3.0",
         "requires": [
           "settings",
           "playback",
