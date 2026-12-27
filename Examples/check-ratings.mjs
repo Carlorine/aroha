@@ -94,6 +94,10 @@ for (let a = 1; a <= 10; a += 0.7) for (let b = 10; b <= 100; b += 7) {
   assert(isAmong({ scores, ...by(scores) }), JSON.stringify([scores, by(scores)]));
 }
 assert.equal(isAmong({ scores: { bangumi: [9.1, 1], imdb: [8.9, 1] }, common: { bangumi: 9, imdb: 9.6 }, total: 9.3 }), false);
+// MAL gives two decimals: a score at the very edge is still inside.
+const edge = { scores: { anilist: [69, 1848], mal: [6.61, 5691] }, common: { anilist: 6.4, mal: 6.5 } };
+assert.equal(isAmong({ ...edge, total: 6.61 }), true);
+assert.equal(isAmong({ ...edge, total: 6.6 }), false);
 // A site that agrees with the others moves nothing.
 const three = works.map((w) => ({ ...w, scores: { ...w.scores, imdb: [w.scores.bangumi[0] * 0.8 + 2, 1000] } })), all = reference({ a: three });
 const shift = three.map((w) => compare(w, all).total - compare({ scores: { bangumi: w.scores.bangumi, anilist: w.scores.anilist } }, all).total);

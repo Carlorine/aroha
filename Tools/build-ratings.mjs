@@ -132,7 +132,8 @@ async function jikan(bucket, ids) {
 
 /** IMDb's own daily files. One read covers every year. */
 async function table(name, wanted, take) {
-  const r = await fetch(`https://datasets.imdbws.com/${name}.tsv.gz`, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(300000) });
+  // title.basics is over 200 MB: about six minutes on a slow line.
+  const r = await fetch(`https://datasets.imdbws.com/${name}.tsv.gz`, { headers: { "User-Agent": agent }, signal: AbortSignal.timeout(900000) });
   if (!r.ok) throw new Error(`IMDb: HTTP ${r.status}`);
   const packed = Readable.fromWeb(r.body), text = createGunzip();
   packed.on("error", (e) => text.destroy(e));

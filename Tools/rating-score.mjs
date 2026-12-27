@@ -161,9 +161,9 @@ export function compare(work, sites) {
     ...(Math.abs(middle - total) > 0.005 && { limited: round(Math.abs(middle - total)) }) };
 }
 
-/** Does the combined score, as it is shown, lie among the scores it is made of? */
+/** Does the combined score lie among the scores it is made of? Then it also does as the page shows them, all rounded alike. */
 export function isAmong(work) {
   if (work.total === undefined) return true;
-  const originals = Object.keys(work.common).map((key) => outOfTen(key, work.scores[key][0])), shown = Number(work.total.toFixed(1));
-  return shown >= Math.min(...originals) - 1e-9 && shown <= Math.max(...originals) + 1e-9;
+  const originals = Object.keys(work.common).map((key) => outOfTen(key, work.scores[key][0]));
+  return work.total >= Math.min(...originals) - 1e-9 && work.total <= Math.max(...originals) + 1e-9;
 }
