@@ -4,7 +4,7 @@
 //   node Examples/check-ratings.mjs
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -93,10 +93,11 @@ assert(Math.abs(shift.reduce((a, b) => a + b) / shift.length) < 0.05);
 const thin = compare({ scores: { bangumi: [5, 5000], anilist: [85, 5000], mal: [10, 199] } }, all), without = compare({ scores: { bangumi: [5, 5000], anilist: [85, 5000] } }, all);
 assert.deepEqual(thin, without, "a score with too few votes counts nowhere");
 
-// Runs before the script. CASE says which sites are down and what is online.
+// Runs before the script. The file CASE says which sites are down and what is online. It is too long for a variable on Linux.
 const address = "https://aroha.invalid/data/ratings";
 const hook = `
-const { down = [], online, few, stop } = JSON.parse(process.env.CASE);
+import { readFileSync } from "node:fs";
+const { down = [], online, few, stop } = JSON.parse(readFileSync(process.env.CASE, "utf8"));
 globalThis.setTimeout = (done) => setImmediate(done);
 const year = new Date(Date.now() + 10 * 86400000).getUTCFullYear();
 const seen = [];
@@ -133,10 +134,11 @@ let count = 0;
 
 /** Without `--from` only today's lists are read, not everything since 2016. */
 async function run(options = {}, ...args) {
-  const out = join(root, String(count++)), from = args.includes("--from") ? [] : ["--from", "2100"];
+  const out = join(root, String(count++)), from = args.includes("--from") ? [] : ["--from", "2100"], given = `${out}.case`;
+  await writeFile(given, JSON.stringify(options));
   const child = await new Promise((done) => execFile(process.execPath,
     ["--import", `data:text/javascript,${encodeURIComponent(hook)}`, script, out, address, "--older", "0", ...from, ...args],
-    { env: { ...process.env, MAL_CLIENT_ID: "", CASE: JSON.stringify(options) }, timeout: 20000, maxBuffer: 1 << 24 },
+    { env: { ...process.env, MAL_CLIENT_ID: "", CASE: given }, timeout: 20000, maxBuffer: 1 << 24 },
     (error, stdout, stderr) => done({ code: error ? error.code ?? error.signal : 0, stdout, stderr })));
   const files = {};
   for (const name of await readdir(out).catch(() => [])) files[name] = JSON.parse(await readFile(join(out, name), "utf8"));
