@@ -43,7 +43,7 @@
       "manifest": {
         "id": "aroha.ratings",
         "name": "动画评分排行",
-        "summary": "对比 Bangumi、AniList 和 IMDb 对每季动画的评分",
+        "summary": "对比 Bangumi、AniList、MAL 和 IMDb 对每季动画的评分",
         "symbol": "chart.bar.xaxis",
         "tint": "#E8A23D",
         "version": "1.0.0",
