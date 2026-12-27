@@ -114,8 +114,10 @@ import Testing
         try await Task.sleep(for: .milliseconds(1300))
         let made = try await model.subtitleCues(try #require(model.selectedSubtitle).id)
         #expect(made.map(\.text) == (0..<24).map { "译文\($0)" })
-        #expect(made.map { ($0.start * 1000).rounded() } == (0..<24).map { Double($0 * 1000 + 250) })
-        #expect(made.map { ($0.end * 1000).rounded() } == (0..<24).map { Double($0 * 1000 + 900) })
+        let starts: [Int] = made.map { Int(($0.start * 1000).rounded()) }, ends: [Int] = made.map { Int(($0.end * 1000).rounded()) }
+        let seconds: [Int] = (0..<24).map { $0 * 1000 }
+        #expect(starts == seconds.map { $0 + 250 })
+        #expect(ends == seconds.map { $0 + 900 })
 
         // The app is started again: nothing is asked, the track is there.
         let asked = web.requests.count

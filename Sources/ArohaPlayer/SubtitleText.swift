@@ -76,7 +76,8 @@ enum SubtitleText {
         guard line.contains("-->"),
               let found = line.firstMatch(of: /^\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})[,.:](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{1,2})[,.:](\d{1,3})/) else { return nil }
         func seconds(_ h: Substring?, _ m: Substring, _ s: Substring, _ f: Substring) -> Double {
-            (Double(h ?? "0") ?? 0) * 3600 + (Double(m) ?? 0) * 60 + (Double(s) ?? 0) + (Double("0." + f) ?? 0)
+            let hours = Double(h ?? "0") ?? 0, minutes = Double(m) ?? 0, rest = Double("\(s).\(f)") ?? 0
+            return hours * 3600 + minutes * 60 + rest
         }
         return (seconds(found.1, found.2, found.3, found.4), seconds(found.5, found.6, found.7, found.8))
     }
