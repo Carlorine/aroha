@@ -8,10 +8,6 @@
 
 本地视频和媒体库，打开就能看。弹幕、追番、超分补帧、一起看，想用哪个开哪个。
 
-[![正式版](https://img.shields.io/github/v/release/asashiki/aroha?label=%E6%AD%A3%E5%BC%8F%E7%89%88&color=5B8DEF)](https://github.com/asashiki/aroha/releases/latest)
-[![下载次数](https://img.shields.io/github/downloads/asashiki/aroha/total?label=%E4%B8%8B%E8%BD%BD&color=5B8DEF)](https://github.com/asashiki/aroha/releases)
-[![许可证](https://img.shields.io/github/license/asashiki/aroha?label=%E8%AE%B8%E5%8F%AF%E8%AF%81&color=5B8DEF)](LICENSE)
-
 [**下载**](https://github.com/asashiki/aroha/releases/latest) ·
 [官网](https://aroha.win) ·
 [宣传片](https://aroha.win/videos/aroha.mp4) ·
