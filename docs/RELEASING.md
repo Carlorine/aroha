@@ -53,6 +53,12 @@
 1. 在 `mpv-build` 的 `aroha` 分支更新补丁，按那里的说明编译，把新的 `Libmpv.xcframework.zip` 发成新的 Release，不覆盖旧的。
 2. 更新那个分支 `Package.swift` 里的地址和校验值。
 3. 更新本仓库 `Package.swift` 里的提交号，以及 `Tools/verify-release-engine.sh` 里的引擎提交和校验值。
+4. 运行联合版本测试，确认 FFmpeg、libmpv、`aroha-anime-engine` 和应用端接口一致：
+
+   ```bash
+   Tools/test-joint-stack.sh                            # ABI、vtinterp/着色器与多格式回归
+   Tools/test-joint-stack.sh --app path/to/Aroha.app    # 再加上真实应用的包体、ANE 与 GLSL 检查
+   ```
 
 本机试验时，用 `AROHA_MPV_PATH` 指向自己的 `mpv-build` 文件夹。
 
