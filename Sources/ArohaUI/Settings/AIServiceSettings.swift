@@ -99,7 +99,8 @@ private struct AIServiceFields: View {
 
     var body: some View {
         field("服务商") {
-            Picker("服务商", selection: Binding(get: { provider }, set: change)) {
+            // Xcode 26.3 crashes on `set: change`.
+            Picker("服务商", selection: Binding(get: { provider }, set: { change(to: $0) })) {
                 if isLocal != nil {
                     Text("本机识别（免费）").tag(Self.local)
                     Divider()
