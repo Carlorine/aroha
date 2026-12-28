@@ -590,6 +590,14 @@ private extension LibraryClient {
         query.favoritesOnly = true
         #expect(try await scratch.open().items(query).items.map(\.title) == ["A"])
     }
+
+    @Test func severalFoldersAreScannedInOneBatch() async throws {
+        let scratch = Scratch(), client = scratch.open()
+        let names = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"]
+        for name in names { scratch.add("\(name)/Season 1/\(name) S01E01.mkv") }
+        #expect(try await client.scan())
+        #expect(try await client.all().map(\.title).sorted() == names.sorted())
+    }
 }
 
 /// Answers only when it is given up.
@@ -669,5 +677,20 @@ private struct OldBackup: Decodable { let servers: [OldAccount]? }
         later.refresh(force: true)
         state = await settled(later, id)
         #expect(state.shows == 0 && !state.isOffline && state.problem == nil)
+    }
+
+    @Test func addingAFolderScansItsSubfolders() async throws {
+        let scratch = Scratch()
+        for name in ["Alpha", "Beta", "Gamma", "Delta"] { scratch.add("\(name)/Season 1/\(name) S01E01.mkv") }
+        let manager = ServerManager(folder: scratch.home, library: { account, password in
+            LibraryClient.files(account, password: password).map {
+                LibraryClient(account: account, files: $0, home: scratch.home.appendingPathComponent("library"), store: scratch.store,
+                              lookup: FakeLookup([]), downloads: LocalShows(memory: scratch.home.appendingPathComponent("none.json"), store: scratch.store))
+            }
+        })
+        let center = LibraryCenter(servers: { manager })
+        let account = try await center.add(.folder(scratch.root))
+        let state = await settled(center, account.id)
+        #expect(state.shows == 4 && !state.isOffline && state.problem == nil)
     }
 }
