@@ -32,6 +32,7 @@ struct AIServiceSettings: View {
 
             SettingsSection("文本模型 · 用于翻译字幕和弹幕") {
                 AIServiceFields(use: .chat, address: $settings.address, key: $settings.key, model: $settings.chatModel,
+                                isLocal: AISettings.canTranslateLocally ? $settings.isTextLocal : nil,
                                 example: "模型名", outcome: outcomes[.chat])
             }
             SettingsSection("语音识别模型 · 用于把对白识别成字幕") {
@@ -49,15 +50,15 @@ struct AIServiceSettings: View {
         .onDisappear { test?.cancel() }
     }
 
-    /// This Mac needs no test.
-    private var tested: [AIService.Use] { settings.isSpeechLocal ? [.chat] : [.chat, .speech] }
+    /// What this Mac does itself needs no test.
+    private var tested: [AIService.Use] { (settings.isTextLocal ? [] : [.chat]) + (settings.isSpeechLocal ? [] : [.speech]) }
 
     private func runTest() {
         settings.save()
         outcomes = [:]
         let settings = settings, tested = tested
         test = Task {
-            async let chat = Self.outcome(.chat, settings)
+            async let chat = tested.contains(.chat) ? Self.outcome(.chat, settings) : nil
             async let speech = tested.contains(.speech) ? Self.outcome(.speech, settings) : nil
             let found = await [AIService.Use.chat: chat, .speech: speech].compactMapValues { $0 }
             guard !Task.isCancelled else { return }
@@ -102,7 +103,7 @@ private struct AIServiceFields: View {
             // Xcode 26.3 crashes on `set: change`.
             Picker("服务商", selection: Binding(get: { provider }, set: { change(to: $0) })) {
                 if isLocal != nil {
-                    Text("本机识别（免费）").tag(Self.local)
+                    Text(use == .chat ? "系统翻译（免费）" : "本机识别（免费）").tag(Self.local)
                     Divider()
                 }
                 ForEach(providers) { Text($0.name).tag($0.id) }
@@ -115,7 +116,14 @@ private struct AIServiceFields: View {
         }
         ArohaHairline()
         if provider == Self.local {
-            field("模型") { LocalSpeechModels() }
+            if use == .chat {
+                field("语言包") {
+                    Text("首次翻译时由 macOS 下载").foregroundStyle(Theme.secondaryText)
+                    Spacer(minLength: 0)
+                }
+            } else {
+                field("模型") { LocalSpeechModels() }
+            }
         } else {
             online
         }

@@ -5,6 +5,8 @@ const VERSION = 2;
 const WORKERS = 3, FIRST = 6, BATCH = 30, SPARE = 5, BATCH_CHARS = 2400, BEFORE = 6, AFTER = 3;
 /** 中文和日文一行放得下的字数，和一次最多问几个反复出现的词。 */
 const LINE = 20, TERMS = 6;
+/** 系统翻译又快又不花钱，一次多给些。 */
+const SYSTEM_FIRST = 20, SYSTEM_BATCH = 100;
 const COMMENTS = 1500, COMMENT_BATCH = 60;
 /** 连续这么多次回答一行都用不上，就是模型不合适，不再花钱。 */
 const USELESS = 6;
@@ -63,7 +65,10 @@ let round = 0;
 let left = null;
 
 const setting = (key, fallback) => aroha.settings.get(key) ?? fallback;
-const target = () => TARGETS.find((t) => t.value === setting("target")) ?? TARGETS[0];
+/** `key` 分得清是谁译的：系统翻译和 AI 的译文各存各的，互不顶替。 */
+const way = (to, system) => ({ ...to, system, key: system ? to.value + ":system" : to.value });
+const target = () => way(TARGETS.find((t) => t.value === setting("target")) ?? TARGETS[0], aroha.ai.status().translate === true);
+const targetOf = (key) => TARGETS.flatMap((to) => [way(to, false), way(to, true)]).find((to) => to.key === key);
 const bilingual = () => setting("bilingual", false) === true;
 const withComments = () => setting("comments", false) === true;
 const redraw = () => { if (page?.isOpen) page.redraw(); };
@@ -220,6 +225,19 @@ async function ask(work, rules, content) {
   return reply;
 }
 
+/** 交给系统翻译，一句对一句。`sample` 用来认原文是什么语言。 */
+async function askSystem(work, texts, sample) {
+  if (canceled(work)) throw new Stopped();
+  try {
+    const reply = await aroha.ai.translate({ texts, to: work.target.value, sample: sample.slice(0, 4000) });
+    if (canceled(work)) throw new Stopped();
+    return reply;
+  } catch (error) {
+    if (canceled(work)) throw new Stopped();
+    throw error;
+  }
+}
+
 function judge(work, good) {
   work.useless = good ? 0 : work.useless + 1;
   if (work.useless >= USELESS) throw new Error(work.refusal || "这个模型没有按要求回答，换一个对话模型试试");
@@ -234,9 +252,10 @@ function pick(work) {
   let from = work.cues.findIndex((cue, i) => cue.end >= at && free(i));
   if (from < 0) from = work.cues.findIndex((_, i) => free(i));
   if (from < 0) return [];
-  const size = work.begun ? BATCH : FIRST, list = [];
+  const { system } = work.target, list = [];
+  const size = work.begun ? (system ? SYSTEM_BATCH : BATCH) : system ? SYSTEM_FIRST : FIRST;
   work.begun = true;
-  for (let i = from, room = BATCH_CHARS; i < work.cues.length && list.length < size && free(i); i++) {
+  for (let i = from, room = system ? BATCH_CHARS * 4 : BATCH_CHARS; i < work.cues.length && list.length < size && free(i); i++) {
     room -= work.cues[i].text.length;
     if (room < 0 && list.length) break;
     list.push(i);
@@ -249,7 +268,25 @@ function pick(work) {
   return list.slice(0, list.indexOf(end) + 1);
 }
 
+/** 系统翻译不看上下文。一句分成两行的先接起来，两个人各说一行的分开译。 */
+async function translateWithSystem(work, list) {
+  const parts = list.map((i) => {
+    const lines = work.cues[i].text.split(/\s*\n\s*/);
+    return lines.every((line) => /^[-–—・]/u.test(line)) ? lines : [lines.join(" ")];
+  });
+  const { texts, from } = await askSystem(work, parts.flat(), work.cues.map((cue) => cue.text).join("\n"));
+  if (from === work.target.value) throw new Error(`字幕已经是${work.target.label}`);
+  let at = 0;
+  list.forEach((i, n) => {
+    const text = texts.slice(at, at += parts[n].length).join("\n").trim();
+    if (!text) work.kept += 1;
+    work.done[i] = text ? fold(text, work.target.value) : work.cues[i].text;
+  });
+  publish(work);
+}
+
 async function translate(work, list, tries = 0) {
+  if (work.target.system) return translateWithSystem(work, list);
   const cues = work.cues, first = list[0], last = list[list.length - 1], lead = Math.min(BEFORE, first);
   const told = (i) => work.done[i] === undefined ? cues[i].text : `${cues[i].text} → ${work.done[i]}`;
   const around = cues.slice(first - lead, last + AFTER + 1).map((cue) => cue.text).join("\n").toLowerCase();
@@ -316,7 +353,7 @@ function publish(work) {
     return done === undefined || done === text ? { start, end, text } : { start, end, text: shown(done, work), note: both ? text.replace(/\n/g, " ") : undefined };
   });
   aroha.subtitles.add({
-    id: TRACK, title: `${work.target.label} · ${both ? "双语" : "AI 翻译"}`, language: work.target.value, cues, select: work.select,
+    id: TRACK, title: `${work.target.label} · ${both ? "双语" : work.target.system ? "系统翻译" : "AI 翻译"}`, language: work.target.value, cues, select: work.select,
   });
   work.select = undefined;
   work.shown = true;
@@ -325,8 +362,8 @@ function publish(work) {
 
 const recordKey = (id) => `film:${VERSION}:` + hash(id);
 /** 影片只记最近一份译完的，和它显示在哪里。 */
-const remember = (work) => aroha.cache.set(recordKey(work.film), { result: resultKey(work), target: work.target.value, slot: work.slot });
-const resultKey = (work) => `text:${VERSION}:${hash(work.film)}:${work.print}:${work.target.value}`;
+const remember = (work) => aroha.cache.set(recordKey(work.film), { result: resultKey(work), target: work.target.key, slot: work.slot });
+const resultKey = (work) => `text:${VERSION}:${hash(work.film)}:${work.print}:${work.target.key}`;
 
 /** 存下译到哪里，重开时接着用。 */
 async function save(work) {
@@ -359,7 +396,7 @@ async function translateSubtitle(work, before, again) {
   work.cues = cues.filter((cue) => cue.text.trim());
   if (!work.cues.length) throw new Error("这条字幕里没有文字");
   work.print = hash(work.cues.map((cue) => `${cue.start} ${cue.text}`).join("\n"));
-  const known = before?.target.value === work.target.value ? before : null;
+  const known = before?.target.key === work.target.key ? before : null;
   // 原字幕多出了几行，比如还在识别的，只译新的。
   const redo = again && known?.print === work.print;
   const stored = redo ? undefined : await aroha.cache.get(resultKey(work));
@@ -411,7 +448,7 @@ function plain(text, language) {
 }
 
 /** 每种语言各存各的，换了语言不会拿错。 */
-const commentKey = (id, to) => `comments:${VERSION}:${hash(id)}:${to.value}`;
+const commentKey = (id, to) => `comments:${VERSION}:${hash(id)}:${to.key}`;
 
 function showComments() {
   if (comments?.film !== aroha.player.film || !Object.keys(comments.done).length) return;
@@ -426,7 +463,7 @@ const isDone = (work, text) => Object.hasOwn(work.done, text) || work.failed.inc
 
 function missing() {
   if (!withComments()) return 0;
-  const known = comments?.target.value === target().value ? comments : null;
+  const known = comments?.target.key === target().key ? comments : null;
   left ??= wanted(target()).filter((text) => !known || !isDone(known, text)).length;
   return left;
 }
@@ -437,12 +474,12 @@ const makeComments = (id, to, stored) => Object.assign(makeWork(id, to), { done:
 async function recall() {
   const id = aroha.player.film, to = target(), own = round;
   if (!id || !withComments()) return;
-  if (comments?.target.value !== to.value) {
+  if (comments?.target.key !== to.key) {
     const stored = await aroha.cache.get(commentKey(id, to));
-    if (own !== round || !withComments() || target().value !== to.value) return;
+    if (own !== round || !withComments() || target().key !== to.key) return;
     if (stored) comments = makeComments(id, to, stored);
   }
-  if (comments?.target.value === to.value) showComments();
+  if (comments?.target.key === to.key) showComments();
   left = null;
   redraw();
 }
@@ -457,9 +494,11 @@ async function translateComments(work, again) {
   work.total = list.length;
   for (let texts; (texts = batches.shift());) {
     const batch = texts.map((text, i) => [i + 1, text]);
-    const answer = await ask(work, COMMENT_RULES(work.target), { title: work.title, lines: Object.fromEntries(batch) });
+    const answer = work.target.system
+      ? { lines: Object.fromEntries((await askSystem(work, texts, texts.join("\n"))).texts.map((text, i) => [i + 1, text])) }
+      : await ask(work, COMMENT_RULES(work.target), { title: work.title, lines: Object.fromEntries(batch) });
     const { good, again: bad } = check(batch, answer, work.target.value, true);
-    judge(work, good.length);
+    if (!work.target.system) judge(work, good.length);
     // 一条不合适会让整批被拒绝，分开再问。
     if (!answer && texts.length > 8) {
       const half = Math.ceil(texts.length / 2);
@@ -556,7 +595,7 @@ async function restore() {
   const own = round;
   await recall();
   const record = await aroha.cache.get(recordKey(id));
-  const to = record && TARGETS.find((t) => t.value === record.target), stored = to && await aroha.cache.get(record.result);
+  const to = record && targetOf(record.target), stored = to && await aroha.cache.get(record.result);
   if (own !== round || !stored?.finished) return;
   job = makeWork(id, to);
   fill(job, stored);
@@ -593,13 +632,14 @@ function progress() {
 }
 
 function view() {
-  if (!aroha.ai.status().chat) return note("未填写翻译模型（设置 → AI 服务）");
+  const { chat, translate: system } = aroha.ai.status();
+  if (!chat && !system) return note("未填写翻译模型（设置 → AI 服务）");
   const list = aroha.subtitles.list().filter((track) => track.own !== TRACK), usable = list.filter((track) => track.text);
   // 译文放上去以后，原来的字幕就不是选中的了，所以先找译文是从哪条来的。
   const isSource = (track) => job.source === null ? job.origin === originOf(track) : job.source === track.id;
   const source = usable.find((track) => track.id === chosen) ?? (job && usable.find(isSource)) ?? usable.find((track) => track.selected) ?? usable[0];
   const running = isRunning(), to = target();
-  const mine = !running && source && job?.cues.length > 0 && job.target.value === to.value && isSource(source);
+  const mine = !running && source && job?.cues.length > 0 && job.target.key === to.key && isSource(source);
   const isFinished = mine && job.finished, onlyComments = !running && (!source || isFinished) && missing() > 0;
   const title = onlyComments ? "翻译弹幕" : isFinished ? "重新翻译" : mine && lineCount(job) ? "继续翻译" : "翻译";
   return { type: "column", gap: 12, children: [

@@ -68,6 +68,9 @@ public final class AIService: Sendable {
     /// Is everything filled in? Says nothing about whether it works. The Mac's own recognition is always ready.
     public func isReady(_ use: Use) -> Bool { settings().isFilledIn(use) }
 
+    /// Text goes to the translation of macOS and not to a service.
+    public var translatesLocally: Bool { settings().isTextLocal }
+
     /// 0...1 while the Mac's own recognition downloads a model.
     public var speechDownload: Double? { local.download }
 
@@ -76,7 +79,8 @@ public final class AIService: Sendable {
     /// `json`: ask for one JSON object. A service that doesn't know this, or a temperature, is asked without it, and not
     /// asked with it again.
     public func chat(_ messages: [Message], json: Bool = false, temperature: Double? = nil, timeout: Double = 120) async throws -> Reply {
-        guard let endpoint = settings().endpoint(.chat) else { throw AIProblem.notSetUp }
+        let settings = settings()
+        guard settings.isFilledIn(.chat), let endpoint = settings.endpoint(.chat) else { throw AIProblem.notSetUp }
         var extras: Set<String> = []
         if json { extras.insert("response_format") }
         if temperature != nil { extras.insert("temperature") }

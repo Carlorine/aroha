@@ -54,6 +54,7 @@ public struct RootView: View {
         .environment(\.showsWatchedBadges, watchedBadges)
         .frame(minWidth: 960, minHeight: 600)
         .background(WindowConfigurator(playingVideo: playingFullScreen, reviews: reviews))
+        .background(SystemTranslationHost())
         .modifier(YearReviewHost(presenter: reviews))
         .onOpenURL { url in
             if url.isFileURL {

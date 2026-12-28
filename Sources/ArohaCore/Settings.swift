@@ -52,6 +52,7 @@ public enum SettingKey: String, CaseIterable, Sendable {
     case aiSpeechModel = "ai.speechModel"
     case aiSeparateSpeech = "ai.separateSpeech"         // Bool: false in what 2.3.0 stored when both services were one
     case aiSpeechAddress = "ai.speechAddress"
+    case aiLocalText = "ai.localText"                   // Bool: translated by macOS
     case aiLocalSpeech = "ai.localSpeech"               // Bool: recognised on this Mac
 }
 

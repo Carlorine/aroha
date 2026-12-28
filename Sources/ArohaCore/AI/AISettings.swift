@@ -3,6 +3,8 @@ import Foundation
 /// What the user chose: one service for text, one for speech. The addresses and models are ordinary settings; the
 /// keys are only in `Credentials`.
 public struct AISettings: Sendable, Equatable {
+    /// Text is translated by macOS itself. As with speech, the service below is kept.
+    public var isTextLocal = false
     public var address = ""
     public var key: String?
     public var chatModel = ""
@@ -13,6 +15,9 @@ public struct AISettings: Sendable, Equatable {
     public var speechModel = ""
 
     public init() {}
+
+    /// Whether this macOS can translate.
+    public static var canTranslateLocally: Bool { if #available(macOS 15, *) { true } else { false } }
 
     private static let keyName = "ai.key", speechKeyName = "ai.speechKey"
 
@@ -29,7 +34,8 @@ public struct AISettings: Sendable, Equatable {
             // Aroha 2.3.0 used one address and key for both unless told otherwise.
             (settings.speechAddress, settings.speechKey) = (settings.address, settings.key)
         }
-        // Whoever had filled in a service for speech keeps it.
+        // Whoever had filled in a service keeps it.
+        settings.isTextLocal = canTranslateLocally && Settings.bool(.aiLocalText, default: settings.endpoint(.chat) == nil)
         settings.isSpeechLocal = Settings.bool(.aiLocalSpeech, default: settings.endpoint(.speech) == nil)
         return settings
     }
@@ -39,6 +45,7 @@ public struct AISettings: Sendable, Equatable {
         Settings.set(.aiChatModel, chatModel)
         Settings.set(.aiSpeechModel, speechModel)
         Settings.set(.aiSeparateSpeech, true)
+        Settings.set(.aiLocalText, isTextLocal)
         Settings.set(.aiLocalSpeech, isSpeechLocal)
         Settings.set(.aiSpeechAddress, Self.withoutAccount(speechAddress))
         for (name, key) in [(Self.keyName, key), (Self.speechKeyName, speechKey)] {
@@ -62,7 +69,13 @@ public struct AISettings: Sendable, Equatable {
         return isWhole ? clean : String(clean.dropFirst(scheme.count))
     }
 
-    public func isFilledIn(_ use: AIService.Use) -> Bool { use == .speech && isSpeechLocal || endpoint(use) != nil }
+    /// Whether `use` can be asked of `AIService`. Chat can't while macOS translates.
+    public func isFilledIn(_ use: AIService.Use) -> Bool {
+        switch use {
+        case .chat: !isTextLocal && endpoint(.chat) != nil
+        case .speech: isSpeechLocal || endpoint(.speech) != nil
+        }
+    }
 
     /// The speech model that is used when none is typed in. nil: only the user knows what this service calls its own.
     public var knownSpeechModel: String? { AIProvider.of(speechAddress)?.speechModel }

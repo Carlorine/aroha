@@ -553,10 +553,10 @@ const files = await aroha.service.files();   // [{ path: "番名/Season 1/[字�
 ### 填好了没有
 
 ```js
-const { chat, transcribe, download } = aroha.ai.status();   // chat 和 transcribe 填好了是 true
+const { chat, translate, transcribe, download } = aroha.ai.status();   // chat 和 transcribe 填好了是 true
 ```
 
-直接返回，不是 Promise。只说明填没填好，不保证能连上。本机识别不用填，`transcribe` 一直是 `true`。`download` 只在下载本机识别模型时有，0–1。
+直接返回，不是 Promise。只说明填没填好，不保证能连上。用户选了系统翻译时 `translate` 是 `true`，`chat` 是 `false`；2.3.0 没有 `translate`。本机识别不用填，`transcribe` 一直是 `true`。`download` 只在下载本机识别模型时有，0–1。
 
 ### 对话
 
@@ -575,6 +575,22 @@ const { text, finish } = await aroha.ai.chat({
 | `timeout` | 秒，5–600，默认 120 |
 
 `finish` 是 `stop`，回答被截断时是 `length`，也可能是服务给的其他值。全部内容最多 1 MB。服务不肯处理某段内容时，错误里有「没有接受这段内容」。
+
+### 系统翻译
+
+```js
+const { texts, from } = await aroha.ai.translate({ texts: ["こんにちは"], to: "zh-Hans" });
+```
+
+用 macOS 自带的翻译，只在 `status().translate` 是 `true` 时能用，`ai` 里写 `chat` 就可以。
+
+| 字段 | 说明 |
+|---|---|
+| `texts` | 必填，1–500 段文字。一段对一段，不看上下文 |
+| `to` | 必填，语言代码，如 `zh-Hans` `ja` |
+| `sample` | 同一份内容的更多文字，用来认原文是什么语言。省略时只看 `texts` |
+
+返回的 `texts` 顺序不变，`from` 是认出的原文语言。它和 `to` 相同时原样返回。没有语言包时系统会问用户要不要下载，用户不下载就失败。
 
 ### 识别语音
 

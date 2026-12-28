@@ -40,6 +40,10 @@ class Player {
           const reply = await player.answer(asked.lines, asked, messages[0].content);
           return { text: typeof reply === "string" ? reply : JSON.stringify(reply), finish: "stop" };
         }),
+        translate: (asked) => running(async () => {
+          player.systemAsked = [...player.systemAsked ?? [], plain(asked)];
+          return { texts: asked.texts.map((text) => "系" + text), from: player.spoken ?? "ja" };
+        }),
         transcribe: (asked) => running(async () => {
           player.heard.push(plain(asked));
           const to = Math.min(asked.from + asked.length, player.duration);
@@ -573,6 +577,48 @@ const checks = {
     await p.finish();
     const { なにこれ: _, ...rest } = given;
     assert.deepEqual(p.replaced, rest);
+  },
+
+  async "macOS translates: nothing goes to a model, every line keeps its place"() {
+    const p = new Player(translate), source = cues(150);
+    source[3].text = "first half\nsecond half";
+    source[4].text = "- one\n- two";
+    p.status = { chat: false, translate: true };
+    p.subtitle(source);
+    p.comments = [{ text: "so good", count: 2 }];
+    p.part("同时翻译弹幕").onChange(true);
+    p.tap("翻译");
+    await p.finish();
+    assert.equal(p.chats.length, 0);
+    assert.equal(p.last.title, "简体中文 · 系统翻译");
+    assert.deepEqual(p.last.cues.map(({ start, end }) => [start, end]), source.map(({ start, end }) => [start, end]));
+    assert.equal(p.last.cues[0].text, "系" + source[0].text);
+    assert(p.systemAsked.some(({ texts }) => texts.includes("first half second half")));
+    assert.match(p.last.cues[4].text, /^系- one\s*系- two$/);
+    assert.deepEqual(p.replaced, { "so good": "系so good" });
+    p.part("重新翻译");
+    // It comes back after a relaunch, and a model starts from nothing of it.
+    const next = new Player(translate, p.kept);
+    next.status = { chat: false, translate: true };
+    next.subtitle(source);
+    await next.event("started");
+    assert.equal(next.last.title, "简体中文 · 系统翻译");
+    next.status = { chat: true, translate: false };
+    next.tap("翻译");
+    await next.finish();
+    assert.equal(next.last.title, "简体中文 · AI 翻译");
+    assert(next.last.cues.every(({ text }) => !text.startsWith("系")));
+  },
+
+  async "macOS translates: a subtitle in that language already"() {
+    const p = new Player(translate);
+    p.status = { chat: false, translate: true };
+    p.spoken = "zh-Hans";
+    p.subtitle(cues(5));
+    p.tap("翻译");
+    await p.finish();
+    assert.match(p.words(), /字幕已经是简体中文/);
+    assert.equal(p.added.length, 0);
   },
 
   async "speech: from the viewer to the end, then the beginning, all of it once"() {

@@ -29,9 +29,10 @@ final class ScriptAI {
         watchFilm()
     }
 
-    /// `download`: 0...1, only while a speech model is being downloaded.
+    /// `translate`: macOS does it, in place of `chat`. `download`: 0...1, only while a speech model is being downloaded.
     var status: [String: Any] {
         var status: [String: Any] = ["chat": uses.contains("chat") && service.isReady(.chat),
+                                     "translate": uses.contains("chat") && service.translatesLocally,
                                      "transcribe": uses.contains("transcribe") && service.isReady(.speech)]
         if uses.contains("transcribe"), let download = service.speechDownload { status["download"] = download }
         return status
@@ -80,6 +81,21 @@ final class ScriptAI {
                                            temperature: Self.number(options["temperature"]).map { min(max($0, 0), 2) },
                                            timeout: min(max(Self.number(options["timeout"]) ?? 120, 5), 600))
         return try Self.json(["text": reply.text, "finish": reply.finish])
+    }
+
+    /// With the translation of macOS. `sample`: more of the same text, to tell its language by.
+    func translate(_ options: [String: Any]) async throws -> String {
+        guard let texts = options["texts"] as? [String], (1...500).contains(texts.count), let to = options["to"] as? String,
+              to.wholeMatch(of: /[a-z]{2,3}(-[A-Za-z]{2,4})?/) != nil else {
+            throw ScriptLibrary.Failure("ai.translate 要 texts：[文字]，和 to：语言代码")
+        }
+        guard service.translatesLocally else { throw ScriptLibrary.Failure("用户没有选系统翻译") }
+        guard let from = SystemTranslation.language(of: options["sample"] as? String ?? texts.joined(separator: "\n")) else {
+            throw ScriptLibrary.Failure("认不出原文是什么语言")
+        }
+        // Nothing to do, and macOS would call it an error.
+        let found = from == to ? texts : try await SystemTranslation.shared.translate(texts, from: from, to: to)
+        return try Self.json(["texts": found, "from": from])
     }
 
     // MARK: Speech
@@ -195,7 +211,13 @@ extension ScriptPlugin {
                     guard text.utf8.count <= Self.maxQuestion, let options = Self.json(text) as? [String: Any] else {
                         throw ScriptLibrary.Failure("内容写法不对，或者超过 1 MB")
                     }
-                    return try await ai.run(use) { use == "chat" ? try await $0.chat(options) : try await $0.transcribe(options) }
+                    return try await ai.run(use == "translate" ? "chat" : use) {
+                        switch use {
+                        case "chat": try await $0.chat(options)
+                        case "translate": try await $0.translate(options)
+                        default: try await $0.transcribe(options)
+                        }
+                    }
                 }
             }
         }

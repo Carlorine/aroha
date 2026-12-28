@@ -46,6 +46,8 @@ flowchart TD
 
 AI 服务是 ArohaCore 里的 `AIService`，支持 OpenAI 和接口相同的服务。模块通过它提问，拿不到地址和密钥。识别语音还可以由本机完成，见 `LocalSpeech`：引擎是 [TinyASR](https://github.com/asashiki/tinyasr/tree/aroha)，随应用一起编译，模型在第一次用到时从它的 Release 下载并核对 sha256。
 
+翻译还可以交给 macOS 15 起自带的翻译，见 ArohaPluginSDK 里的 `SystemTranslation`。系统只把翻译会话交给窗口里的视图，也由它询问要不要下载语言包，所以主窗口里放着一个 `SystemTranslationHost`，请求排队逐个处理。
+
 ## 跨平台
 
 - 各平台共用脚本模块、模块目录和数据格式。新增字段时要让旧版本仍能读取，接口文档写成对任何平台都成立的要求。

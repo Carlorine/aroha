@@ -102,6 +102,22 @@ import Testing
         }
     }
 
+    /// The same for text, on a macOS that can translate.
+    @MainActor @Test func macOSTranslatesUntilAServiceIsFilledIn() {
+        defer { AISettings().save() }
+        for model in ["", "m"] {
+            var old = AISettings()
+            (old.address, old.chatModel) = ("https://api.example.com/v1", model)
+            old.save()
+            Settings.defaults.removeObject(forKey: SettingKey.aiLocalText.rawValue)
+            var found = AISettings.load()
+            #expect(found.isTextLocal == (model.isEmpty && AISettings.canTranslateLocally) && found.isFilledIn(.chat) == !model.isEmpty)
+            found.isTextLocal = AISettings.canTranslateLocally
+            found.save()
+            #expect(AISettings.load() == found && found.isFilledIn(.chat) == (!model.isEmpty && !AISettings.canTranslateLocally))
+        }
+    }
+
     // MARK: Models
 
     @Test func models() async throws {

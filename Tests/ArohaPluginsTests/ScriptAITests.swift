@@ -77,11 +77,32 @@ import Testing
         defer { web.stop() }
         let module = try await Module(AIServiceTests.service(web.address))
         defer { module.close() }
-        #expect(try await module.object("aroha.ai.status()") as? [String: Bool] == ["chat": true, "transcribe": true])
+        #expect(try await module.object("aroha.ai.status()") as? [String: Bool] == ["chat": true, "translate": false, "transcribe": true])
         #expect(try await module.object(hello) as? [String: String] == ["text": "你好", "finish": "stop"])
         #expect(try await module.ask("aroha.ai.chat({ messages: \"hi\" })").hasPrefix("error: ai.chat"))
         #expect(try await module.ask("aroha.ai.chat()").hasPrefix("error: ai.chat"))
         #expect(web.requests.count == 1)
+    }
+
+    /// Chosen in the settings, it takes the place of the service, which then isn't asked, whatever is filled in.
+    @Test func macOSTranslatesInPlaceOfTheService() async throws {
+        let web = try await LocalWeb { _ in AIServiceTests.said("你好") }
+        defer { web.stop() }
+        #expect(SystemTranslation.language(of: "昨日あなたを待っていました") == "ja" && SystemTranslation.language(of: "…") == nil)
+        let online = try await Module(AIServiceTests.service(web.address))
+        #expect(try await online.ask("aroha.ai.translate({ texts: [\"hi\"], to: \"ja\" })") == "error: 用户没有选系统翻译")
+        online.close()
+        var settings = AISettings()
+        (settings.address, settings.key, settings.chatModel, settings.isTextLocal) = (web.address, "sk-secret", "m", true)
+        let module = try await Module(AIService(settings: { [settings] in settings }))
+        defer { module.close() }
+        #expect(try await module.object("aroha.ai.status()") as? [String: Bool] == ["chat": false, "translate": true, "transcribe": false])
+        #expect(try await module.ask(hello).hasPrefix("error: "))
+        #expect(try await module.ask("aroha.ai.translate({ texts: [], to: \"ja\" })").hasPrefix("error: ai.translate"))
+        // Text in that language already needs no session.
+        let same = try await module.object("aroha.ai.translate({ texts: [\"昨日あなたを待っていました\"], to: \"ja\" })")
+        #expect(same["texts"] as? [String] == ["昨日あなたを待っていました"] && same["from"] as? String == "ja")
+        #expect(web.requests.isEmpty)
     }
 
     /// Only from the official catalog, or a folder while developing. It is the user's money.
@@ -98,7 +119,7 @@ import Testing
         #expect(try await folder.ask(hello).hasPrefix("error: 只有"))
         folder.close()
         let onlySpeech = try await Module(service, uses: ["transcribe"])
-        #expect(try await onlySpeech.object("aroha.ai.status()") as? [String: Bool] == ["chat": false, "transcribe": true])
+        #expect(try await onlySpeech.object("aroha.ai.status()") as? [String: Bool] == ["chat": false, "translate": false, "transcribe": true])
         #expect(try await onlySpeech.ask(hello).hasPrefix("error: "))
         onlySpeech.close()
         #expect(web.requests.count == 1)

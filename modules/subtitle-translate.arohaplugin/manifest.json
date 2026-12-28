@@ -1,10 +1,10 @@
 {
   "id": "aroha.translate",
   "name": "字幕翻译",
-  "summary": "用你的 AI 服务把字幕翻译成别的语言，可以显示双语",
+  "summary": "把字幕翻译成别的语言，可以显示双语",
   "symbol": "character.bubble",
   "tint": "#5B8DEF",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 1,
   "minAppVersion": "2.3.0",
   "requires": ["settings", "playback", "subtitles", "danmaku", "cache", "ai"],

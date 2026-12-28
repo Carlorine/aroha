@@ -35,7 +35,7 @@ import ArohaPlayer
 //   aroha.history.summary({from, to})               → Promise<{minutes, episodes, days, …}>, `access`: history
 //   aroha.service.status() / .call(name, {query, body, timeout}) / .files()      the program in the manifest's `service`
 //   aroha.service.install() / .connect() / .restart() / .openFolder() / .play({path, subject, title, season, episode})
-//   aroha.ai.status() / .chat({messages, json, …}) / .transcribe({from, length, language, prompt}) / .cancel()
+//   aroha.ai.status() / .chat({messages, json, …}) / .translate({texts, to, sample}) / .transcribe({from, length, language, prompt}) / .cancel()
 //                                                   the AI service in the settings, for official modules with `ai`
 //   aroha.subtitles.list() / .read(id) / .add({id, title, language, select, cues}) / .remove(id) / .onChange(fn)
 //   aroha.subtitles.panel({title}, fn)              a tab in the player's subtitle panel, during startup; fn(page) as above
@@ -635,6 +635,7 @@ final class ScriptPlugin: ArohaPlugin {
                 return parse(status);
               },
               chat: (options) => asked((ok, no) => native.aiAsk("chat", stringify(options || {}), ok, no)),
+              translate: (options) => asked((ok, no) => native.aiAsk("translate", stringify(options || {}), ok, no)),
               transcribe: (options) => asked((ok, no) => native.aiAsk("transcribe", stringify(options || {}), ok, no)),
               cancel: () => native.aiCancel(),
             },
