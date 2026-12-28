@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 products="${AROHA_PRODUCTS:-.build/debug}"
+products_abs="$(cd "$products" && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/aroha-player-test.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 frameworks=()
@@ -18,7 +19,8 @@ xcrun swiftc -swift-version 6 -j 2 -whole-module-optimization -target arm64-appl
     -parse-as-library -module-name ArohaPlayer -I "$products" -F "$products" \
     Sources/ArohaPlayer/*.swift Sources/ArohaPlayer/Engine/*.swift Tools/PlaybackRegression.swift \
     "$products"/{ArohaCore,_MPVKit,_FFmpeg}.o "${frameworks[@]}" "$products/libMoltenVK.a" \
-    -lz -lbz2 -liconv -lexpat -lresolv -lxml2 -lc++ -lsqlite3 -Xlinker -dead_strip -o "$work/check"
+    -lz -lbz2 -liconv -lexpat -lresolv -lxml2 -lc++ -lsqlite3 \
+    -Xlinker -rpath -Xlinker "$products_abs" -Xlinker -dead_strip -o "$work/check"
 ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=320x180:rate=24 \
     -f lavfi -i sine=frequency=1000:sample_rate=48000 -t 12 -c:v libx264 -threads 2 \
     -preset ultrafast -g 48 -c:a aac "$work/sample.mp4"
