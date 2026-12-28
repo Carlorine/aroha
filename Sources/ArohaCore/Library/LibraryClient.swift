@@ -431,24 +431,31 @@ extension LibraryClient {
     /// changes nothing, and one without any files left counts as away too. Only `byHand` that is believed: a disk that
     /// isn't mounted leaves an empty folder as well. true: something is different.
     func scan(byHand: Bool = false, _ found: @escaping @Sendable (Int) -> Void = { _ in }) async throws -> Bool {
+        /// Not a tuple: the optimizer of Swift 6.4 loses the number in `(Int, Result<[LibraryEntry], any Error>)` from a task group.
+        struct Answer: Sendable { let number: Int; let entries: Result<[LibraryEntry], any Error> }
         let before = await book.read().index, old = before.folders, isCurrent = before.version == LibraryIndex.version
         var folders: [String: LibraryIndex.Folder] = [:], line = [(path: "", depth: 0)], count = 0
         var root: [LibraryEntry] = [], isPartial = false
         while !line.isEmpty {
             try Task.checkCancellation()
-            let batch = line.prefix(4)
+            let batch = Array(line.prefix(4))
             line.removeFirst(batch.count)
-            let answers = await withTaskGroup(of: (Int, Result<[LibraryEntry], any Error>).self) { group in
+            let answers = await withTaskGroup(of: Answer.self) { group in
                 for (number, folder) in batch.enumerated() {
                     group.addTask { [files] in
-                        do { return (number, .success(try await files.list(folder.path))) } catch { return (number, .failure(error)) }
+                        let entries: Result<[LibraryEntry], any Error>
+                        do { entries = .success(try await files.list(folder.path)) } catch { entries = .failure(error) }
+                        return Answer(number: number, entries: entries)
                     }
                 }
-                return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+                var listed = [Result<[LibraryEntry], any Error>?](repeating: nil, count: batch.count)
+                for await answer in group where listed.indices.contains(answer.number) { listed[answer.number] = answer.entries }
+                return listed
             }
             for (number, folder) in batch.enumerated() {
                 do {
-                    let listed = try answers[number]!.get(), entries = try await withDisc(listed)
+                    guard let answer = answers[number] else { throw LibraryFailure.answer(0) }
+                    let listed = try answer.get(), entries = try await withDisc(listed)
                     if folder.path.isEmpty { root = listed }
                     // The place of a drive that isn't there. Deeper down people do empty folders.
                     if folder.depth == 1, listed.isEmpty, !byHand { throw LibraryFailure.answer(0) }
