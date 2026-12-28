@@ -39,7 +39,10 @@ let package = Package(
         .package(url: "https://github.com/livekit/webrtc-xcframework", exact: "150.7871.10"),
     ],
     targets: [
-        .target(name: "ArohaCore", linkerSettings: [.linkedLibrary("sqlite3")]),
+        // Speech recognition on this Mac. The source of this build, with the changes for subtitles, is the branch `aroha`.
+        .binaryTarget(name: "CTinyASR", url: "https://github.com/asashiki/tinyasr/releases/download/aroha-2/CTinyASR.xcframework.zip",
+                      checksum: "fbd53c8a71da95fda61d6de979daaf9ffe739c069d77dc9be3465e1241674e05"),
+        .target(name: "ArohaCore", dependencies: ["CTinyASR"], linkerSettings: [.linkedLibrary("sqlite3")]),
         .target(name: "ArohaDesign", dependencies: [
             "ArohaCore",
             .product(name: "Nuke", package: "Nuke"),

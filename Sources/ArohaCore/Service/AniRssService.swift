@@ -454,7 +454,7 @@ public final class AniRssService {
         next.notice = status.state == state ? status.notice : nil
         if state == .installing {
             next.total = Self.megabytes(options.java.size + options.jar.size)
-            if let files { next.done = Self.megabytes(AniRssDownload.present(options.java, in: files.downloads) + AniRssDownload.present(options.jar, in: files.downloads)) }
+            if let files { next.done = Self.megabytes(PinnedDownload.present(options.java, in: files.downloads) + PinnedDownload.present(options.jar, in: files.downloads)) }
         }
         if state != .running { client = nil }
         needsKey = false
@@ -642,7 +642,7 @@ public final class AniRssService {
 
     /// What differs from `have`, checked. nil: nothing new.
     private func fetch(_ files: AniRssFiles, having have: AniRssRecord.Programs?, isQuiet: Bool) async throws -> (java: URL?, jar: URL?) {
-        let isThere = [(options.java, have?.java), (options.jar, have?.jar)].allSatisfy { $0.sha256 == $1 || AniRssDownload.isFetched($0, in: files.downloads) }
+        let isThere = [(options.java, have?.java), (options.jar, have?.jar)].allSatisfy { $0.sha256 == $1 || PinnedDownload.isFetched($0, in: files.downloads) }
         if !isThere {
             let measure = options.space
             let space = await Task.detached { measure(files.root) }.value
@@ -650,8 +650,8 @@ public final class AniRssService {
         }
         let shown = OSAllocatedUnfairLock(initialState: -1)
         /// `rest`: what is there of the other file.
-        func get(_ package: AniRssPackage, rest: Int64) async throws -> URL {
-            try await AniRssDownload.fetch(package, into: files.downloads, stall: options.stall, protocols: options.protocols) { bytes in
+        func get(_ package: PinnedFile, rest: Int64) async throws -> URL {
+            try await PinnedDownload.fetch(package, into: files.downloads, stall: options.stall, protocols: options.protocols) { bytes in
                 let done = Self.megabytes(bytes + rest)
                 guard !isQuiet, shown.withLock({ last in
                     defer { last = done }
@@ -663,7 +663,7 @@ public final class AniRssService {
             }
         }
         let java = have?.java == options.java.sha256 ? nil
-            : try await get(options.java, rest: AniRssDownload.present(options.jar, in: files.downloads))
+            : try await get(options.java, rest: PinnedDownload.present(options.jar, in: files.downloads))
         let jar = have?.jar == options.jar.sha256 ? nil : try await get(options.jar, rest: options.java.size)
         if !isQuiet { status.done = status.total }
         return (java, jar)
@@ -788,8 +788,8 @@ public final class AniRssService {
     /// The new version, checked, and a way back. nil: it isn't there yet, or something went wrong; then nothing has changed.
     private func prepare(_ files: AniRssFiles, from old: AniRssRecord.Programs, to new: AniRssRecord.Programs) async -> (java: URL?, jar: URL?)? {
         do {
-            let java = old.java == new.java ? nil : try await AniRssDownload.fetched(options.java, in: files.downloads)
-            let jar = old.jar == new.jar ? nil : try await AniRssDownload.fetched(options.jar, in: files.downloads)
+            let java = old.java == new.java ? nil : try await PinnedDownload.fetched(options.java, in: files.downloads)
+            let jar = old.jar == new.jar ? nil : try await PinnedDownload.fetched(options.jar, in: files.downloads)
             guard old.java == new.java || java != nil, old.jar == new.jar || jar != nil else { return nil }
             try await Task.detached { try files.backUp() }.value
             record.previous = old

@@ -58,8 +58,8 @@ private final class UsualPort: URLProtocol {
     var options = AniRssOptions(root: folder.appendingPathComponent("root", isDirectory: true),
                                 shows: folder.appendingPathComponent("shows", isDirectory: true),
                                 helper: folder.appendingPathComponent("missing"), home: folder)
-    options.java = AniRssPackage(addresses: [], sha256: "", size: 1)
-    options.jar = AniRssPackage(addresses: [], sha256: "", size: 1)
+    options.java = PinnedFile(addresses: [], sha256: "", size: 1)
+    options.jar = PinnedFile(addresses: [], sha256: "", size: 1)
     options.isLoopbackOnly = true
     options.protocols = [UsualPort.self]
     options.keys = AniRssKeys(read: { saved.withLock { $0 } }, write: { key in saved.withLock { $0 = key }; return true })

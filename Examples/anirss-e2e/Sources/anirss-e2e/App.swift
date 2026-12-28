@@ -239,7 +239,7 @@ private let catalogDownload: @Sendable (URL, Int) async throws -> Data = { url, 
     /// The finished videos and their checksums.
     func downloaded() -> [(path: String, sha256: String)] {
         ((try? LocalShows.shared.files()) ?? []).map { file in
-            (file.path, (try? AniRssDownload.hash((LocalShows.shared.root ?? shows).appendingPathComponent(file.path))) ?? "")
+            (file.path, (try? PinnedDownload.hash((LocalShows.shared.root ?? shows).appendingPathComponent(file.path))) ?? "")
         }
     }
 

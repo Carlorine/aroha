@@ -50,8 +50,9 @@ public enum SettingKey: String, CaseIterable, Sendable {
     case aiAddress = "ai.address"
     case aiChatModel = "ai.chatModel"
     case aiSpeechModel = "ai.speechModel"
-    case aiSeparateSpeech = "ai.separateSpeech"         // Bool: speech recognition has its own address and key
+    case aiSeparateSpeech = "ai.separateSpeech"         // Bool: false in what 2.3.0 stored when both services were one
     case aiSpeechAddress = "ai.speechAddress"
+    case aiLocalSpeech = "ai.localSpeech"               // Bool: recognised on this Mac
 }
 
 public enum Settings {

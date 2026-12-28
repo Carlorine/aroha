@@ -242,6 +242,14 @@ async function listen(work) {
   await save(work);
 }
 
+/** 本机识别要先下载模型，下载时不会有新结果来刷新面板。 */
+function watchDownload(work) {
+  if (job !== work || !work.running) return;
+  if (aroha.ai.status().download !== undefined || work.downloading) redraw();
+  work.downloading = aroha.ai.status().download !== undefined;
+  setTimeout(() => watchDownload(work), 500);
+}
+
 async function start(again) {
   if (job?.running || !aroha.player.film) return;
   // 直播没有长度，刚打开的影片还没读到。
@@ -252,6 +260,7 @@ async function start(again) {
   film = work.film;
   job = work;
   redraw();
+  watchDownload(work);
   try {
     const stored = again ? undefined : await aroha.cache.get(resultKey(work));
     if (canceled(work)) return;
@@ -335,11 +344,13 @@ aroha.onPlayback((event) => {
 const note = (value) => ({ type: "text", text: value, style: "small", tone: "secondary" });
 
 function view() {
-  if (!aroha.ai.status().transcribe) return note("未填写识别模型（设置 → AI 服务）");
+  const { transcribe, download } = aroha.ai.status();
+  if (!transcribe) return note("未填写识别模型（设置 → AI 服务）");
   const running = job?.running === true, now = language();
   const mine = job && !running && job.language.value === now.value;
   const title = mine && job.finished ? "重新识别" : mine && job.heard.length ? "继续识别" : "识别";
-  const share = running ? heardShare(job) : 0, words = share > 0 ? `已识别 ${Math.floor(share * 100)}%` : "正在识别";
+  const loading = running && download !== undefined, share = !running ? 0 : loading ? download : heardShare(job);
+  const words = loading ? `正在下载识别模型 ${Math.floor(share * 100)}%` : share > 0 ? `已识别 ${Math.floor(share * 100)}%` : "正在识别";
   return { type: "column", gap: 12, children: [
     { type: "select", title: "对白语言", disabled: running, selected: now.value, options: LANGUAGES,
       onChange: (value) => { aroha.settings.set("language", value); problem = ""; redraw(); } },

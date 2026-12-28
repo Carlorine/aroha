@@ -44,7 +44,7 @@ flowchart TD
 
 读整条字幕和识别对白不经过 libmpv：ArohaPlayer 里的 `FilmSubtitles` 和 `FilmAudio` 用 FFmpeg 另开连接读影片。播放器缓冲不够时它们先停下，另开的连接不带播放会话的编号，也不上报进度。
 
-AI 服务是 ArohaCore 里的 `AIService`，支持 OpenAI 和接口相同的服务。模块通过它提问，拿不到地址和密钥。
+AI 服务是 ArohaCore 里的 `AIService`，支持 OpenAI 和接口相同的服务。模块通过它提问，拿不到地址和密钥。识别语音还可以由本机完成，见 `LocalSpeech`：引擎是 [TinyASR](https://github.com/asashiki/tinyasr/tree/aroha)，随应用一起编译，模型在第一次用到时从它的 Release 下载并核对 sha256。
 
 ## 跨平台
 

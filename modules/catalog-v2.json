@@ -176,7 +176,7 @@
         "summary": "把影片里的对白识别成原文字幕",
         "symbol": "waveform",
         "tint": "#3FA796",
-        "version": "1.0.0",
+        "version": "1.0.1",
         "apiVersion": 1,
         "minAppVersion": "2.3.0",
         "requires": [
@@ -197,7 +197,7 @@
         "config": []
       },
       "path": "modules/speech-subtitles.arohaplugin",
-      "sha256": "9dba21a64ef08b62bc2d5726f15ebb8d92100b2e5df8b90021af65851e372dd4"
+      "sha256": "d8413e7533e75fe7f6ffe233f7875ac341e7e423d245cf10e5cc027514f97940"
     },
     {
       "manifest": {

@@ -1305,6 +1305,8 @@ struct AboutSettings: View {
         .init(name: "libass", licence: "ISC", note: "ASS/SSA 字幕渲染"),
         .init(name: "Nuke", licence: "MIT", note: "图片加载与缓存"),
         .init(name: "Sparkle", licence: "MIT", note: "应用更新"),
+        .init(name: "TinyASR", licence: "GPL-3.0+", note: "本机语音识别"),
+        .init(name: "Silero VAD", licence: "MIT", note: "判断哪里有人说话"),
         .init(name: "WebRTC (LiveKitWebRTC)", licence: "BSD-3-Clause / Apache-2.0", note: "语音通话",
               text: "licenses/WebRTC.txt"),
         .init(name: "Anime4K", licence: "MIT", note: "动画画质增强着色器"),

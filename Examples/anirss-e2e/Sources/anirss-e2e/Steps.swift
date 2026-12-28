@@ -69,8 +69,8 @@ private func asked(_ list: [[String: Any]], _ path: String) -> [[String: Any]] {
     expect(1, "the file with the wrong checksum is thrown away and fetched again",
            !asked(list, "/dl/bad/ani-rss.jar").isEmpty && !asked(list, "/dl/ok/ani-rss.jar").isEmpty,
            "bad \(asked(list, "/dl/bad/ani-rss.jar").count), ok \(asked(list, "/dl/ok/ani-rss.jar").count)")
-    let jar = try? AniRssDownload.hash(URL(fileURLWithPath: app.root + "/app/ani-rss.jar"))
-    expect(1, "the installed program has the pinned checksum", jar == AniRssPackage.jar.sha256, jar ?? "no file")
+    let jar = try? PinnedDownload.hash(URL(fileURLWithPath: app.root + "/app/ani-rss.jar"))
+    expect(1, "the installed program has the pinned checksum", jar == PinnedFile.jar.sha256, jar ?? "no file")
     expect(1, "the downloads are removed", !FileManager.default.fileExists(atPath: app.root + "/dl"))
     _ = await until(10) { app.parts.contains { $0.label == "打开下载文件夹" } }
     try require(2, "可用", app.parts.contains { $0.label == "打开下载文件夹" }, app.problem)
@@ -969,7 +969,7 @@ private func status(_ url: String, headers: [String: String] = [:], body: String
     expect(10, "uninstall removes the programs", gone && !exists("dl") && !exists("logs"),
            "\(app.programs()), \((try? FileManager.default.contentsOfDirectory(atPath: app.root)) ?? [])")
     // Without the module the app lists no downloads, so the videos are looked at on the disk.
-    let intact = before.filter { (try? AniRssDownload.hash(app.shows.appendingPathComponent($0.path))) == $0.sha256 }.count
+    let intact = before.filter { (try? PinnedDownload.hash(app.shows.appendingPathComponent($0.path))) == $0.sha256 }.count
     expect(10, "uninstall keeps subscriptions and shows", exists("ani-rss/ani.v2.json") && intact == files.count
            && !files.isEmpty, "\(intact) of \(files.count) videos")
 

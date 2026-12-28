@@ -1,21 +1,33 @@
 import CryptoKit
 import Foundation
 
+/// One pinned file. Whatever address it comes from, it counts only with this hash.
+public struct PinnedFile: Sendable {
+    public var addresses: [URL]
+    public var sha256: String
+    public var size: Int64
+
+    public init(addresses: [String], sha256: String, size: Int64) {
+        self.addresses = addresses.map { URL(string: $0)! }
+        self.sha256 = sha256; self.size = size
+    }
+}
+
 /// Gets a pinned file, going on where an earlier attempt stopped, also at another address.
-enum AniRssDownload {
+enum PinnedDownload {
     private static let rounds = 3
     /// The first time round a slow address is left for the next one, later it is good enough.
     private static let slow: Int64 = 512 * 1024
 
     /// Bytes already here, of a finished or an unfinished file.
-    static func present(_ package: AniRssPackage, in folder: URL) -> Int64 {
+    static func present(_ package: PinnedFile, in folder: URL) -> Int64 {
         [folder.appendingPathComponent(package.sha256), part(package, folder)].lazy.compactMap(size).first ?? 0
     }
 
-    static func isFetched(_ package: AniRssPackage, in folder: URL) -> Bool { size(folder.appendingPathComponent(package.sha256)) != nil }
+    static func isFetched(_ package: PinnedFile, in folder: URL) -> Bool { size(folder.appendingPathComponent(package.sha256)) != nil }
 
     /// Checks what `isFetched` only sees. A damaged one is removed.
-    static func fetched(_ package: AniRssPackage, in folder: URL) async throws -> URL? {
+    static func fetched(_ package: PinnedFile, in folder: URL) async throws -> URL? {
         let file = folder.appendingPathComponent(package.sha256)
         guard size(file) != nil else { return nil }
         if try hash(file) == package.sha256 { return file }
@@ -24,7 +36,7 @@ enum AniRssDownload {
     }
 
     /// Returns the checked file. `progress` gets the bytes so far.
-    static func fetch(_ package: AniRssPackage, into folder: URL, stall: Duration, protocols: [AnyClass] = [],
+    static func fetch(_ package: PinnedFile, into folder: URL, stall: Duration, protocols: [AnyClass] = [],
                       progress: @escaping @Sendable (Int64) -> Void) async throws -> URL {
         let file = folder.appendingPathComponent(package.sha256), part = part(package, folder)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -48,14 +60,14 @@ enum AniRssDownload {
                     return file
                 } catch {
                     try Task.checkCancellation()
-                    Log.warn("ani-rss", "download from \(address.host() ?? "?"): \(error.localizedDescription)")
+                    Log.warn("download", "from \(address.host() ?? "?"): \(error.localizedDescription)")
                 }
             }
         }
         throw AniRssProblem(isDamaged ? "下载的文件不完整，请再试一次" : "下载没完成，检查一下网络再试")
     }
 
-    private static func part(_ package: AniRssPackage, _ folder: URL) -> URL { folder.appendingPathComponent(package.sha256 + ".part") }
+    private static func part(_ package: PinnedFile, _ folder: URL) -> URL { folder.appendingPathComponent(package.sha256 + ".part") }
 
     private static func size(_ file: URL) -> Int64? {
         (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value

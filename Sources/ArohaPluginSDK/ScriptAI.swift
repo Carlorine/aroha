@@ -17,6 +17,8 @@ final class ScriptAI {
     private let uses: Set<String>
     private var running: [UUID: Task<String, any Error>] = [:]
     private var audio: FilmAudio?
+    /// The languages heard in it so far.
+    private var spoken: [String: Double] = [:]
     /// The film the requests belong to.
     private var filmId = ScriptAI.current
     private var isClosed = false
@@ -27,8 +29,12 @@ final class ScriptAI {
         watchFilm()
     }
 
-    var status: [String: Bool] {
-        ["chat": uses.contains("chat") && service.isReady(.chat), "transcribe": uses.contains("transcribe") && service.isReady(.speech)]
+    /// `download`: 0...1, only while a speech model is being downloaded.
+    var status: [String: Any] {
+        var status: [String: Any] = ["chat": uses.contains("chat") && service.isReady(.chat),
+                                     "transcribe": uses.contains("transcribe") && service.isReady(.speech)]
+        if uses.contains("transcribe"), let download = service.speechDownload { status["download"] = download }
+        return status
     }
 
     /// Ends everything that runs. Used up tokens are not given back, but no new ones go.
@@ -94,8 +100,10 @@ final class ScriptAI {
         var segments: [AIService.Segment] = []
         if !isSilent {
             let language = (options["language"] as? String).flatMap { $0.wholeMatch(of: /[a-z]{2,3}/) == nil ? nil : $0 }
-            segments = try await service.transcribe(WaveFile.data(sound.samples), language: language,
-                                                    prompt: (options["prompt"] as? String).map { String($0.suffix(600)) }).segments
+            let found = try await service.transcribe(sound.samples, language: language,
+                                                     prompt: (options["prompt"] as? String).map { String($0.suffix(600)) }, spoken: spoken)
+            if self.audio === audio { spoken = found.spoken }
+            segments = found.segments
         }
         let total = sound.to - sound.from
         return try Self.json([
@@ -119,6 +127,7 @@ final class ScriptAI {
         if let audio, audio.isSame(as: wanted) { return audio }
         audio?.close()
         audio = wanted
+        spoken = [:]
         return wanted
     }
 
@@ -153,7 +162,7 @@ final class ScriptAI {
         return number.doubleValue
     }
 
-    private static func json(_ object: [String: Any]) throws -> String {
+    static func json(_ object: [String: Any]) throws -> String {
         String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
     }
 }
@@ -168,8 +177,8 @@ extension ScriptPlugin {
     func installAI(_ def: (String, Any) -> Void) {
         let status: @convention(block) () -> String? = { [weak self] in
             MainActor.assumeIsolated {
-                guard let status = self?.ai?.status, let data = try? JSONEncoder().encode(status) else { return nil }
-                return String(decoding: data, as: UTF8.self)
+                guard let status = self?.ai?.status else { return nil }
+                return try? ScriptAI.json(status)
             }
         }
         def("aiStatus", status)

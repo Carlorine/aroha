@@ -7,19 +7,9 @@ struct AniRssProblem: LocalizedError, Equatable {
     init(_ message: String) { errorDescription = message }
 }
 
-/// One pinned file. Whatever address it comes from, it counts only with this hash.
-public struct AniRssPackage: Sendable {
-    public var addresses: [URL]
-    public var sha256: String
-    public var size: Int64
-
-    public init(addresses: [String], sha256: String, size: Int64) {
-        self.addresses = addresses.map { URL(string: $0)! }
-        self.sha256 = sha256; self.size = size
-    }
-
+extension PinnedFile {
     /// GitHub first, then the mirrors in mainland China. The first keeps every version, the others only the newest.
-    static let java = AniRssPackage(
+    static let java = PinnedFile(
         addresses: [
             "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5.1_2.tar.gz",
             "https://mirrors.ustc.edu.cn/adoptium/releases/temurin25-binaries/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5.1_2.tar.gz",
@@ -29,7 +19,7 @@ public struct AniRssPackage: Sendable {
         sha256: "70adbb3ce5cf924c8b60dd84272fdd5fba6d021014aa0c1f5cf66a198bd270c5", size: 56_303_568)
 
     /// 4.1.3. There is no official mirror.
-    static let jar = AniRssPackage(
+    static let jar = PinnedFile(
         addresses: ["https://github.com/wushuo894/ani-rss/releases/download/v4.1.3/ani-rss.jar"],
         sha256: "a1cd05d2f8048889f1b542c82dbc82cc22709a1df644c5cb40762b56902154ce", size: 57_311_983)
 }
@@ -44,8 +34,8 @@ public struct AniRssOptions: Sendable {
     public var helper: URL
     /// Where an ani-rss of the user's own keeps its settings.
     public var home: URL
-    public var java = AniRssPackage.java
-    public var jar = AniRssPackage.jar
+    public var java = PinnedFile.java
+    public var jar = PinnedFile.jar
     /// The downloader talks to this Mac only. For checks: nothing from outside can be downloaded then.
     public var isLoopbackOnly = false
     /// Between the start of the app and the start of the programs.

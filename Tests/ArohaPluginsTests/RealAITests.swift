@@ -5,7 +5,7 @@ import Testing
 @testable import ArohaPlugins
 
 /// With a real AI service, which costs money. Skipped unless `AROHA_REAL_AI` names a JSON file that says what to do:
-/// `address`, `chat`, `speech` (models), `out` (folder for what came back), and for each check its film:
+/// `address`, `chat`, `speech` (models; "local" for speech: this Mac, free), `out` (folder for what came back), and for each check its film:
 /// `translate: { film, subtitle, target, danmaku: [text] }`, `transcribe: { film, language, from }`, `connect: { keyFile }`.
 /// The address can be a local relay that knows the key; only `connect` reads one itself.
 private struct Plan: Decodable {
@@ -23,10 +23,12 @@ private struct Plan: Decodable {
     func service(key: String? = nil, address: String? = nil) -> AIService {
         var settings = AISettings()
         settings.address = address ?? self.address
-        settings.key = key
+        settings.speechAddress = settings.address
+        (settings.key, settings.speechKey) = (key, key)
         settings.chatModel = chat
         settings.speechModel = speech
-        return AIService(settings: { [settings] in settings })
+        settings.isSpeechLocal = speech == "local"
+        return AIService(settings: { [settings] in settings }, local: LocalSpeech(folder: URL(fileURLWithPath: out).appendingPathComponent("models")))
     }
 
     func write(_ name: String, _ object: Any) throws {

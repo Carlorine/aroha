@@ -1,0 +1,44 @@
+import Foundation
+
+/// A service whose address the settings know. All of them take OpenAI's requests; only the address differs.
+public struct AIProvider: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let name: String
+    public let address: String
+    /// Its model that returns times, which subtitles need. nil: it has none.
+    public let speechModel: String?
+
+    private init(_ id: String, _ name: String, _ address: String, speech: String? = nil) {
+        self.id = id; self.name = name; self.address = address; speechModel = speech
+    }
+
+    public static let openAI = AIProvider("openai", "OpenAI", "https://api.openai.com/v1", speech: "whisper-1")
+
+    public static let all = [
+        openAI,
+        AIProvider("anthropic", "Anthropic（Claude）", "https://api.anthropic.com/v1"),
+        AIProvider("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
+        AIProvider("deepseek", "DeepSeek", "https://api.deepseek.com/v1"),
+        AIProvider("qwen", "通义千问（阿里云百炼）", "https://dashscope.aliyuncs.com/compatible-mode/v1"),
+        AIProvider("kimi", "Kimi（月之暗面）", "https://api.moonshot.cn/v1"),
+        AIProvider("glm", "智谱 GLM", "https://open.bigmodel.cn/api/paas/v4"),
+        AIProvider("doubao", "豆包（火山方舟）", "https://ark.cn-beijing.volces.com/api/v3"),
+        AIProvider("hunyuan", "腾讯混元", "https://api.hunyuan.cloud.tencent.com/v1"),
+        AIProvider("minimax", "MiniMax", "https://api.minimaxi.com/v1"),
+        AIProvider("siliconflow", "硅基流动", "https://api.siliconflow.cn/v1"),
+        AIProvider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1"),
+        AIProvider("xai", "xAI（Grok）", "https://api.x.ai/v1"),
+        AIProvider("groq", "Groq", "https://api.groq.com/openai/v1", speech: "whisper-large-v3"),
+        AIProvider("ollama", "Ollama（本机）", "http://localhost:11434/v1"),
+    ]
+
+    public static func offering(_ use: AIService.Use) -> [AIProvider] { use == .chat ? all : all.filter { $0.speechModel != nil } }
+
+    /// Whose address this is, nil for any other service. Nothing typed in stands for OpenAI.
+    public static func of(_ address: String) -> AIProvider? {
+        let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return openAI }
+        guard let base = AISettings.base(typed) else { return nil }
+        return all.first { $0.address == base.absoluteString }
+    }
+}

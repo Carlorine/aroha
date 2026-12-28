@@ -696,6 +696,24 @@ const checks = {
     assert(p.heard.length <= 8);
     assert.match(p.words(), /没有听到对白/);
   },
+
+  async "speech: a model being downloaded is shown, then what was heard"() {
+    const p = new Player(speech), seen = [];
+    p.hear = async ({ from }) => {
+      if (from === 0) {
+        for (const download of [0.25, undefined]) {
+          p.status = { ...p.status, download };
+          await settle();
+          seen.push(p.words().match(/正在下载识别模型 \d+%|正在识别/)?.[0]);
+        }
+      }
+      return { segments: [{ start: from + 1, end: from + 3, text: `line at ${from}`, noSpeech: null, quiet: false }] };
+    };
+    p.tap("识别");
+    await p.finish();
+    assert.deepEqual(seen, ["正在下载识别模型 25%", "正在识别"]);
+    p.part("重新识别");
+  },
 };
 
 for (const [name, check] of Object.entries(checks)) {

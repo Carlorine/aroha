@@ -5,8 +5,8 @@ import Testing
 @Suite struct AIServiceTests {
     static func service(_ address: String, key: String? = "sk-secret", chat: String = "m", speech: String = "whisper-1") -> AIService {
         var settings = AISettings()
-        settings.address = address
-        settings.key = key
+        (settings.address, settings.speechAddress) = (address, address)
+        (settings.key, settings.speechKey) = (key, key)
         settings.chatModel = chat
         settings.speechModel = speech
         return AIService(settings: { [settings] in settings }, pause: .milliseconds(5))
@@ -48,20 +48,72 @@ import Testing
         #expect(settings.endpoint(.chat) == nil && settings.endpoint(.speech) == nil)
         settings.key = "k"
         settings.chatModel = "m"
-        #expect(settings.endpoint(.chat)?.base.absoluteString == AISettings.defaultAddress)
-        #expect(settings.endpoint(.speech)?.model == "whisper-1")
-        #expect(settings.knownSpeechModel == "whisper-1")
+        #expect(settings.endpoint(.chat)?.base.absoluteString == AIProvider.openAI.address)
+        #expect(settings.endpoint(.speech) == nil)
+        settings.speechKey = " k2\n"
+        #expect(settings.endpoint(.speech) == AIEndpoint(base: URL(string: AIProvider.openAI.address)!, key: "k2", model: "whisper-1"))
         // Another service may have no speech recognition at all, and one at home needs no key.
-        settings.address = "localhost:1234"
-        settings.key = nil
+        (settings.address, settings.speechAddress) = ("localhost:1234", "localhost:1234")
+        (settings.key, settings.speechKey) = (nil, nil)
         #expect(settings.endpoint(.chat) != nil && settings.endpoint(.speech) == nil)
         #expect(settings.knownSpeechModel == nil)
         settings.speechModel = "large-v3"
-        settings.separateSpeech = true
-        settings.speechAddress = "https://speech.example.com"
-        settings.speechKey = "other"
-        #expect(settings.endpoint(.speech) == AIEndpoint(base: URL(string: "https://speech.example.com/v1")!, key: "other", model: "large-v3"))
-        #expect(settings.endpoint(.chat)?.key == nil)
+        #expect(settings.endpoint(.speech)?.model == "large-v3")
+    }
+
+    @Test func providers() {
+        for provider in AIProvider.all {
+            #expect(AIProvider.of(provider.address) == provider && AISettings.base(provider.address)?.absoluteString == provider.address)
+        }
+        #expect(Set(AIProvider.all.map(\.id)).count == AIProvider.all.count)
+        #expect(AIProvider.of("") == .openAI && AIProvider.of("api.deepseek.com/")?.id == "deepseek")
+        #expect(AIProvider.of("https://") == nil && AIProvider.of("https://api.example.com/v1") == nil)
+        #expect(AIProvider.offering(.speech).map(\.id) == ["openai", "groq"])
+    }
+
+    /// 2.3.0 stored one address and key for both, and only whether speech has its own.
+    @MainActor @Test func settingsOfAnOlderVersion() {
+        defer { AISettings().save() }
+        var old = AISettings()
+        (old.address, old.key, old.chatModel) = ("https://api.example.com/v1", "sk-shared", "m")
+        old.save()
+        Settings.set(.aiSeparateSpeech, false)
+        var found = AISettings.load()
+        #expect(found.speechAddress == "https://api.example.com/v1" && found.speechKey == "sk-shared")
+        // From now on they are two.
+        found.speechKey = "sk-speech"
+        found.save()
+        #expect(AISettings.load() == found && AISettings.load().key == "sk-shared")
+    }
+
+    /// Without a service for speech this Mac does it. One that was filled in stays, and so does what was chosen.
+    @MainActor @Test func speechIsLocalUntilAServiceIsFilledIn() {
+        defer { AISettings().save() }
+        for model in ["", "large-v3"] {
+            var old = AISettings()
+            (old.speechAddress, old.speechModel) = ("https://api.example.com/v1", model)
+            old.save()
+            Settings.defaults.removeObject(forKey: SettingKey.aiLocalSpeech.rawValue)
+            var found = AISettings.load()
+            #expect(found.isSpeechLocal == model.isEmpty && found.isFilledIn(.speech))
+            found.isSpeechLocal.toggle()
+            found.save()
+            #expect(AISettings.load() == found)
+        }
+    }
+
+    // MARK: Models
+
+    @Test func models() async throws {
+        let names = ["models/gemini-b", "whisper-1", "gpt-10", "gpt-9", "text-embedding-3", "gpt-9"]
+        let web = try await LocalWeb { _ in .json(["data": names.map { ["id": $0] }]) }
+        defer { web.stop() }
+        let service = Self.service(web.address, chat: "")
+        #expect(try await service.models(.chat) == ["gemini-b", "gpt-9", "gpt-10"])
+        #expect(try await service.models(.speech) == ["whisper-1"])
+        #expect(web.requests.allSatisfy { $0.target == "/v1/models" && $0.headers["authorization"] == "Bearer sk-secret" })
+        // Names that say nothing about what they are for.
+        #expect(AIService.fitting(["b", "a"], .speech) == ["a", "b"])
     }
 
     /// The keys are in `Credentials` alone. Test homes are empty, so nothing of the user's is touched.
@@ -165,7 +217,8 @@ import Testing
         #expect(web.requests.count == 3)
     }
 
-    @Test(arguments: [(401, "", AIProblem.key, 1), (402, "", .spent, 1), (404, "", .notFound, 1), (429, "", .busy, 3), (500, "", .broken, 3),
+    @Test(arguments: [(401, "", AIProblem.key, 1), (403, "", .forbidden, 1), (402, "", .spent, 1), (404, "", .notFound, 1), (429, "", .busy, 3), (500, "", .broken, 3),
+                      (400, "Please pass a valid API key", .key, 1), (400, "Incorrect API key provided.", .key, 1),
                       (429, "insufficient_quota", .spent, 1), (400, "content policy", .refused(400), 1),
                       (400, "The model `x` does not exist", .notFound, 1)])
     func errors(status: Int, body: String, expected: AIProblem, requests: Int) async throws {
@@ -207,8 +260,7 @@ import Testing
                    "segments": [["start": 0.5, "end": 2.0, "text": " 一 ", "no_speech_prob": 0.1], ["start": 2, "end": 3.5, "text": "二"]]])
         }
         defer { web.stop() }
-        let wav = WaveFile.data([1, 2, 3])
-        let found = try await Self.service(web.address).transcribe(wav, language: "ja", prompt: "前文")
+        let found = try await Self.service(web.address).transcribe([1, 2, 3], language: "ja", prompt: "前文")
         #expect(found.segments == [.init(start: 0.5, end: 2, text: "一", noSpeech: 0.1), .init(start: 2, end: 3.5, text: "二")] && found.seconds == 4)
         let request = try #require(web.requests.first)
         #expect(request.target == "/v1/audio/transcriptions")
@@ -217,7 +269,7 @@ import Testing
                      "name=\"timestamp_granularities[]\"\r\n\r\nsegment\r\n", "name=\"timestamp_granularities[]\"\r\n\r\nword\r\n"] {
             #expect(request.body.range(of: Data(part.utf8)) != nil, "\(part)")
         }
-        #expect(request.body.range(of: wav) != nil)
+        #expect(request.body.range(of: WaveFile.data([1, 2, 3])) != nil)
     }
 
     /// Asked once with the words, then without, and from then on without at once.
@@ -230,7 +282,7 @@ import Testing
         defer { web.stop() }
         let service = Self.service(web.address)
         for _ in 0..<2 {
-            #expect(try await service.transcribe(WaveFile.data([0])).segments == [.init(start: 1, end: 2, text: "一")])
+            #expect(try await service.transcribe([0]).segments == [.init(start: 1, end: 2, text: "一")])
         }
         #expect(web.requests.map { $0.body.range(of: word) != nil } == [true, false, false])
     }
@@ -239,7 +291,7 @@ import Testing
         let web = try await LocalWeb { _ in .json(["error": ["message": "timestamp_granularities is not supported"]], status: 422) }
         defer { web.stop() }
         let service = Self.service(web.address)
-        #expect(await problem { _ = try await service.transcribe(WaveFile.data([0])) } == .noTimes)
+        #expect(await problem { _ = try await service.transcribe([0]) } == .noTimes)
         #expect(web.requests.count == 2)
     }
 
@@ -281,7 +333,7 @@ import Testing
             let web = try await LocalWeb { _ in answer }
             defer { web.stop() }
             let service = Self.service(web.address)
-            #expect(await problem { _ = try await service.transcribe(WaveFile.data([0])) } == .noTimes)
+            #expect(await problem { _ = try await service.transcribe([0]) } == .noTimes)
         }
     }
 
@@ -289,6 +341,28 @@ import Testing
         let web = try await LocalWeb { _ in .json(["text": ""]) }
         defer { web.stop() }
         #expect(await Self.service(web.address).test(.speech) == nil)
+    }
+
+    // MARK: On this Mac
+
+    @Test func wordsBecomeLines() throws {
+        func lines(_ json: String) throws -> [AIService.Segment] {
+            LocalSpeech.lines(try JSONDecoder().decode([LocalSpeech.Word].self, from: Data(json.utf8)))
+        }
+        // No spaces in Japanese; a full stop ends a line, and so does a pause without one.
+        #expect(try lines("""
+        [{"text":"行","start":1,"end":1.2},{"text":"く。","start":1.2,"end":1.4,"join":true},{"text":"待","start":1.5,"end":1.7},
+         {"text":"て","start":1.7,"end":1.9,"join":true},{"text":"よ","start":3,"end":3.2,"join":true}]
+        """) == [.init(start: 1, end: 1.4, text: "行く。"), .init(start: 1.5, end: 1.9, text: "待て"), .init(start: 3, end: 3.2, text: "よ")])
+        #expect(try lines("""
+        [{"text":"Mr.","start":0,"end":0.3},{"text":"Tom?","start":0.3,"end":0.6},{"text":"Yes","start":0.7,"end":0.9}]
+        """) == [.init(start: 0, end: 0.6, text: "Mr. Tom?"), .init(start: 0.7, end: 0.9, text: "Yes")])
+    }
+
+    /// Every language belongs to one model.
+    @Test func everyLanguageHasOneModel() {
+        let languages = LocalSpeech.models.flatMap(\.languages)
+        #expect(Set(languages).count == languages.count && languages.starts(with: ["ja", "en"]))
     }
 }
 

@@ -1,21 +1,19 @@
 import Foundation
 
-/// What the user filled in. The addresses and models are ordinary settings; the keys are only in `Credentials`.
+/// What the user chose: one service for text, one for speech. The addresses and models are ordinary settings; the
+/// keys are only in `Credentials`.
 public struct AISettings: Sendable, Equatable {
     public var address = ""
     public var key: String?
     public var chatModel = ""
-    public var speechModel = ""
-    /// Speech recognition has its own address and key.
-    public var separateSpeech = false
+    /// Speech is recognised on this Mac. The service below is kept for when it is chosen again.
+    public var isSpeechLocal = false
     public var speechAddress = ""
     public var speechKey: String?
+    public var speechModel = ""
 
     public init() {}
 
-    public static let defaultAddress = "https://api.openai.com/v1"
-    /// The one model of OpenAI's that returns times.
-    public static let defaultSpeechModel = "whisper-1"
     private static let keyName = "ai.key", speechKeyName = "ai.speechKey"
 
     public static func load() -> AISettings {
@@ -23,10 +21,16 @@ public struct AISettings: Sendable, Equatable {
         settings.address = Settings.string(.aiAddress, default: "")
         settings.chatModel = Settings.string(.aiChatModel, default: "")
         settings.speechModel = Settings.string(.aiSpeechModel, default: "")
-        settings.separateSpeech = Settings.bool(.aiSeparateSpeech, default: false)
-        settings.speechAddress = Settings.string(.aiSpeechAddress, default: "")
         settings.key = Credentials.secret(keyName)
-        settings.speechKey = Credentials.secret(speechKeyName)
+        if Settings.bool(.aiSeparateSpeech, default: false) {
+            settings.speechAddress = Settings.string(.aiSpeechAddress, default: "")
+            settings.speechKey = Credentials.secret(speechKeyName)
+        } else {
+            // Aroha 2.3.0 used one address and key for both unless told otherwise.
+            (settings.speechAddress, settings.speechKey) = (settings.address, settings.key)
+        }
+        // Whoever had filled in a service for speech keeps it.
+        settings.isSpeechLocal = Settings.bool(.aiLocalSpeech, default: settings.endpoint(.speech) == nil)
         return settings
     }
 
@@ -34,7 +38,8 @@ public struct AISettings: Sendable, Equatable {
         Settings.set(.aiAddress, Self.withoutAccount(address))
         Settings.set(.aiChatModel, chatModel)
         Settings.set(.aiSpeechModel, speechModel)
-        Settings.set(.aiSeparateSpeech, separateSpeech)
+        Settings.set(.aiSeparateSpeech, true)
+        Settings.set(.aiLocalSpeech, isSpeechLocal)
         Settings.set(.aiSpeechAddress, Self.withoutAccount(speechAddress))
         for (name, key) in [(Self.keyName, key), (Self.speechKeyName, speechKey)] {
             let key = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -43,7 +48,7 @@ public struct AISettings: Sendable, Equatable {
     }
 
     /// Settings are exported as they are: a password or key typed into the address must not get there. What can't be told
-    /// apart from one is not stored; "https://" takes its place, because nothing at all would mean `defaultAddress`.
+    /// apart from one is not stored; "https://" takes its place, because nothing at all would mean OpenAI.
     private static func withoutAccount(_ typed: String) -> String {
         guard typed.contains(/[@?#]/) else { return typed }
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines), scheme = "https://"
@@ -57,29 +62,28 @@ public struct AISettings: Sendable, Equatable {
         return isWhole ? clean : String(clean.dropFirst(scheme.count))
     }
 
-    public func isFilledIn(_ use: AIService.Use) -> Bool { endpoint(use) != nil }
-
-    private func service(_ use: AIService.Use) -> URL? {
-        let typed = (use == .speech && separateSpeech ? speechAddress : address).trimmingCharacters(in: .whitespacesAndNewlines)
-        return Self.base(typed.isEmpty ? Self.defaultAddress : typed)
-    }
+    public func isFilledIn(_ use: AIService.Use) -> Bool { use == .speech && isSpeechLocal || endpoint(use) != nil }
 
     /// The speech model that is used when none is typed in. nil: only the user knows what this service calls its own.
-    public var knownSpeechModel: String? { service(.speech)?.host == "api.openai.com" ? Self.defaultSpeechModel : nil }
+    public var knownSpeechModel: String? { AIProvider.of(speechAddress)?.speechModel }
 
     /// Where a request goes, nil while something is missing.
     func endpoint(_ use: AIService.Use) -> AIEndpoint? {
-        guard let base = service(use) else { return nil }
-        let own = use == .speech && separateSpeech
-        let isOpenAI = base.host == "api.openai.com"
-        let key = (own ? speechKey : key).flatMap { $0.isEmpty ? nil : $0 }
-        // A service at home often has none.
-        if key == nil, isOpenAI { return nil }
-        // It becomes a header.
-        if let key, !key.utf8.allSatisfy({ (0x21...0x7E).contains($0) }) { return nil }
         var model = (use == .chat ? chatModel : speechModel).trimmingCharacters(in: .whitespacesAndNewlines)
         if model.isEmpty, use == .speech { model = knownSpeechModel ?? "" }
-        return model.isEmpty ? nil : AIEndpoint(base: base, key: key, model: model)
+        return model.isEmpty ? nil : service(use, model: model)
+    }
+
+    /// The service itself, whatever the model.
+    func service(_ use: AIService.Use, model: String = "") -> AIEndpoint? {
+        let typed = (use == .chat ? address : speechAddress).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let base = Self.base(typed.isEmpty ? AIProvider.openAI.address : typed) else { return nil }
+        let key = (use == .chat ? key : speechKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // A service at home often has none.
+        if key.isEmpty, base.host == "api.openai.com" { return nil }
+        // It becomes a header.
+        guard key.utf8.allSatisfy({ (0x21...0x7E).contains($0) }) else { return nil }
+        return AIEndpoint(base: base, key: key.isEmpty ? nil : key, model: model)
     }
 
     /// The address up to and including the version: "api.example.com" → "https://api.example.com/v1". Also takes the

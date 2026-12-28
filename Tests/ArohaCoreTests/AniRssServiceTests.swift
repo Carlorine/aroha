@@ -56,11 +56,11 @@ private func object(_ data: Data?) throws -> [String: Any] {
 
 // MARK: Download
 
-@Suite struct AniRssDownloadTests {
+@Suite struct PinnedDownloadTests {
     private let content = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 3) })
 
-    private func package(_ hosts: String...) -> AniRssPackage {
-        AniRssPackage(addresses: hosts.map { "https://\($0)/file" },
+    private func package(_ hosts: String...) -> PinnedFile {
+        PinnedFile(addresses: hosts.map { "https://\($0)/file" },
                       sha256: SHA256.hash(data: content).map { String(format: "%02x", $0) }.joined(), size: Int64(content.count))
     }
 
@@ -79,8 +79,8 @@ private func object(_ data: Data?) throws -> [String: Any] {
         }
     }
 
-    private func fetch(_ package: AniRssPackage, _ scratch: Scratch) async throws -> URL {
-        try await AniRssDownload.fetch(package, into: scratch.folder, stall: .milliseconds(300), protocols: [FakeWeb.self]) { _ in }
+    private func fetch(_ package: PinnedFile, _ scratch: Scratch) async throws -> URL {
+        try await PinnedDownload.fetch(package, into: scratch.folder, stall: .milliseconds(300), protocols: [FakeWeb.self]) { _ in }
     }
 
     @Test func anotherAddressGoesOnWhereTheFirstOneStalled() async throws {
@@ -99,7 +99,7 @@ private func object(_ data: Data?) throws -> [String: Any] {
         serve("resume.test", content)
         let package = package("resume.test")
         try content.prefix(2_000_000).write(to: scratch.at(package.sha256 + ".part"))
-        #expect(AniRssDownload.present(package, in: scratch.folder) == 2_000_000)
+        #expect(PinnedDownload.present(package, in: scratch.folder) == 2_000_000)
         #expect(try Data(contentsOf: try await fetch(package, scratch)) == content)
         #expect(FakeWeb.seen("resume.test").map { $0.value(forHTTPHeaderField: "Range") } == ["bytes=2000000-"])
     }
@@ -140,7 +140,7 @@ private func object(_ data: Data?) throws -> [String: Any] {
         let package = package("portal.test")
         try content.prefix(1000).write(to: scratch.at(package.sha256 + ".part"))
         await #expect(throws: AniRssProblem("下载没完成，检查一下网络再试")) { try await fetch(package, scratch) }
-        #expect(AniRssDownload.present(package, in: scratch.folder) == 1000)
+        #expect(PinnedDownload.present(package, in: scratch.folder) == 1000)
     }
 }
 
@@ -850,8 +850,8 @@ private func object(_ data: Data?) throws -> [String: Any] {
         options.protocols = [FakeWeb.self]
         options.keys = AniRssKeys(read: { box.key.withLock { $0 } }, write: { key in box.key.withLock { $0 = key }; return true })
         options.folderChanged = { folder in box.folder.withLock { $0 = folder } }
-        options.java = AniRssPackage(addresses: ["https://nowhere.test/java"], sha256: "00", size: 60_000_000)
-        options.jar = AniRssPackage(addresses: ["https://nowhere.test/jar"], sha256: "11", size: 50_000_000)
+        options.java = PinnedFile(addresses: ["https://nowhere.test/java"], sha256: "00", size: 60_000_000)
+        options.jar = PinnedFile(addresses: ["https://nowhere.test/jar"], sha256: "11", size: 50_000_000)
         return options
     }
 

@@ -39,6 +39,7 @@ for folder in Neural shaders subtitle-fonts licenses; do
   done < <(find "Resources/$folder" -type f ! -name .DS_Store -print0)
 done
 [[ -d "$app/Contents/Frameworks/Sparkle.framework" ]] || fail "Sparkle.framework is missing, the app could not update itself"
+[[ -d "$app/Contents/Frameworks/CTinyASR.framework" ]] || fail "CTinyASR.framework is missing, the app would not start"
 rtc="$app/Contents/Frameworks/LiveKitWebRTC.framework"
 [[ -d "$rtc" && "$(lipo -archs "$rtc/LiveKitWebRTC")" == arm64 ]] || fail "LiveKitWebRTC.framework is missing or not thinned to arm64"
 plutil -extract NSMicrophoneUsageDescription raw "$app/Contents/Info.plist" >/dev/null 2>&1 || fail "NSMicrophoneUsageDescription is missing, the app would stop when a room is made or joined"
