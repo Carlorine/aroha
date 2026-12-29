@@ -44,7 +44,7 @@ aroha play --id "服务器/条目" --episode 3 --fullscreen on
 | `--id` | 编号，来自 `search` 或候选列表 |
 | `--season` | 第几季，特别篇为 `0`。不填时在正片里找，几季都有这一集时返回候选 |
 | `--episode` | 第几集。剧集必填，电影不填 |
-| `--at` | 开始位置，秒数或 `12:30`、`1:02:03`。不填时按应用的续播设置 |
+| `--at` | 开始位置，秒数或 `12:30`、`1:02:03`。不填时按应用的续播设置。一起看时，如果房间正在放这一集，所有人都会跳到这个位置；这一集没有在这台 Mac 上打开时，会从房间的当前位置开始 |
 | `--timeout` | 最多等待的秒数，1 到 600，默认 60。超时后不会再开始播放 |
 | 窗口参数 | 见[窗口](#窗口)，开始播放后生效 |
 
@@ -89,7 +89,7 @@ aroha search "片名" --limit 20
 
 | 命令 | 作用 | 返回 |
 |---|---|---|
-| `aroha screenshot --subtitles on` | 截图，不填时按应用的设置决定要不要字幕 | `file` 图片路径 |
+| `aroha screenshot --subtitles on` | 截图，不填时按应用的设置决定要不要字幕。播放窗口被完全遮住、最小化或不在当前桌面时可能无法截图，返回 `screenshot_failed` | `file` 图片路径 |
 | `aroha danmaku on` | 开关弹幕 | `on` |
 | `aroha upscaling off` | 开关超分 | `on` |
 | `aroha interpolation on` | 开关补帧 | `on` |

@@ -7,11 +7,17 @@ final class TestServer: MediaServerClient, @unchecked Sendable {
     let shelf: [MediaItem]
     private let lock = NSLock()
     private var slow = false
+    private var down = false
 
     /// While true, nobody hears where an episode is.
     var isSlow: Bool {
         get { lock.withLock { slow } }
         set { lock.withLock { slow = newValue } }
+    }
+    /// While true, it says no instead.
+    var isDown: Bool {
+        get { lock.withLock { down } }
+        set { lock.withLock { down = newValue } }
     }
 
     /// `runtime`: what the server says an episode lasts; it says nothing by default.
@@ -29,6 +35,7 @@ final class TestServer: MediaServerClient, @unchecked Sendable {
 
     func playbackSource(for item: MediaItem, startPosition: Double?, audioStream: Int?, subtitleStream: Int?) async throws -> PlaybackSource {
         while isSlow { try await Task.sleep(for: .milliseconds(10)) }
+        if isDown { throw no }
         return PlaybackSource(item: item, url: await TestFilms.file(item.index ?? 1))
     }
 

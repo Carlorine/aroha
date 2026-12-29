@@ -156,15 +156,17 @@ public final class PlaybackLauncher {
         try await play(item, resume: false, position: 0, as: media) != .superseded
     }
 
-    /// As `play`, and says what became of it. `stillWanted` is asked again when the server has answered.
+    /// As `play`, for a command: says what became of it. `stillWanted` is asked again when the server has answered. Until
+    /// it loads, the queue stays that of the film that is playing.
     func open(_ item: MediaItem, at position: Double?, if stillWanted: @escaping @MainActor () -> Bool) async throws -> Opening {
-        try await play(item, resume: nil, position: position, as: nil, if: stillWanted)
+        try await play(item, resume: nil, position: position, as: nil, isCommand: true, if: stillWanted)
     }
 
     @discardableResult
-    private func play(_ item: MediaItem, resume: Bool?, position: Double?, as media: WatchMedia?,
+    private func play(_ item: MediaItem, resume: Bool?, position: Double?, as media: WatchMedia?, isCommand: Bool = false,
                       if stillWanted: @escaping @MainActor () -> Bool = { true }) async throws -> Opening {
-        try await start(item, resume: resume, position: position, as: media, findsEpisodes: item.kind == .episode, if: stillWanted) { [self] in
+        try await start(item, resume: resume, position: position, as: media, findsEpisodes: item.kind == .episode, isCommand: isCommand,
+                        if: stillWanted) { [self] in
             let index = queue.firstIndex { $0.id == item.id }
             // The room moving through a list the viewer started leaves it that list.
             if media == nil || index == nil { queueIsExplicit = false }
@@ -208,9 +210,10 @@ public final class PlaybackLauncher {
     }
 
     /// The one way to the player. Alone it loads right away. In a room the viewer's choice is told to everyone, and loads
-    /// when the room asks for it; `media` is set when the room has asked already. Superseded when that is over.
+    /// when the room asks for it; `media` is set when the room has asked already. Superseded when that is over. `seeks`:
+    /// the position was asked for, also when the room is at this very episode.
     @discardableResult
-    private func open(_ copy: RoomPlayer.Copy, _ concernsRoom: Bool, at position: Double, as media: WatchMedia?,
+    private func open(_ copy: RoomPlayer.Copy, _ concernsRoom: Bool, at position: Double, as media: WatchMedia?, seeks: Bool = false,
                       describe: (RoomPlayer) -> WatchMedia, _ load: @escaping RoomPlayer.Load) -> Opening {
         let model = PlayerModel.shared
         guard let room = model.room, concernsRoom else {
@@ -220,7 +223,10 @@ public final class PlaybackLauncher {
             return .here(model.session.loadToken)
         }
         if let media { return room.answer(media, copy, load) ? .here(model.session.loadToken) : .superseded }
-        room.choose(describe(room), copy, at: position, load)
+        let choice = describe(room)
+        // A room takes no position along with the episode it is at already.
+        if seeks, let party = model.steering, party.position != nil, party.state?.media.isSame(as: choice) == true { model.seek(to: position) }
+        room.choose(choice, copy, at: position, load)
         return room.party == nil ? .here(model.session.loadToken) : .room
     }
 
@@ -279,15 +285,16 @@ public final class PlaybackLauncher {
     // MARK: Internals
 
     /// `arrange` puts the item into the queue: at once, but in a room only when it loads, because the room can decide
-    /// otherwise until then. `findsEpisodes`: the queue becomes the series.
+    /// otherwise until then, and so for a command, which can fail without the viewer having touched anything.
+    /// `findsEpisodes`: the queue becomes the series.
     @discardableResult
     private func start(_ item: MediaItem, resume: Bool?, position: Double? = nil, targetIndex: Int? = nil,
-                       as media: WatchMedia? = nil, findsEpisodes: Bool = false,
+                       as media: WatchMedia? = nil, findsEpisodes: Bool = false, isCommand: Bool = false,
                        if stillWanted: @escaping @MainActor () -> Bool = { true },
                        arrange: @escaping @MainActor () -> Void) async throws -> Opening {
         installObserver()
-        let inRoom = PlayerModel.shared.room != nil
-        if !inRoom { arrange() }
+        let arrangesLate = isCommand || PlayerModel.shared.room != nil
+        if !arrangesLate { arrange() }
         guard let client = signedIn(item.ref.serverId) else { throw MediaServerError.notSignedIn }
         let token: ReferenceWritableKeyPath<PlaybackLauncher, Int> = media == nil ? \.startToken : \.roomToken
         self[keyPath: token] += 1
@@ -299,8 +306,9 @@ public final class PlaybackLauncher {
         guard self[keyPath: token] == mine, stillWanted() else { return .superseded }
         // The source carries the server's newest position; the list the item came from can be old.
         let startAt = position ?? resumePosition(source.item, resume: resume)
-        return open(.item(item), RoomPlayer.concerns(item), at: startAt, as: media, describe: { $0.describe(item) }) { [self] position, paused in
-            if inRoom { arrange() }
+        return open(.item(item), RoomPlayer.concerns(item), at: startAt, as: media, seeks: isCommand && position != nil,
+                    describe: { $0.describe(item) }) { [self] position, paused in
+            if arrangesLate { arrange() }
             // A failed "next" must not advance the cursor and skip an episode on retry.
             if let targetIndex { queueIndex = targetIndex }
             self.source = source

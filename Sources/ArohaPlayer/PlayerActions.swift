@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import ArohaCore
 
@@ -230,7 +231,11 @@ private extension PlayerActions {
                 } else {
                     await model.screenshot()
                 }
-                guard let file else { throw ActionError("screenshot_failed", "截图失败") }
+                guard let file else {
+                    // macOS shows no frame then, so there is none to take.
+                    let isHidden = !model.isAudioOnly && model.surface?.window?.occlusionState.contains(.visible) == false
+                    throw ActionError("screenshot_failed", isHidden ? "播放窗口被完全遮住、已最小化或不在当前桌面，无法截图" : "截图失败")
+                }
                 return .object(["file": .string(file.path)])
             },
             PlayerAction("status", summary: "查询当前状态") { [unowned table] _ in table.status() },
@@ -349,12 +354,16 @@ public extension PlaybackLauncher {
         case .room: return true
         case .here(let load):
             while true {
+                // First: giving up on a film that hangs ends its load as well.
+                if model.isFailed, model.request?.item?.ref == item.ref {
+                    throw ActionError("playback_failed", "无法播放，原因见 Aroha 里的提示")
+                }
                 // Closed, or something else was picked meanwhile.
                 guard model.isActive, model.session.loadToken == load else { throw ActionError.interrupted }
                 if model.session.started { return false }
-                if model.isFailed { throw ActionError("playback_failed", "无法播放，原因见 Aroha 里的提示") }
                 if isLate {
-                    model.stop()
+                    // Whatever is still being resolved by now is somebody else's.
+                    model._stop(keepingPendingStart: true)
                     throw late
                 }
                 try await Task.sleep(for: .milliseconds(50))

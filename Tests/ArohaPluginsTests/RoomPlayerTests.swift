@@ -945,6 +945,23 @@ extension SharedPlayerTests {
             friend.party.leave()
         }
 
+        @Test func aPositionMovesTheRoomWithinItsEpisode() async throws {
+            let (stage, server) = try await Stage.serving(), launcher = PlaybackLauncher.shared
+            defer { stage.close() }
+            let friend = await stage.company()
+            let before = stage.server.operations.count, load = stage.model.session.loadToken
+            // Without a position there is nothing to tell a room that is there already.
+            #expect(try await launcher.playAndWait(server.shelf[0], at: nil, until: .now + .seconds(20)))
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(stage.server.operations.count == before)
+            #expect(try await launcher.playAndWait(server.shelf[0], at: 30, until: .now + .seconds(20)))
+            #expect(await TestRoom.until { stage.server.operations.count > before })
+            #expect(stage.server.operations.dropFirst(before).allSatisfy { $0.media.episode == 1 && abs($0.position - 30) < 0.01 })
+            #expect(await TestRoom.until(10) { friend.position >= 30 && stage.model.livePosition >= 29.5 })
+            #expect(stage.model.session.loadToken == load)
+            friend.party.leave()
+        }
+
         @Test func theAnswerIsWhatReallyHappened() async throws {
             let (stage, server) = try await Stage.serving(), launcher = PlaybackLauncher.shared
             defer { stage.close() }

@@ -370,11 +370,12 @@ extension PlayerModel {
         room?.playerChanged()
     }
 
-    func _stop() {
+    /// `keepingPendingStart`: only what is open ends; what was picked after it still opens.
+    func _stop(keepingPendingStart: Bool = false) {
         let keepsRoomsEpisode = room?.closed() ?? false
         session.viewing.finish()
         session.actions.reset()
-        if self === PlayerModel.shared { PlaybackLauncher.shared.cancelPendingStart(keepingRoom: keepsRoomsEpisode) }
+        if self === PlayerModel.shared, !keepingPendingStart { PlaybackLauncher.shared.cancelPendingStart(keepingRoom: keepsRoomsEpisode) }
         guard request != nil || engine != nil else { return }
         if let request, session.started, !session.endedSent {
             session.endedSent = true

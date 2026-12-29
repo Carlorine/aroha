@@ -465,5 +465,82 @@ extension SharedPlayerTests {
             #expect(await TestRoom.until(20) { model.session.started })
             #expect(model.request?.item?.ref == server.shelf[1].ref)
         }
+
+        @Test func aFilmThatHangsHasFailed() async throws {
+            TestFilms.rehearse()
+            let server = TestServer(episodes: 3), launcher = PlaybackLauncher.shared, model = PlayerModel.shared
+            launcher.standIn = .init(client: server, works: WorkStore(fileURL: nil))
+            let usual = model.session.stallTimeout
+            model.session.stallTimeout = .milliseconds(200)
+            let rewriter = model.addRequestRewriter { _ in
+                try? await Task.sleep(for: .seconds(20))
+                return nil
+            }
+            defer {
+                model.removeRequestRewriter(rewriter)
+                model.session.stallTimeout = usual
+                model.stop()
+                launcher.standIn = nil
+            }
+            #expect(await code { .bool(try await launcher.playAndWait(server.shelf[0], at: nil, until: .now + .seconds(10))) } == "playback_failed")
+        }
+
+        @Test func onlyTheCommandsOwnLoadEndsWithItsTime() async throws {
+            TestFilms.rehearse()
+            let server = TestServer(episodes: 3), launcher = PlaybackLauncher.shared, model = PlayerModel.shared
+            launcher.standIn = .init(client: server, works: WorkStore(fileURL: nil))
+            let hanging = server.shelf[0].ref
+            let rewriter = model.addRequestRewriter { request in
+                if request.item?.ref == hanging { try? await Task.sleep(for: .seconds(20)) }
+                return nil
+            }
+            defer {
+                model.removeRequestRewriter(rewriter)
+                model.stop()
+                launcher.standIn = nil
+            }
+            async let answer = code { .bool(try await launcher.playAndWait(server.shelf[0], at: nil, until: .now + .milliseconds(600))) }
+            #expect(await TestRoom.until { model.request?.item?.ref == hanging })
+            // The command's film loads, and the viewer's is still being resolved when the time is up.
+            server.isSlow = true
+            let picked = Task { try await launcher.play(server.shelf[1]) }
+            #expect(await answer == "timeout")
+            #expect(!model.isActive && launcher.isResolving)
+            server.isSlow = false
+            try await picked.value
+            #expect(await TestRoom.until(20) { model.session.started })
+            #expect(model.request?.item?.ref == server.shelf[1].ref)
+        }
+
+        @Test func aCommandThatComesToNothingLeavesTheQueue() async throws {
+            TestFilms.rehearse()
+            let server = TestServer(episodes: 3), launcher = PlaybackLauncher.shared, model = PlayerModel.shared
+            launcher.standIn = .init(client: server, works: WorkStore(fileURL: nil))
+            defer { model.stop(); launcher.standIn = nil }
+            let film = MediaItem(ref: ItemRef(serverId: "test", itemId: "film"), kind: .movie, title: "Film")
+            try await launcher.play(server.shelf[1])
+            #expect(await TestRoom.until(20) { model.session.started && launcher.queue.count == 3 })
+            func isUntouched() -> Bool {
+                launcher.queue.map(\.ref) == server.shelf.map(\.ref) && launcher.queueIndex == 1 && launcher.current?.ref == server.shelf[1].ref
+            }
+            // Refused, too slow, and called off.
+            server.isDown = true
+            await #expect(throws: (any Error).self) { try await launcher.playAndWait(film, at: nil, until: .now + .seconds(5)) }
+            #expect(isUntouched())
+            server.isDown = false
+            server.isSlow = true
+            #expect(await code { .bool(try await launcher.playAndWait(film, at: nil, until: .now + .milliseconds(200))) } == "timeout")
+            #expect(isUntouched())
+            async let answer = code { .bool(try await launcher.playAndWait(film, at: nil, until: .now + .seconds(5))) }
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(isUntouched())
+            launcher.cancelPendingStart()
+            server.isSlow = false
+            #expect(await answer == "interrupted")
+            #expect(isUntouched() && model.session.started)
+            // One that works has the queue to itself.
+            #expect(try await launcher.playAndWait(film, at: nil, until: .now + .seconds(20)) == false)
+            #expect(launcher.queue.map(\.ref) == [film.ref] && launcher.queueIndex == 0)
+        }
     }
 }
