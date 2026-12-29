@@ -227,11 +227,7 @@ struct ScreenshotStamp: Sendable {
     let time: String
 
     init(title: String, episode: String?, time: String) {
-        var text = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        if text.hasPrefix("/") || text.hasPrefix("~/") || text.contains("://") ||
-            text.contains("\\") || text.contains("?token=") {
-            text = ""
-        }
+        var text = ScreenshotMetadata.safeTitle(title)
         // A dropped file has no media-server episode metadata. Keep an explicit SxxExx
         // suffix separate so it survives truncation of a long filename.
         var label = episode
@@ -252,6 +248,7 @@ struct ScreenshotItem: Identifiable, Sendable {
     let frame: ScreenshotFrame
     let danmaku: CGImage?
     let stamp: ScreenshotStamp
+    let metadata: ScreenshotMetadata
     var options: ScreenshotOptions
     var rendered: CGImage
 
@@ -261,7 +258,8 @@ struct ScreenshotItem: Identifiable, Sendable {
             let raw = options.subtitles ? (frame.subtitled ?? frame.video) : frame.video
             guard let image = ScreenshotCompositor.render(raw, danmaku: options.danmaku ? danmaku : nil,
                                                           stamp: options.watermark ? stamp : nil),
-                  let data = ScreenshotCompositor.png(image) else { return nil as Self? }
+                  let png = ScreenshotCompositor.png(image) else { return nil as Self? }
+            let data = metadata.embedded(in: png) ?? png
             var updated = self
             updated.rendered = image
             do {

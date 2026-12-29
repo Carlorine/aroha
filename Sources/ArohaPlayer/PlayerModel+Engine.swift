@@ -997,9 +997,12 @@ extension PlayerModel {
     func _screenshot(includeSubtitles: Bool) async -> URL? {
         guard let engine, request != nil else { return nil }
         let file = nextScreenshotURL()
+        let metadata = ScreenshotMetadata(request, position: position)
         let ok = await withCheckedContinuation { continuation in
             engine.screenshot(to: file, includeSubtitles: includeSubtitles) { continuation.resume(returning: $0) }
         }
+        // The engine writes the file in several ways. It is complete now, whichever it was.
+        if ok { await Task.detached { _ = metadata.embed(in: file) }.value }
         osdMessage = ok ? "已截图" : "截图失败"
         if ok { Log.info("player", "screenshot \(file.lastPathComponent)") }
         return ok ? file : nil

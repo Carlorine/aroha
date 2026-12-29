@@ -290,6 +290,7 @@ final class PlayerChrome {
         let request = model.request
         let stamp = ScreenshotStamp(title: request?.item?.seriesTitle ?? request?.title ?? "",
                                     episode: request?.item?.episodeLabel, time: PlayerFormat.time(model.position))
+        let metadata = ScreenshotMetadata(request, position: model.position)
         let danmakuImage = model.danmakuSnapshotProvider?()
         screenshotFlash = true
         Task { @MainActor [weak self] in
@@ -303,7 +304,7 @@ final class PlayerChrome {
                 return
             }
             let shot = ScreenshotItem(id: id, fileURL: fileURL, frame: frame, danmaku: danmakuImage,
-                                      stamp: stamp, options: options, rendered: frame.video)
+                                      stamp: stamp, metadata: metadata, options: options, rendered: frame.video)
             // Even in a burst, save every shot, but only surface the latest preview.
             let saved = await shot.saved(replacing: false)
             guard latestShot == id, request == model.request else { return }
