@@ -51,7 +51,7 @@ AI 服务是 ArohaCore 里的 `AIService`，支持 OpenAI 和接口相同的服�
 
 颜色、字号、圆角和动画集中在 ArohaDesign 的 `Theme.swift` 和 `Tokens.swift`，按用途命名，界面和内置模块从这里取用。播放器和它的面板固定为深色，颜色单独放在 `Theme.Panel`。字幕、弹幕、年度回顾的画面和模块的代表色除外。
 
-截图的 PNG 里记有作品名、季、集、播放位置（秒）和 Bangumi、TMDB、TVDB、IMDb、AniDB 编号，见 ArohaPlayer 里的 `ScreenshotMetadata`。不含服务器地址、登录信息和文件路径。
+截图的 PNG 里记有作品名、季、集、播放位置（秒）和 Bangumi、TMDB、TVDB、IMDb、AniDB 编号，见 ArohaPlayer 里的 `ScreenshotMetadata`。不含服务器地址、登录信息和文件路径。直接打开的文件和片源库里没有匹配到作品的视频，只有文件名能认出集数或发布信息时才记作品名。跳转没有完成时不记播放位置。
 
 ## 动作
 

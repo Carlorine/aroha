@@ -150,6 +150,7 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
         var item = MediaItem(ref: ref(episode.id), kind: .episode, title: episode.title)
         item.seriesId = show.id
         item.seriesTitle = show.title
+        item.workTitle = show.work ?? episode.file.recognisedTitle
         item.seasonId = "\(show.id)-\(season.number)"
         item.seasonTitle = season.number == 0 ? "特别篇" : "第 \(season.number) 季"
         item.parentId = item.seasonId
@@ -165,6 +166,7 @@ final class LibraryClient: MediaServerClient, @unchecked Sendable {
     private func item(_ film: LibraryShelf.Film, _ index: LibraryIndex) -> MediaItem {
         let match = index.match(film.key)
         var item = MediaItem(ref: ref(film.id), kind: .movie, title: match?.title ?? film.file.name.title)
+        item.workTitle = match?.title ?? film.file.recognisedTitle
         item.year = film.file.name.year ?? match?.year
         item.images = Self.picture(film.image, match?.subject)
         item.dateAdded = film.file.date

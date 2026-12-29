@@ -126,6 +126,9 @@ public struct MediaItem: Codable, Sendable, Hashable, Identifiable {
     public var id: String { ref.description }
     public var kind: ItemKind
     public var title: String
+    /// Of the show, for an episode. Only the app's own libraries set it: the matched work's, or what a file name clearly
+    /// gives as one. nil there: `title` and `seriesTitle` are names of files or folders and may say anything.
+    public var workTitle: String?
     public var sortTitle: String?
     public var originalTitle: String?
     public var overview: String?
@@ -186,6 +189,12 @@ public struct MediaItem: Codable, Sendable, Hashable, Identifiable {
 
     public init(ref: ItemRef, kind: ItemKind, title: String) {
         self.ref = ref; self.kind = kind; self.title = title
+    }
+
+    /// The work's title for what leaves the app, of the show for an episode. Empty when only a file or folder name is known.
+    public var publicTitle: String {
+        if ref.serverId.hasPrefix(LibraryIndex.accountPrefix) { return workTitle ?? "" }
+        return kind == .episode ? seriesTitle ?? title : title
     }
 
     /// "S1E3" style label for episodes.

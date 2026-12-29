@@ -144,6 +144,70 @@ import Testing
         #expect(ScreenshotMetadata(release, position: 1, works: WorkStore(fileURL: nil)).title == "Some Film")
     }
 
+    /// Bangumi with one anime in it.
+    private struct OneShow: LibraryLookup {
+        let show = LibrarySubject(id: 400602, name: "葬送のフリーレン", nameCN: "葬送的芙莉莲", platform: "TV", eps: 28, date: "2023-09-29")
+        func search(_ words: String) async throws -> [LibrarySubject] { words.contains("芙莉莲") ? [show] : [] }
+        func subject(_ id: Int) async throws -> LibrarySubject? { id == show.id ? show : nil }
+        func chapters(_ id: Int) async throws -> [BangumiChapter] { [] }
+        func sequels(_ id: Int) async throws -> [Int] { [] }
+    }
+
+    /// The same for videos in the user's own libraries: what matched no work is only the name of a file or folder.
+    @Test func unmatchedLibraryNamesStayOut() async throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("shot-library-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let root = home.appendingPathComponent("disk")
+        for path in ["Contract signing - Zhang San.mov", "Some.Film.2019.1080p.BluRay.mkv", "Zhang San wedding/Season 1/01.mkv",
+                     "Zhang San wedding/Season 1/02.mkv", "动漫/葬送的芙莉莲/Season 1/01.mkv", "动漫/葬送的芙莉莲/Season 1/02.mkv"] {
+            let file = root.appendingPathComponent(path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(count: 9).write(to: file)
+        }
+        let store = WorkStore(fileURL: nil)
+        let account = ServerAccount(id: LibraryIndex.accountPrefix + "1", kind: .folder, name: "disk", url: root.path, userId: "", userName: nil, tokenRef: nil)
+        let client = LibraryClient(account: account, files: FolderFiles(folder: root), home: home.appendingPathComponent("library"), store: store,
+                                   lookup: OneShow(), downloads: LocalShows(memory: home.appendingPathComponent("none.json"), store: store))
+        _ = try await client.scan()
+        _ = try await client.matchNew()
+
+        func shot(_ item: MediaItem) throws -> Data {
+            var request = PlaybackRequest(url: root.appendingPathComponent("a.mkv"), title: item.title)
+            request.source = PlaybackSource(item: item, url: request.url)
+            let file = home.appendingPathComponent("\(UUID().uuidString).png")
+            try #require(FrameCapture.write(try Self.picture(), to: file))
+            try #require(ScreenshotMetadata(request, position: 65.5, works: store).embed(in: file))
+            return try Data(contentsOf: file)
+        }
+        let films = try await client.items(ItemQuery(parentId: "films", kinds: [.movie])).items
+        let shows = try await client.items(ItemQuery(kinds: [.series])).items
+        func episode(of name: String) async throws -> MediaItem {
+            let show = try #require(shows.first { $0.title == name }, "\(shows.map(\.title))")
+            return try #require(try await client.episodes(seriesId: show.ref.itemId, seasonId: nil).first)
+        }
+
+        let film = try #require(films.first { $0.title.contains("Contract") }, "\(films.map(\.title))")
+        let wedding = try await episode(of: "Zhang San wedding")
+        for item in [film, wedding] {
+            let data = try shot(item)
+            #expect(Self.field("position", in: data) == "65.5")
+            for word in ["Contract", "Zhang", "wedding", "Title", "dc:title"] { #expect(data.range(of: Data(word.utf8)) == nil, "\(word)") }
+        }
+        #expect(Self.field("episode", in: try shot(wedding)) == "1")
+
+        let release = try #require(films.first { $0.title.contains("Some") }, "\(films.map(\.title))")
+        #expect(Self.field("title", in: try shot(release)) == "Some Film")
+        // Matched: named, although the file is only called 01.
+        let matched = try await episode(of: "葬送的芙莉莲")
+        #expect(Self.field("title", in: try shot(matched)) == "葬送的芙莉莲")
+
+        // Saved before libraries said where a title is from: it still reads, and tells nothing.
+        var saved = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(wedding)) as? [String: Any])
+        saved["workTitle"] = nil
+        let old = try JSONDecoder().decode(MediaItem.self, from: JSONSerialization.data(withJSONObject: saved))
+        #expect(try shot(old).range(of: Data("Zhang".utf8)) == nil)
+    }
+
     /// Half a minute, one picture a second, each a little brighter: the picture says which second it is.
     private static func brightening() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("aroha-screenshot-test-seconds.y4m")
@@ -205,6 +269,30 @@ import Testing
         let stuck = try await shot()
         #expect(Self.field("position", in: stuck) == nil)
         #expect(stuck.range(of: Data("aroha:position".utf8)) == nil)
+    }
+
+    @Test func twoScreenshotsOfOneSeekAreTwoFiles() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shots-\(UUID().uuidString)")
+        let before = Settings.defaults.object(forKey: SettingKey.screenshotFolder.rawValue)
+        Settings.set(.screenshotFolder, folder.path)
+        defer {
+            Settings.set(.screenshotFolder, before)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let model = try await GeneratedSubtitlesTests.playing(try Self.brightening())
+        defer { model.stop() }
+        model.seek(to: 12)
+        async let one = model.screenshot(includeSubtitles: true)
+        async let other = model.screenshot(includeSubtitles: false)
+        let files = [try #require(await one), try #require(await other)]
+        #expect(files[0] != files[1])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 2)
+        for file in files {
+            let data = try Data(contentsOf: file)
+            #expect(Self.field("position", in: data) == "12.0")
+            // mpv wrote these, and adds no name of its own.
+            for word in ["grey", "aroha-screenshot-test"] { #expect(data.range(of: Data(word.utf8)) == nil, "\(word)") }
+        }
     }
 
     /// Season 2 is another Bangumi subject than the one the server gives for the show.

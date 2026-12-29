@@ -118,6 +118,11 @@ extension LibraryName {
 }
 
 extension LibraryFile {
+    /// Only from its own name, and only when that is clearly one of an episode or a release. Folders can be called anything.
+    var recognisedTitle: String? {
+        FileTitle.recognised(((path as NSString).lastPathComponent as NSString).deletingPathExtension)?.title
+    }
+
     /// nil for a special, for a file with several episodes, and where name and folder contradict each other.
     var number: Int? { name.doubt == nil ? said : nil }
     /// The same as it is written, right or wrong.
@@ -253,6 +258,8 @@ struct LibraryShelf: Sendable {
     struct Show: Sendable {
         let id: String
         let title: String
+        /// `title` when it is a matched work's. nil: it is the name of a file or folder.
+        let work: String?
         let others: [String]
         let part: Int?
         let year: Int?
@@ -338,12 +345,14 @@ struct LibraryShelf: Sendable {
         let known = match?.title.map { LibraryName.Mark($0).title }.flatMap { $0.isEmpty ? nil : $0 }
         let part = first.part.flatMap { $0 > 1 ? $0 : nil }
         let own = first.title.isEmpty ? files[0].place.split(separator: "/").last.map(String.init) ?? ((files[0].path as NSString).lastPathComponent as NSString).deletingPathExtension : first.title
-        let title = (known ?? own) + (part.map { " Part \($0)" } ?? "")
+        let suffix = part.map { " Part \($0)" } ?? ""
+        let title = (known ?? own) + suffix
         let folders = Set(files.flatMap { file in
             let folder = (file.path as NSString).deletingLastPathComponent
             return [(folder as NSString).deletingLastPathComponent, folder]
         }).filter { !$0.isEmpty }.sorted { ($0.count, $0) < ($1.count, $1) }
-        return Show(id: id, title: title, others: others, part: part, year: files.compactMap(\.name.year).first ?? match?.year,
+        return Show(id: id, title: title, work: known.map { $0 + suffix }, others: others, part: part,
+                    year: files.compactMap(\.name.year).first ?? match?.year,
                     isAnime: isAnime || files.contains(where: \.name.isAnime), seasons: list,
                     image: folders.lazy.compactMap { folder in poster(in: index.folders[folder], folder) }.first,
                     added: files.map(\.date).max() ?? .distantPast,

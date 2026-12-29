@@ -28,7 +28,7 @@ public struct ScreenshotMetadata: Sendable, Equatable {
         var ids: [String: String] = [:]
         if let item = request?.item {
             let isEpisode = item.kind == .episode
-            title = Self.safeTitle(isEpisode ? item.seriesTitle ?? item.title : item.title)
+            title = Self.safeTitle(item.publicTitle)
             season = isEpisode ? item.parentIndex : nil
             episode = isEpisode ? item.index : nil
             // An episode's own ids name the episode, not the show.

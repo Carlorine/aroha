@@ -266,7 +266,8 @@ public extension PlayerModel {
         return box.value
     }
 
-    /// Returns a unique, sanitized PNG file URL inside `screenshotFolder` (appends `_2`, `_3` on collision).
+    /// Returns a unique, sanitized PNG file URL inside `screenshotFolder` (appends `_2`, `_3` on collision). It is taken
+    /// from then on, also while nothing has been written there yet.
     func nextScreenshotURL() -> URL {
         let folder = Self.screenshotFolder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -284,10 +285,13 @@ public extension PlayerModel {
         let stamp = formatter.string(from: Date())
         var candidate = folder.appendingPathComponent("\(stem)_\(stamp).png")
         var idx = 1
-        while FileManager.default.fileExists(atPath: candidate.path) {
+        // A name holds the second it was given in, so only those of the same second can meet.
+        if Self.givenNames.stamp != stamp { Self.givenNames = (stamp, []) }
+        while Self.givenNames.paths.contains(candidate.path) || FileManager.default.fileExists(atPath: candidate.path) {
             idx += 1
             candidate = folder.appendingPathComponent("\(stem)_\(stamp)_\(idx).png")
         }
+        Self.givenNames.paths.insert(candidate.path)
         return candidate
     }
 
@@ -324,6 +328,9 @@ public extension PlayerModel {
 }
 
 extension PlayerModel {
+    /// The screenshot files named in the current second.
+    private static var givenNames: (stamp: String, paths: Set<String>) = ("", [])
+
     // MARK: Load / stop
 
     /// `paused`: a room starts it when everyone is there.
