@@ -29,7 +29,7 @@ public struct RootView: View {
                                         isInside: app.isInside)
         ZStack {
             Group {
-                if isWelcome { WelcomeView() } else { AppShell(app: app) }
+                if PlaybackLauncher.shared.opensDirectly { OpeningView() } else if isWelcome { WelcomeView() } else { AppShell(app: app) }
             }
             .disabled(playingFullScreen)
             .allowsHitTesting(!playingFullScreen)
@@ -85,6 +85,19 @@ public struct RootView: View {
         .onChange(of: app.page != app.selection, initial: true) { _, isElsewhere in if isElsewhere { app.selection = app.page } }
         .onChange(of: hasServer) { _, hasServer in if !hasServer { app.leaveServers() } }
         .onChange(of: isWelcome, initial: true) { _, isWelcome in if !isWelcome { app.isInside = true } }
+    }
+}
+
+/// Instead of the pages while the app opens the one thing it was started for. When nobody says what that is, the pages
+/// come after all.
+private struct OpeningView: View {
+    var body: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .task {
+                try? await Task.sleep(for: .seconds(20))
+                if !Task.isCancelled { PlaybackLauncher.shared.opensDirectly = false }
+            }
     }
 }
 
@@ -495,7 +508,12 @@ struct WindowConfigurator: NSViewRepresentable {
         var playingVideo = false
         weak var reviews: YearReviewPresenter?
         private var snapshot: Snapshot?
-        private var transitioning = false
+        private(set) var isTransitioning = false
+        /// The window's own place is noted, so it may be moved for the film.
+        var hasSnapshot: Bool { snapshot != nil }
+        /// Where the window was before a command moved it, until it is back there.
+        private var ownFrame: NSRect?
+        private static let autosaveName = "ArohaMain"
         private var updatePending = false
 
         override func viewDidMoveToWindow() {
@@ -503,10 +521,14 @@ struct WindowConfigurator: NSViewRepresentable {
             let center = NotificationCenter.default
             center.removeObserver(self)
             reviews?.window = window
-            guard let window else { return }
-            Task { @MainActor [weak self] in self?.reviews?.considerInvitation() }
+            guard let window else { return WindowActions.detach(self) }
+            WindowActions.attach(self)
+            // Whoever is waiting for one film gets no invitation in front of it.
+            if !PlaybackLauncher.shared.opensDirectly {
+                Task { @MainActor [weak self] in self?.reviews?.considerInvitation() }
+            }
             ShellEventMonitor.mainWindow = window
-            window.setFrameAutosaveName("ArohaMain")
+            window.setFrameAutosaveName(Self.autosaveName)
             for name in [NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification] {
                 center.addObserver(self, selector: #selector(willTransition), name: name, object: window)
             }
@@ -517,11 +539,11 @@ struct WindowConfigurator: NSViewRepresentable {
         }
 
         @objc private func willTransition(_ note: Notification) {
-            transitioning = true
+            isTransitioning = true
         }
 
         @objc private func didTransition(_ note: Notification) {
-            transitioning = false
+            isTransitioning = false
             scheduleUpdate()
         }
 
@@ -535,8 +557,26 @@ struct WindowConfigurator: NSViewRepresentable {
             }
         }
 
+        /// For this film only. Nothing of it is saved, so that the window opens at its own place again even after a crash.
+        func move(to frame: NSRect) {
+            guard let window else { return }
+            if ownFrame == nil {
+                // In full screen the snapshot has the frame of the screen; by now the window has left it.
+                if let snapshot, !snapshot.fullscreen { ownFrame = snapshot.frame } else { ownFrame = window.frame }
+                window.setFrameAutosaveName("")
+            }
+            window.setFrame(frame, display: true)
+        }
+
+        private func restore(_ frame: NSRect, of window: NSWindow) {
+            // Do not strand the window on an external screen that was unplugged during playback.
+            guard window.frame != frame,
+                  let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: frame.midX, y: frame.midY)) }) else { return }
+            window.setFrame(window.constrainFrameRect(frame, to: screen), display: true)
+        }
+
         private func applyWindowState() {
-            guard let window, !transitioning else { return }
+            guard let window, !isTransitioning else { return }
             WindowConfigurator.configureChrome(on: window)
             let fullscreen = window.styleMask.contains(.fullScreen)
             if playingVideo {
@@ -548,6 +588,12 @@ struct WindowConfigurator: NSViewRepresentable {
                 return
             }
 
+            if !fullscreen, let own = ownFrame {
+                ownFrame = nil
+                // Taking the name again can bring back what is saved under it.
+                window.setFrameAutosaveName(Self.autosaveName)
+                restore(own, of: window)
+            }
             if let snapshot {
                 if fullscreen != snapshot.fullscreen {
                     window.toggleFullScreen(nil)
@@ -557,11 +603,7 @@ struct WindowConfigurator: NSViewRepresentable {
                 if let visible = snapshot.toolbarVisible, window.toolbar?.isVisible != visible {
                     window.toolbar?.isVisible = visible
                 }
-                // Do not strand the window on an external screen that was unplugged during playback.
-                if !fullscreen, window.frame != snapshot.frame,
-                   let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: snapshot.frame.midX, y: snapshot.frame.midY)) }) {
-                    window.setFrame(window.constrainFrameRect(snapshot.frame, to: screen), display: true)
-                }
+                if !fullscreen { restore(snapshot.frame, of: window) }
             }
             WindowConfigurator.restoreTrafficLights(on: window)
             WindowChromeMetrics.shared.measure(window: window)

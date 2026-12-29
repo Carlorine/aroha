@@ -912,5 +912,64 @@ extension SharedPlayerTests {
             #expect(stage.player.watchSnapshot.media == episode(1))
             friend.party.leave()
         }
+
+        @Test func actionsByNameGoToTheRoomToo() async throws {
+            let stage = await Stage.pretending(), actions = PlayerActions.shared
+            defer { stage.close() }
+            let steps: [(String, [String: ActionValue], (WatchRoomState) -> Bool)] = [
+                ("play", [:], { !$0.paused }),
+                ("pause", [:], { $0.paused }),
+                ("toggle", [:], { !$0.paused }),
+                ("pause", [:], { $0.paused }),
+                ("seek", ["position": .number(200)], { abs($0.position - 200) < 0.01 }),
+                ("skip", ["seconds": .number(-10)], { abs($0.position - 190) < 0.01 }),
+                ("speed", ["value": .number(1.5)], { $0.speed == 1.5 }),
+            ]
+            for (name, arguments, isRight) in steps {
+                let before = stage.server.operations.count
+                #expect(try await actions.perform(name, arguments) == .object(["sentToRoom": .bool(true)]), "\(name)")
+                #expect(await TestRoom.until { stage.server.operations.count > before }, "\(name): nothing arrived")
+                #expect(stage.server.operations.dropFirst(before).allSatisfy(isRight), "\(name)")
+            }
+            // Nothing went past the room.
+            #expect(stage.model.session.pendingProperties.isEmpty)
+        }
+
+        @Test func openingByNameAsksTheRoom() async throws {
+            let (stage, server) = try await Stage.serving()
+            defer { stage.close() }
+            let friend = await stage.company()
+            #expect(try await PlaybackLauncher.shared.playAndWait(server.shelf[2], at: 10, until: .now + .seconds(20)))
+            #expect(await TestRoom.until { friend.party.state?.media.episode == 3 })
+            #expect(try await PlayerActions.shared.perform("previous")["sentToRoom"] == .bool(true))
+            friend.party.leave()
+        }
+
+        @Test func theAnswerIsWhatReallyHappened() async throws {
+            let (stage, server) = try await Stage.serving(), launcher = PlaybackLauncher.shared
+            defer { stage.close() }
+            let friend = await stage.company()
+            // The viewer picks something else while the command's server takes its time: the room never hears of the first.
+            server.isSlow = true
+            async let first = code { .bool(try await launcher.playAndWait(server.shelf[2], at: nil, until: .now + .seconds(20))) }
+            try await Task.sleep(for: .milliseconds(100))
+            let picked = Task { try await launcher.play(server.shelf[1]) }
+            try await Task.sleep(for: .milliseconds(100))
+            server.isSlow = false
+            try await picked.value
+            #expect(await first == "interrupted")
+            #expect(await TestRoom.until { friend.party.state?.media.episode == 2 })
+            #expect(await TestRoom.until(20) { stage.model.session.started && launcher.current?.ref == server.shelf[1].ref })
+            // The room is left meanwhile: the film plays here alone, and that is what is said.
+            server.isSlow = true
+            async let alone = launcher.playAndWait(server.shelf[2], at: nil, until: .now + .seconds(20))
+            try await Task.sleep(for: .milliseconds(100))
+            stage.party.leave()
+            stage.player.detach()
+            server.isSlow = false
+            #expect(try await alone == false)
+            #expect(launcher.current?.ref == server.shelf[2].ref)
+            friend.party.leave()
+        }
     }
 }

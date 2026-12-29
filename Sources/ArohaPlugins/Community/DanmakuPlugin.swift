@@ -30,6 +30,12 @@ final class DanmakuPlugin: BuiltinPlugin {
             DanmakuButton()
         })
         context.add(PlayerMenuEntry(id: "aroha.danmaku.menu", placement: .both, order: 10) { _ in Self.menu() })
+        context.add(PlayerAction("danmaku", summary: "打开或关闭弹幕", parameters: [
+            ActionParameter("on", .bool, isRequired: true, help: "true 打开，false 关闭"),
+        ], state: { .bool(dm.enabled) }) { arguments in
+            dm.enabled = arguments["on"]?.bool ?? dm.enabled
+            return .object(["on": .bool(dm.enabled)])
+        })
 
         context.onPlayback { event in
             switch event {

@@ -32,10 +32,11 @@ flowchart TD
 | ArohaCore | 媒体模型、Emby / Jellyfin / Plex 客户端、文件夹 / SMB / WebDAV 媒体库、账号、观看记录、缓存、设置、AI 服务、日志 |
 | ArohaDesign | 颜色与尺寸、通用组件、图片加载 |
 | CFFmpegSupport | 只有头文件，补上 FFmpeg 缺的声明，让 Swift 能直接调用它 |
+| ArohaControl | 应用和 `aroha` 命令行工具之间的约定，不引用其他模块 |
 | ArohaPlayer | libmpv 封装、视频画面、播放状态、进度回报、读取字幕和对白。libmpv 只在自己的串行队列上调用，不占用主线程 |
 | ArohaPluginSDK | 模块协议、模块清单、扩展位置、脚本运行环境 |
 | ArohaUI | 主窗口、首页、媒体库、详情、搜索、设置、模块页、播放界面 |
-| ArohaPlugins | 内置模块：超分与补帧、弹幕、Bangumi 追番、离线预补帧、离线下载、一起看 |
+| ArohaPlugins | 内置模块：超分与补帧、弹幕、Bangumi 追番、离线预补帧、离线下载、一起看、终端与 Agent 控制 |
 | App/ | 装配以上模块，接入应用内更新 |
 
 一起看在 Sources/ArohaPlugins/Together，房间在 Sources/ArohaCore/Watch，观众的操作经 Sources/ArohaPlayer 里的 `RoomPlayer` 传给房间。投屏的代码在 ArohaPlugins 里，还没有启用。
@@ -48,6 +49,16 @@ AI 服务是 ArohaCore 里的 `AIService`，支持 OpenAI 和接口相同的服�
 
 翻译还可以交给 macOS 15 起自带的翻译，见 ArohaPluginSDK 里的 `SystemTranslation`。系统只把翻译会话交给窗口里的视图，也由它询问要不要下载语言包，所以主窗口里放着一个 `SystemTranslationHost`，请求排队逐个处理。
 
+颜色、字号、圆角和动画集中在 ArohaDesign 的 `Theme.swift` 和 `Tokens.swift`，按用途命名，界面和内置模块从这里取用。播放器和它的面板固定为深色，颜色单独放在 `Theme.Panel`。字幕、弹幕、年度回顾的画面和模块的代表色除外。
+
+截图的 PNG 里记有作品名、季、集、播放位置（秒）和 Bangumi、TMDB、TVDB、IMDb、AniDB 编号，见 ArohaPlayer 里的 `ScreenshotMetadata`。不含服务器地址、登录信息和文件路径。
+
+## 动作
+
+播放、跳转、换集、截图、查询状态等操作都可以按名称调用，入口是 ArohaPlayer 里的 `PlayerActions`。它只是一张表，没人调用时不运行任何东西。窗口的动作由 ArohaUI 登记，弹幕、超分和补帧的动作由各自的模块通过 `PluginContext` 登记，模块关闭时一起移除。在一起看的房间里，动作和按钮一样先交给房间。
+
+「终端与 Agent 控制」模块让用户自己的程序调用这张表。它在应用数据文件夹的 `control` 里建一个只有当前用户能访问的套接字文件，不使用网络端口，模块关闭或应用退出时删除。命令行工具在 `Aroha.app/Contents/Helpers/aroha`，源码在 Sources/aroha-cli 和 Sources/ArohaControl，用法见[给 Agent 的说明](../Resources/agent-skill/aroha/SKILL.md)。
+
 ## 跨平台
 
 - 各平台共用脚本模块、模块目录和数据格式。新增字段时要让旧版本仍能读取，接口文档写成对任何平台都成立的要求。
@@ -58,6 +69,7 @@ AI 服务是 ArohaCore 里的 `AIService`，支持 OpenAI 和接口相同的服�
 
 - 能放到「发现」里、可以热插拔的功能，就做成模块；只有必须内置的才内置，比如要用播放内核或系统原生接口的。
 - 关掉的模块不运行。界面入口、播放事件、轨道来源和后台任务都通过 `PluginContext` 注册，关闭时自动撤销。
+- 超分与补帧、Bangumi 追番对新用户默认关闭。从旧版升级的用户保持原来的开关，没有动过开关的继续开启。是否为新用户只在第一次启动时判断一次，见 ArohaPluginSDK 里的 `ModuleDefaults`。
 - 模块的设置只放在「模块」页，不进主设置，只有几个模块共用的 AI 服务例外。
 - 播放器底栏最多放 3 个模块按钮，多出的进入「更多」菜单。
 

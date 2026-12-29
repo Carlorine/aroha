@@ -1,3 +1,5 @@
+import ArohaControl
+import ArohaPlayer
 import ArohaPluginSDK
 
 /// Registers every built-in plugin (in importance order) and the Discover roadmap modules with the host.
@@ -19,11 +21,20 @@ public enum BuiltinPlugins {
             WindowOverlay(id: "aroha.quality.hint") { QualityHintView() },
             WindowOverlay(id: "aroha.together.window") { TogetherWindow() },
         ]
+        // 7. For the user's own programs.
+        host.register(ControlPlugin.self, config: { PluginConfigView { ControlSettingsView() } })
+        if CommandLine.arguments.contains(ControlChannel.openDirectly), host.isEnabled(ControlChannel.moduleID) {
+            PlaybackLauncher.shared.opensDirectly = true
+        }
         host.planned = plannedModules
     }
 
-    /// Before the app waits for its last reports: nobody should go on hearing this Mac's microphone meanwhile.
-    @MainActor public static func prepareForTermination() { TogetherRoom.shared.leave() }
+    /// Before the app waits for its last reports: nobody should go on hearing this Mac's microphone meanwhile, and no
+    /// command should start anything any more.
+    @MainActor public static func prepareForTermination() {
+        TogetherRoom.shared.leave()
+        ControlPlugin.close()
+    }
 
     /// Closing the last main window leaves the room too: the app stays while Settings is open.
     @MainActor public static func leaveWithLastMainWindow() { TogetherWindows.shared.watch() }
@@ -50,7 +61,6 @@ public enum BuiltinPlugins {
         planned("new-episodes", "更新提醒", "在追的剧集出了新一集就通知你", "bell.badge", "追番"),
         planned("auto-upgrade", "自动换片源", "有画质更好的版本时，替换已经下载的那一集", "arrow.triangle.2.circlepath", "追番"),
         planned("phone-remote", "手机遥控", "用手机暂停、快进和选集", "iphone", "工具"),
-        planned("cli-mcp", "命令行与 AI 助手", "用命令行或 AI 助手查找影片、控制播放", "terminal", "工具"),
     ]
 
     private static func planned(_ id: String, _ name: String, _ summary: String, _ symbol: String, _ category: String) -> PluginManifest {

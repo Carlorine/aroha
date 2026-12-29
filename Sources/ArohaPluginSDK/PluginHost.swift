@@ -45,6 +45,13 @@ public final class PluginContext {
         host.subtitlePanels.append(c)
         host.subtitlePanels.sort { $0.id > $1.id }
     }
+    /// Something others may call by name, see `PlayerActions`.
+    public func add(_ action: PlayerAction) {
+        guard !isInvalidated else { return }
+        var action = action
+        action.owner = pluginId
+        if !PlayerActions.shared.register(action) { Log.warn("plugins", "action \(action.name) is taken, \(pluginId) can't have it") }
+    }
 
     // MARK: Player hooks
     fileprivate var filtersChanged: (() -> Void)?
@@ -120,6 +127,7 @@ public final class PluginContext {
         tasks.values.forEach { $0.cancel() }
         playerObservers = []; trackProviders = []; propertyObservers = []
         requestRewriters = []; controlHolds = []; tasks = [:]
+        PlayerActions.shared.remove(owner: pluginId)
         host.removeContributions(of: pluginId)
     }
 }

@@ -43,6 +43,9 @@ targets:
       - path: Resources/licenses
         type: folder
         buildPhase: resources
+      - path: Resources/agent-skill
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_NAME: Aroha
@@ -105,6 +108,14 @@ targets:
           # No identity (signing switched off) means ad hoc.
           codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" ${options[@]+"${options[@]}"} "$helper"
     dependencies:
+      # The command line tool, signed with the app's identity as it is copied.
+      - target: ArohaTool
+        link: false
+        embed: true
+        codeSign: true
+        copy:
+          destination: wrapper
+          subpath: Contents/Helpers
       - package: Sparkle
       - package: Aroha
         product: ArohaUI
@@ -114,3 +125,17 @@ targets:
         product: ArohaPluginSDK
       - package: Aroha
         product: ArohaCore
+  ArohaTool:
+    type: tool
+    platform: macOS
+    sources: [Sources/aroha-cli]
+    settings:
+      base:
+        PRODUCT_NAME: aroha
+        # The file system does not tell it from the app's module otherwise.
+        PRODUCT_MODULE_NAME: aroha_tool
+        PRODUCT_BUNDLE_IDENTIFIER: win.aroha.tool
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: Aroha
+        product: ArohaControl

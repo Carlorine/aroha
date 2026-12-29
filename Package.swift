@@ -8,8 +8,10 @@
 //   ArohaUI        app shell, browsing, detail, search, settings, modules centre, player screen
 //   ArohaPlugins   built-in plugins (quality, filters, danmaku, Bangumi, pre-interpolation, watch together, ...)
 //   ArohaVoice     voice between friends who watch together (LiveKit's build of WebRTC); imports nothing of Aroha
+//   ArohaControl   what the app and the `aroha` command line tool say to each other; imports nothing of Aroha
 //
-// The app target (App/, project.yml) only wires ArohaUI + ArohaPlugins together.
+// The app target (App/, project.yml) only wires ArohaUI + ArohaPlugins together. The `aroha` tool is a target of
+// project.yml as well (Sources/aroha-cli), because it goes into the app.
 import PackageDescription
 
 // libmpv with Aroha's patches (real-time interpolation, Neural Engine upscaling), prebuilt and public.
@@ -31,6 +33,7 @@ let package = Package(
         .library(name: "ArohaUI", targets: ["ArohaUI"]),
         .library(name: "ArohaPlugins", targets: ["ArohaPlugins"]),
         .library(name: "ArohaVoice", targets: ["ArohaVoice"]),
+        .library(name: "ArohaControl", targets: ["ArohaControl"]),
         .executable(name: "aroha-probe", targets: ["aroha-probe"]),
     ],
     dependencies: [
@@ -57,14 +60,16 @@ let package = Package(
         ]),
         .target(name: "ArohaPluginSDK", dependencies: ["ArohaCore", "ArohaDesign", "ArohaPlayer"]),
         .target(name: "ArohaUI", dependencies: ["ArohaCore", "ArohaDesign", "ArohaPlayer", "ArohaPluginSDK"]),
-        .target(name: "ArohaPlugins", dependencies: ["ArohaCore", "ArohaDesign", "ArohaPlayer", "ArohaPluginSDK", "ArohaVoice"]),
+        .target(name: "ArohaControl"),
+        .executableTarget(name: "aroha-cli", dependencies: ["ArohaControl"]),
+        .target(name: "ArohaPlugins", dependencies: ["ArohaCore", "ArohaDesign", "ArohaPlayer", "ArohaPluginSDK", "ArohaVoice", "ArohaControl"]),
         .target(name: "ArohaVoice", dependencies: [.product(name: "LiveKitWebRTC", package: "webrtc-xcframework")]),
         // Headless checks against a real server / mpv (no UI): `swift run aroha-probe <command>`.
         .executableTarget(name: "aroha-probe", dependencies: ["ArohaCore", "ArohaPlayer"]),
         .testTarget(name: "ArohaCoreTests", dependencies: ["ArohaCore"]),
-        .testTarget(name: "ArohaUITests", dependencies: ["ArohaUI", "ArohaPluginSDK"]),
+        .testTarget(name: "ArohaUITests", dependencies: ["ArohaUI", "ArohaPluginSDK", "ArohaPlayer"]),
         .testTarget(name: "ArohaPluginsTests",
-                    dependencies: ["ArohaPlugins", "ArohaPlayer", "ArohaPluginSDK", "ArohaCore", "ArohaVoice"]),
+                    dependencies: ["ArohaPlugins", "ArohaPlayer", "ArohaPluginSDK", "ArohaCore", "ArohaVoice", "ArohaControl"]),
         .testTarget(name: "ArohaVoiceTests", dependencies: ["ArohaVoice"]),
     ],
     swiftLanguageModes: [.v6]

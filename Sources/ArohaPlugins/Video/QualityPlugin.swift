@@ -59,6 +59,7 @@ final class QualityPlugin: BuiltinPlugin {
         context.add(PlayerOverlay(id: "aroha.quality.compare", layer: .hud, interactive: false) { [state] player in
             QualityCompareOverlay(state: state, player: player)
         })
+        addActions(to: context)
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.handleKey(event) ?? false } ? nil : event
@@ -69,6 +70,26 @@ final class QualityPlugin: BuiltinPlugin {
             if let item = context.player.request?.item { state.bindShow(item) }
             refreshSource()
         }
+    }
+
+    /// The same choices as in the menu, so they are remembered for the show in the same way.
+    private func addActions(to context: PluginContext) {
+        context.add(PlayerAction("upscaling", summary: "打开或关闭超分", parameters: [
+            ActionParameter("on", .bool, isRequired: true, help: "true 打开，false 使用原画"),
+        ], state: { [state] in .bool(!state.compare && state.tier != "base") }) { [state] arguments in
+            let on = arguments["on"]?.bool == true
+            state.compare = false
+            if on != (state.tier != "base") { state.tier = on ? "auto" : "base" }
+            return .object(["on": .bool(on)])
+        })
+        context.add(PlayerAction("interpolation", summary: "打开或关闭补帧", parameters: [
+            ActionParameter("on", .bool, isRequired: true, help: "true 打开，false 使用原帧"),
+        ], state: { [state] in .bool(!state.compare && state.interpolation) }) { [state] arguments in
+            let on = arguments["on"]?.bool == true
+            state.compare = false
+            if on != state.interpolation { state.setInterpMode(on ? 1 : 0) }
+            return .object(["on": .bool(on)])
+        })
     }
 
     func deactivate() {

@@ -25,6 +25,13 @@ patch=Resources/transmission/transmission-4.1.5-aroha.patch
 grep -q "$(shasum -a 256 "$patch" | cut -d ' ' -f 1)" "$app/Contents/Resources/transmission-licenses/CHANGES-BY-AROHA.txt" ||
   fail "transmission-daemon was not built with $patch, run Tools/build-transmission-daemon.sh"
 
+tool="$app/Contents/Helpers/aroha"
+[[ -x "$tool" ]] || fail "the command line tool is missing from Contents/Helpers"
+codesign --verify --strict "$tool" || fail "the command line tool is not validly signed"
+linked=$(otool -L "$tool" | awk 'NR > 1 && $1 !~ /^(\/usr\/lib\/|\/System\/Library\/)/ { print $1 }')
+[[ -z "$linked" ]] || fail "the command line tool links outside the system: $linked"
+"$tool" help >/dev/null || fail "the command line tool does not run"
+
 for model in {M5,ArtCNN}_{720,1080}.mlmodelc; do
   for file in coremldata.bin analytics/coremldata.bin metadata.json model.mil weights/weight.bin; do
     [[ -s "Resources/Neural/$model/$file" ]] || fail "source model is incomplete: $model/$file"
@@ -32,7 +39,7 @@ for model in {M5,ArtCNN}_{720,1080}.mlmodelc; do
 done
 
 checked=0
-for folder in Neural shaders subtitle-fonts licenses; do
+for folder in Neural shaders subtitle-fonts licenses agent-skill; do
   while IFS= read -r -d '' file; do
     cmp -s "$file" "$app/Contents/$file" || fail "missing or different in the app: $file"
     checked=$((checked + 1))
