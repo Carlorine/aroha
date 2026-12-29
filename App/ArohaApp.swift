@@ -9,6 +9,9 @@ import ArohaPlugins
 struct ArohaApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
 
+    /// Before any view or the delegate writes a setting or a file, which would make a new user look like an old one.
+    init() { BuiltinPlugins.settleDefaults() }
+
     var body: some Scene {
         WindowGroup("Aroha", id: "main") {
             RootView()

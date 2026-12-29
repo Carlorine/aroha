@@ -2,12 +2,12 @@ import SwiftUI
 import ArohaCore
 import ArohaPluginSDK
 
-/// Bangumi 追番 (on by default).
+/// Bangumi 追番.
 @MainActor
 final class BangumiPlugin: BuiltinPlugin {
     static let manifest = PluginManifest(
         id: BangumiStore.pluginId, name: "Bangumi 追番", summary: "看完自动在 Bangumi 标记，详情页显示评分和进度，追番列表直达媒体库",
-        symbol: "star.square.on.square", tint: "#F5859E", enabledByDefault: true, category: "追番")
+        symbol: "star.square.on.square", tint: "#F5859E", enabledByDefault: false, category: "追番")
 
     init() {}
 

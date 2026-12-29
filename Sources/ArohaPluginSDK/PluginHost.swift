@@ -298,7 +298,7 @@ public final class PluginHost {
     }
 
     // MARK: On / off
-    private func enabledKey(_ id: String) -> String { "plugin.\(id).enabled" }
+    private func enabledKey(_ id: String) -> String { ModuleDefaults.enabledKey(id) }
 
     /// The user's own switch. A takedown leaves it alone, so the module comes back as it was.
     func isSwitchedOn(_ id: String) -> Bool {

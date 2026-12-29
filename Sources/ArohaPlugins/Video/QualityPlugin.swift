@@ -13,7 +13,7 @@ final class QualityPlugin: BuiltinPlugin {
     static let manifest = PluginManifest(
         id: id, name: "Aroha 超分与补帧",
         summary: "Apple Silicon 专用动漫超分与补帧引擎，显著降低功耗并提升清晰度与流畅度",
-        symbol: "sparkles.tv", tint: "#4DA3FF", enabledByDefault: true, category: "画质",
+        symbol: "sparkles.tv", tint: "#4DA3FF", enabledByDefault: false, category: "画质",
         homepageURL: "https://github.com/asashiki/aroha-anime-engine")
 
     /// The running instance (nil when the module is off).

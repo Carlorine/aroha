@@ -15,7 +15,10 @@ public enum BuiltinPlugins {
         // 6. Watching together. Its links and its window work while it is off, so they are not the plugin's own.
         host.register(TogetherPlugin.self, config: { PluginConfigView { TogetherSettingsView() } })
         host.urlHandlers = [{ TogetherRoom.shared.open($0) }]
-        host.windowOverlays = [WindowOverlay(id: "aroha.together.window") { TogetherWindow() }]
+        host.windowOverlays = [
+            WindowOverlay(id: "aroha.quality.hint") { QualityHintView() },
+            WindowOverlay(id: "aroha.together.window") { TogetherWindow() },
+        ]
         host.planned = plannedModules
     }
 
