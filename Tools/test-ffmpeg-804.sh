@@ -258,10 +258,6 @@ for name in Accelerate AVFoundation CoreImage CoreML CoreMedia CoreVideo Metal Q
     CoreAudio AudioToolbox CoreFoundation CoreText Security VideoToolbox Foundation IOKit OpenGL IOSurface; do
     frameworks+=(-framework "$name")
 done
-extra_inc=()
-if [[ -d Sources/CFFmpegSupport/include ]]; then
-    extra_inc=(-Xcc -ISources/CFFmpegSupport/include)
-fi
 extra_objs=()
 for obj in "$products"/{ArohaCore,_MPVKit,_FFmpeg}.o; do
     [[ -f "$obj" ]] && extra_objs+=("$obj")
@@ -271,7 +267,7 @@ extra_libs=()
 
 products_abs="$(cd "$products" && pwd)"
 xcrun swiftc -swift-version 6 -j 2 -whole-module-optimization -target arm64-apple-macos14.0 \
-    -parse-as-library -module-name ArohaPlayer -I "$products" -F "$products" "${extra_inc[@]}" \
+    -parse-as-library -module-name ArohaPlayer -I "$products" -F "$products" \
     Sources/ArohaPlayer/*.swift Sources/ArohaPlayer/Engine/*.swift Tools/FFmpeg804Regression.swift \
     "${extra_objs[@]}" "${frameworks[@]}" "${extra_libs[@]}" \
     -lz -lbz2 -liconv -lexpat -lresolv -lxml2 -lc++ -lsqlite3 \

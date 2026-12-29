@@ -5,8 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 app=""
-mpv_path="${AROHA_MPV_PATH:-/Users/lamentaker/Downloads/anime/mpv-build}"
-engine_path="${AROHA_ENGINE_PATH:-/Users/lamentaker/Downloads/anime/aroha-anime-engine}"
+mpv_path="${AROHA_MPV_PATH:-../mpv-build}"
+engine_path="${AROHA_ENGINE_PATH:-../aroha-anime-engine}"
 products="${AROHA_PRODUCTS:-.build/debug}"
 ffmpeg_bin="${FFMPEG_BIN:-/opt/homebrew/bin/ffmpeg}"
 
@@ -27,7 +27,7 @@ echo "=== Layer 1: Header/Runtime ABI & Security Contract ==="
 if [[ -f "$mpv_path/scripts/test_apple_ffmpeg_contract.sh" ]]; then
     bash "$mpv_path/scripts/test_apple_ffmpeg_contract.sh" --require-built
 else
-    echo "error: missing $mpv_path/scripts/test_apple_ffmpeg_contract.sh" >&2
+    echo "error: missing $mpv_path/scripts/test_apple_ffmpeg_contract.sh (pass --mpv-path or set AROHA_MPV_PATH)" >&2
     exit 1
 fi
 
