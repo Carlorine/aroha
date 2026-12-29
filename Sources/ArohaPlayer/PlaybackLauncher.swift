@@ -309,7 +309,10 @@ public final class PlaybackLauncher {
                                                      audioStream: nil, subtitleStream: nil)
         guard self[keyPath: token] == mine, !isCommand || startToken == viewers, stillWanted() else { return .superseded }
         if isCommand {
-            if let position, RoomPlayer.concerns(item), let room = PlayerModel.shared.room { try room.move(to: position, within: room.describe(item)) }
+            // Not for a step through the queue: where that begins is nobody's wish.
+            if targetIndex == nil, let position, RoomPlayer.concerns(item), let room = PlayerModel.shared.room {
+                try room.move(to: position, within: room.describe(item))
+            }
             // From here on it counts like a choice of the viewer.
             cancelPendingStart(keepingRoom: true)
         }

@@ -1003,6 +1003,30 @@ extension SharedPlayerTests {
             #expect(await code { .bool(try await launcher.playAndWait(server.shelf[0], at: 30, until: .now + .seconds(5))) } == "not_ready")
         }
 
+        @Test func nextLeavesTheRoomWhereItIs() async throws {
+            let (stage, server) = try await Stage.serving(), launcher = PlaybackLauncher.shared, model = stage.model
+            defer { stage.close() }
+            let friend = await stage.company()
+            server.isSlow = true
+            async let answer = code { try await PlayerActions.shared.perform("next") }
+            #expect(await TestRoom.until { launcher.isResolving })
+            // Somebody is faster, and further in.
+            let before = stage.server.operations.count
+            friend.party.act(.open(episode(2), at: 25))
+            #expect(await TestRoom.until { stage.party.state?.media == episode(2) })
+            server.isSlow = false
+            #expect(await answer == nil)
+            #expect(await TestRoom.until(20) { model.session.started && model.request?.item?.ref == server.shelf[1].ref && model.livePosition >= 24.5 })
+            // Long enough for a seek to arrive.
+            try await Task.sleep(for: .milliseconds(300))
+            let new = stage.server.operations.dropFirst(before)
+            #expect(new.map { $0.change.subtracting([.wait]) } == [[.media]] && new.first?.position == 25)
+            #expect((stage.party.position ?? 0) >= 25)
+            // Their player follows a moment later.
+            #expect(await TestRoom.until(10) { friend.position >= 25 })
+            friend.party.leave()
+        }
+
         @Test func theRoomsEpisodeOutlivesACommandThatHangs() async throws {
             let stage = Stage(), server = TestServer(episodes: 3), launcher = PlaybackLauncher.shared, model = stage.model
             launcher.standIn = .init(client: server, works: WorkStore(fileURL: nil))

@@ -272,7 +272,9 @@ private extension PlayerActions {
         _ = try open()
         guard isThere else { throw ActionError(code, message) }
         let opening: PlaybackLauncher.Opening
-        do { opening = try await PlaybackLauncher.shared.step(offset) } catch { throw ActionError.opening(error, server: nil) }
+        do { opening = try await PlaybackLauncher.shared.step(offset) } catch let error as ActionError { throw error } catch {
+            throw ActionError.opening(error, server: nil)
+        }
         if opening == .superseded { throw ActionError.interrupted }
         return .object(["sentToRoom": .bool(opening == .room)])
     }
