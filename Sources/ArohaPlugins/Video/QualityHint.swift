@@ -1,13 +1,17 @@
 import SwiftUI
 import Observation
+import ArohaCore
 import ArohaDesign
 import ArohaPlayer
 import ArohaPluginSDK
 
 public extension BuiltinPlugins {
     /// These were on by default up to 2.3. Call before anything else in the app runs.
-    @MainActor static func settleDefaults() {
-        ModuleDefaults.settle(keepingOn: [QualityPlugin.id, BangumiPlugin.manifest.id])
+    @MainActor @discardableResult
+    static func settleDefaults(_ defaults: UserDefaults = .standard, domain: String = Bundle.main.bundleIdentifier ?? "",
+                               support: URL = ArohaPaths.appSupport) -> ModuleDefaults.User {
+        ModuleDefaults.settle(keepingOn: [QualityPlugin.id, BangumiPlugin.manifest.id], defaults: defaults,
+                              domain: domain, support: support)
     }
 }
 
@@ -53,8 +57,8 @@ struct QualityHintView: View {
             }
             Spacer(minLength: 0)
         }
-        // Below the title bar and the short messages, away from the controls at the bottom.
-        .padding(.top, 104)
+        // Below the title bar, the short messages and the room's notices, away from the controls at the bottom.
+        .padding(.top, 140)
         .animation(Motion.chrome, value: hint.isVisible)
         .onChange(of: Video(isPlaying: isVideo && model.phase == .playing, isOpen: isVideo), initial: true) { _, video in
             hint.videoChanged(isPlaying: video.isPlaying, isOpen: video.isOpen)

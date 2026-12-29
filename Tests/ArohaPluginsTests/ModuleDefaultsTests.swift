@@ -64,6 +64,18 @@ import Testing
         #expect(mac.isOn("test.one") == false)
     }
 
+    /// With the real modules, the way the app does it at launch.
+    @Test func upgradeKeepsSuperResolutionAndBangumi() throws {
+        let upgraded = try Mac(), new = try Mac()
+        upgraded.ranBefore()
+        #expect(BuiltinPlugins.settleDefaults(upgraded.defaults, domain: upgraded.domain, support: upgraded.support) == .existing)
+        #expect(BuiltinPlugins.settleDefaults(new.defaults, domain: new.domain, support: new.support) == .new)
+        for id in ["aroha.quality", BangumiStore.pluginId] {
+            #expect(upgraded.isOn(id) == true)
+            #expect(new.isOn(id) == nil)
+        }
+    }
+
     @Test func dataWithoutSettingsIsAnUpgradeToo() throws {
         let mac = try Mac()
         let folder = mac.support.appendingPathComponent("credentials")
