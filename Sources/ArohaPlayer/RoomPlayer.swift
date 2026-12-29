@@ -418,6 +418,14 @@ public final class RoomPlayer: WatchPlayer {
         }
     }
 
+    /// For a command. A room takes no position along with the episode it is at already, so it is told separately, also
+    /// while that episode is still on its way here.
+    func move(to position: Double, within media: WatchMedia) throws {
+        guard let party, party.state?.media.isSame(as: media) == true else { return }
+        guard party.position != nil else { throw ActionError("not_ready", "暂时不能确定房间的播放位置，请稍后再试") }
+        if model.steering != nil, model.session.started { model.seek(to: position) } else { party.act(.seek(max(position, 0))) }
+    }
+
     /// The viewer picked something. Everyone is told, and it loads when the room asks for it, which is at once unless
     /// somebody was faster. The same goes for the room's own episode when it is not open here.
     func choose(_ media: WatchMedia, _ copy: Copy, at position: Double, _ load: @escaping Load) {

@@ -394,9 +394,9 @@ extension PlayerModel {
         room?.playerChanged()
     }
 
-    /// `keepingPendingStart`: only what is open ends; what was picked after it still opens.
+    /// `keepingPendingStart`: only what is open ends; what was picked after it still opens, by the viewer or by a room.
     func _stop(keepingPendingStart: Bool = false) {
-        let keepsRoomsEpisode = room?.closed() ?? false
+        let keepsRoomsEpisode = keepingPendingStart || room?.closed() ?? false
         session.viewing.finish()
         session.actions.reset()
         if self === PlayerModel.shared, !keepingPendingStart { PlaybackLauncher.shared.cancelPendingStart(keepingRoom: keepsRoomsEpisode) }

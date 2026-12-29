@@ -962,6 +962,73 @@ extension SharedPlayerTests {
             friend.party.leave()
         }
 
+        @Test func aPositionReachesTheRoomBeforeTheEpisodeIsThere() async throws {
+            let (stage, server) = try await Stage.serving(), launcher = PlaybackLauncher.shared, model = stage.model
+            defer { stage.close() }
+            let friend = await stage.company()
+            var hangs = true
+            let second = server.shelf[1].ref
+            let rewriter = model.addRequestRewriter { request in
+                while hangs, request.item?.ref == second, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+                return nil
+            }
+            defer { model.removeRequestRewriter(rewriter) }
+            friend.party.act(.open(episode(2), at: 0))
+            #expect(await TestRoom.until { model.request?.item?.ref == second })
+            var before = stage.server.operations.count
+            #expect(try await launcher.playAndWait(server.shelf[1], at: 30, until: .now + .seconds(20)))
+            #expect(!model.session.started)
+            #expect(await TestRoom.until { stage.server.operations.count > before })
+            #expect(abs((stage.server.operations.last?.position ?? 0) - 30) < 0.01)
+            hangs = false
+            #expect(await TestRoom.until(20) { model.session.started && model.livePosition >= 29.5 })
+            // The same when it is not open here at all.
+            model.stop()
+            before = stage.server.operations.count
+            #expect(try await launcher.playAndWait(server.shelf[1], at: 45, until: .now + .seconds(20)))
+            #expect(await TestRoom.until { stage.server.operations.count > before })
+            #expect(abs((stage.server.operations.last?.position ?? 0) - 45) < 0.01)
+            #expect(await TestRoom.until(20) { model.session.started && model.livePosition >= 44.5 })
+            friend.party.leave()
+        }
+
+        @Test func aPositionNeedsTheRoomsTime() async {
+            let stage = await Stage.pretending(), server = TestServer(episodes: 3), launcher = PlaybackLauncher.shared
+            defer { stage.close() }
+            launcher.standIn = .init(client: server, works: WorkStore(fileURL: nil))
+            stage.server.setClosed(true)
+            stage.server.cut(1)
+            stage.clock.ahead = 6000
+            #expect(await TestRoom.until { stage.party.position == nil })
+            #expect(await code { .bool(try await launcher.playAndWait(server.shelf[0], at: 30, until: .now + .seconds(5))) } == "not_ready")
+        }
+
+        @Test func theRoomsEpisodeOutlivesACommandThatHangs() async throws {
+            let stage = Stage(), server = TestServer(episodes: 3), launcher = PlaybackLauncher.shared, model = stage.model
+            launcher.standIn = .init(client: server, works: WorkStore(fileURL: nil))
+            defer { stage.close() }
+            let friend = TestFriend("friend", in: stage.server), hanging = server.shelf[0].ref
+            friend.party.act(.open(episode(2), at: 0))
+            #expect(await TestRoom.until { stage.server.operations.count == 1 })
+            let rewriter = model.addRequestRewriter { request in
+                if request.item?.ref == hanging { try? await Task.sleep(for: .seconds(20)) }
+                return nil
+            }
+            defer { model.removeRequestRewriter(rewriter) }
+            async let answer = code { .bool(try await launcher.playAndWait(server.shelf[0], at: nil, until: .now + .seconds(2))) }
+            #expect(await TestRoom.until { model.request?.item?.ref == hanging && launcher.queue.count == 3 })
+            // The viewer joins, and the room's episode is still being resolved when the command's time is up.
+            server.isSlow = true
+            stage.player.attach()
+            stage.party.join()
+            #expect(await TestRoom.until(1) { launcher.isResolving })
+            #expect(await answer == "timeout")
+            #expect(!model.isActive && launcher.isResolving)
+            server.isSlow = false
+            #expect(await TestRoom.until(20) { model.session.started && model.request?.item?.ref == server.shelf[1].ref })
+            friend.party.leave()
+        }
+
         @Test func theAnswerIsWhatReallyHappened() async throws {
             let (stage, server) = try await Stage.serving(), launcher = PlaybackLauncher.shared
             defer { stage.close() }

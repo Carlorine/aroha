@@ -485,6 +485,36 @@ extension SharedPlayerTests {
             #expect(await code { .bool(try await launcher.playAndWait(server.shelf[0], at: nil, until: .now + .seconds(10))) } == "playback_failed")
         }
 
+        @Test func theNextEpisodeFollowsACommandThatComesToNothing() async throws {
+            TestFilms.rehearse()
+            let server = TestServer(episodes: 3), launcher = PlaybackLauncher.shared, model = PlayerModel.shared
+            launcher.standIn = .init(client: server, works: WorkStore(fileURL: nil))
+            defer { model.stop(); launcher.standIn = nil }
+            let film = MediaItem(ref: ItemRef(serverId: "test", itemId: "film"), kind: .movie, title: "Film")
+            try await launcher.play(server.shelf[0])
+            #expect(await TestRoom.until(20) { model.session.started && launcher.queue.count == 3 })
+            // The episode ends, and its countdown too, while the command waits for its server.
+            server.isSlow = true
+            async let late = code { .bool(try await launcher.playAndWait(film, at: nil, until: .now + .seconds(9))) }
+            model.seek(to: 59)
+            #expect(await TestRoom.until(10) { model.phase == .ended && model.episodeAction != nil })
+            #expect(await TestRoom.until(8) { model.episodeAction == nil })
+            #expect(launcher.isResolving && launcher.current?.ref == server.shelf[0].ref)
+            #expect(await late == "timeout")
+            server.isSlow = false
+            #expect(await TestRoom.until(20) { model.session.started && launcher.current?.ref == server.shelf[1].ref })
+            // A command that works is what plays.
+            server.isSlow = true
+            async let good = code { .bool(try await launcher.playAndWait(film, at: nil, until: .now + .seconds(30))) }
+            model.seek(to: 59)
+            #expect(await TestRoom.until(10) { model.phase == .ended && model.episodeAction != nil })
+            #expect(await TestRoom.until(8) { model.episodeAction == nil })
+            server.isSlow = false
+            #expect(await good == nil)
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(launcher.current?.ref == film.ref && !launcher.isResolving)
+        }
+
         @Test func onlyTheCommandsOwnLoadEndsWithItsTime() async throws {
             TestFilms.rehearse()
             let server = TestServer(episodes: 3), launcher = PlaybackLauncher.shared, model = PlayerModel.shared

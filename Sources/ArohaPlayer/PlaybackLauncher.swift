@@ -52,7 +52,9 @@ public final class PlaybackLauncher {
     /// The server item playing now.
     public private(set) var current: MediaItem?
     /// Resolving the source of the next item.
-    public private(set) var isResolving = false
+    public var isResolving: Bool { isStarting || awaitsCommand }
+    /// The same for what the viewer or a room opens.
+    private var isStarting = false
     /// The app was started to play one thing: until that is on its way, the window shows no page.
     public var opensDirectly = false
 
@@ -71,6 +73,12 @@ public final class PlaybackLauncher {
     @ObservationIgnored private var startToken = 0
     /// The same for what a room asked for. Apart, so that it does not cancel what the viewer has just picked.
     @ObservationIgnored private var roomToken = 0
+    /// And for commands: until its film loads, a command stands in nobody's way.
+    @ObservationIgnored private var commandToken = 0
+    /// `startToken` when the command still being resolved began. It is off once that has moved on.
+    private var commandStart: Int?
+    private var awaitsCommand: Bool { commandStart == startToken }
+    @ObservationIgnored private var commandWaiters: [CheckedContinuation<Void, Never>] = []
     @ObservationIgnored private var servers: [String: ServerQueue] = [:]
 
     /// For checks: servers and records that are not the user's.
@@ -91,7 +99,7 @@ public final class PlaybackLauncher {
     func cancelPendingStart(keepingRoom: Bool = false) {
         startToken += 1
         if !keepingRoom { roomToken += 1 }
-        isResolving = false
+        isStarting = false
     }
 
     /// One server that doesn't answer holds up only its own writes.
@@ -210,10 +218,9 @@ public final class PlaybackLauncher {
     }
 
     /// The one way to the player. Alone it loads right away. In a room the viewer's choice is told to everyone, and loads
-    /// when the room asks for it; `media` is set when the room has asked already. Superseded when that is over. `seeks`:
-    /// the position was asked for, also when the room is at this very episode.
+    /// when the room asks for it; `media` is set when the room has asked already. Superseded when that is over.
     @discardableResult
-    private func open(_ copy: RoomPlayer.Copy, _ concernsRoom: Bool, at position: Double, as media: WatchMedia?, seeks: Bool = false,
+    private func open(_ copy: RoomPlayer.Copy, _ concernsRoom: Bool, at position: Double, as media: WatchMedia?,
                       describe: (RoomPlayer) -> WatchMedia, _ load: @escaping RoomPlayer.Load) -> Opening {
         let model = PlayerModel.shared
         guard let room = model.room, concernsRoom else {
@@ -223,10 +230,7 @@ public final class PlaybackLauncher {
             return .here(model.session.loadToken)
         }
         if let media { return room.answer(media, copy, load) ? .here(model.session.loadToken) : .superseded }
-        let choice = describe(room)
-        // A room takes no position along with the episode it is at already.
-        if seeks, let party = model.steering, party.position != nil, party.state?.media.isSame(as: choice) == true { model.seek(to: position) }
-        room.choose(choice, copy, at: position, load)
+        room.choose(describe(room), copy, at: position, load)
         return room.party == nil ? .here(model.session.loadToken) : .room
     }
 
@@ -256,11 +260,11 @@ public final class PlaybackLauncher {
     public func jump(to index: Int) async throws { try await jump(to: index, if: { true }) }
 
     @discardableResult
-    private func jump(to index: Int, if stillWanted: @escaping @MainActor () -> Bool) async throws -> Opening {
+    private func jump(to index: Int, isCommand: Bool = false, if stillWanted: @escaping @MainActor () -> Bool) async throws -> Opening {
         guard queue.indices.contains(index) else { return .superseded }
         // In a room from the start: everyone has another place to resume at.
         return try await start(queue[index], resume: nil, position: PlayerModel.shared.steering == nil ? nil : 0, targetIndex: index,
-                        if: stillWanted) {}
+                        isCommand: isCommand, if: stillWanted) {}
     }
 
     public func next() async throws { try await next(if: { true }) }
@@ -276,10 +280,10 @@ public final class PlaybackLauncher {
         try await jump(to: i - 1)
     }
 
-    /// The next (1) or the previous (-1) of the queue, and what became of it.
+    /// For a command: the next (1) or the previous (-1) of the queue, and what became of it.
     func step(_ offset: Int) async throws -> Opening {
         guard let i = queueIndex else { return .superseded }
-        return try await jump(to: i + offset, if: { true })
+        return try await jump(to: i + offset, isCommand: true, if: { true })
     }
 
     // MARK: Internals
@@ -296,18 +300,22 @@ public final class PlaybackLauncher {
         let arrangesLate = isCommand || PlayerModel.shared.room != nil
         if !arrangesLate { arrange() }
         guard let client = signedIn(item.ref.serverId) else { throw MediaServerError.notSignedIn }
-        let token: ReferenceWritableKeyPath<PlaybackLauncher, Int> = media == nil ? \.startToken : \.roomToken
+        let token: ReferenceWritableKeyPath<PlaybackLauncher, Int> = isCommand ? \.commandToken : media == nil ? \.startToken : \.roomToken
         self[keyPath: token] += 1
-        let mine = self[keyPath: token]
-        isResolving = true
-        defer { if self[keyPath: token] == mine { isResolving = false } }
+        let mine = self[keyPath: token], viewers = startToken
+        if isCommand { commandStart = viewers } else { isStarting = true }
+        defer { if self[keyPath: token] == mine { if isCommand { commandIsOver() } else { isStarting = false } } }
         let source = try await client.playbackSource(for: item, startPosition: position ?? resumePosition(item, resume: resume),
                                                      audioStream: nil, subtitleStream: nil)
-        guard self[keyPath: token] == mine, stillWanted() else { return .superseded }
+        guard self[keyPath: token] == mine, !isCommand || startToken == viewers, stillWanted() else { return .superseded }
+        if isCommand {
+            if let position, RoomPlayer.concerns(item), let room = PlayerModel.shared.room { try room.move(to: position, within: room.describe(item)) }
+            // From here on it counts like a choice of the viewer.
+            cancelPendingStart(keepingRoom: true)
+        }
         // The source carries the server's newest position; the list the item came from can be old.
         let startAt = position ?? resumePosition(source.item, resume: resume)
-        return open(.item(item), RoomPlayer.concerns(item), at: startAt, as: media, seeks: isCommand && position != nil,
-                    describe: { $0.describe(item) }) { [self] position, paused in
+        return open(.item(item), RoomPlayer.concerns(item), at: startAt, as: media, describe: { $0.describe(item) }) { [self] position, paused in
             if arrangesLate { arrange() }
             // A failed "next" must not advance the cursor and skip an episode on retry.
             if let targetIndex { queueIndex = targetIndex }
@@ -321,6 +329,17 @@ public final class PlaybackLauncher {
             let end = paused ? source.duration ?? item.runtime ?? 0 : 0
             PlayerModel.shared._load(Self.request(for: source, startAt: end > 1 ? min(position, end - 1) : position), paused: paused)
         }
+    }
+
+    private func commandIsOver() {
+        commandStart = nil
+        let waiters = commandWaiters
+        commandWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    private func noCommand() async {
+        while awaitsCommand { await withCheckedContinuation { commandWaiters.append($0) } }
     }
 
     /// The newer of the server's and this Mac's positions; 0 starts over.
@@ -439,7 +458,7 @@ public final class PlaybackLauncher {
             let item = source.item
             let autoplay = item.kind == .track || (queueIsExplicit && item.kind != .episode)
                 || Settings.bool(.autoPlayNext, default: true)
-            if autoplay, hasNext, !isResolving {
+            if autoplay, hasNext, !isStarting {
                 let token = startToken
                 let advance: () -> Void = {
                     Task { @MainActor in
@@ -448,6 +467,9 @@ public final class PlaybackLauncher {
                             model.phase == .ended && model.request == request && mayFollow()
                                 && (model.steering == nil || model.room?.isOver != false)
                         }
+                        guard token == self.startToken, stillWanted() else { return }
+                        // A command goes first. When nothing comes of it, this follows after all.
+                        await self.noCommand()
                         guard token == self.startToken, stillWanted() else { return }
                         do { try await self.next(if: stillWanted) } catch {
                             guard model.request == request, model.phase == .ended, !self.isResolving else { return }
