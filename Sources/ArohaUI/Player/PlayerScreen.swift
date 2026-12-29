@@ -288,10 +288,6 @@ final class PlayerChrome {
         let options = ScreenshotOptions()
         let fileURL = model.nextScreenshotURL()
         let request = model.request
-        let stamp = ScreenshotStamp(title: request?.item?.seriesTitle ?? request?.title ?? "",
-                                    episode: request?.item?.episodeLabel, time: PlayerFormat.time(model.position))
-        let metadata = ScreenshotMetadata(request, position: model.position)
-        let danmakuImage = model.danmakuSnapshotProvider?()
         screenshotFlash = true
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
@@ -299,10 +295,18 @@ final class PlayerChrome {
         }
         Task { @MainActor [weak self] in
             guard let self, request == model.request else { return }
+            // A seek may still be on its way. The picture, the danmaku and the time have to be of one moment.
+            let place = await model.placeForScreenshot()
+            guard request == model.request else { return }
+            let danmakuImage = model.danmakuSnapshotProvider?()
             guard let frame = await model.captureScreenshotFrame(includeSubtitles: options.subtitles) else {
                 if latestShot == id { model.osdMessage = "截图失败" }
                 return
             }
+            let position = model.confirmed(place)
+            let stamp = ScreenshotStamp(title: request?.item?.seriesTitle ?? request?.title ?? "",
+                                        episode: request?.item?.episodeLabel, time: position.map(PlayerFormat.time))
+            let metadata = ScreenshotMetadata(request, position: position)
             let shot = ScreenshotItem(id: id, fileURL: fileURL, frame: frame, danmaku: danmakuImage,
                                       stamp: stamp, metadata: metadata, options: options, rendered: frame.video)
             // Even in a burst, save every shot, but only surface the latest preview.

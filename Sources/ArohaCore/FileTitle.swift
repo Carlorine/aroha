@@ -23,7 +23,10 @@ public struct FileTitle: Equatable {
     private static let release = pattern(#"\b\d{3,4}p\b"#)
     private static let year = pattern(#"^(?<show>.+)[\s(]+(?:19|20)\d\d\b.*?\b\d{3,4}p\b"#)
 
-    public static func read(_ name: String) -> FileTitle {
+    static func read(_ name: String) -> FileTitle { recognised(name) ?? FileTitle(title: name) }
+
+    /// nil for a name that is neither an episode nor a release. It can be anything, also something private.
+    public static func recognised(_ name: String) -> FileTitle? {
         // `Title.S01E03.1080p` and `[Group]_Title_-_03`.
         let text = name.contains(" ") ? name : String(name.map { $0 == "." || $0 == "_" ? " " : $0 })
         for pattern in episodes {
@@ -31,8 +34,8 @@ public struct FileTitle: Equatable {
             return FileTitle(title: show, isEpisode: true, season: found["season"].flatMap { Int($0) } ?? 1,
                              episode: found["number"].flatMap { Int($0) })
         }
-        guard parts(release, text) != nil else { return FileTitle(title: name) }
-        return FileTitle(title: bare(parts(year, text)?["show"] ?? text) ?? name)
+        guard parts(release, text) != nil else { return nil }
+        return bare(parts(year, text)?["show"] ?? text).map { FileTitle(title: $0) }
     }
 
     /// Without the group and the tags around it, nil when nothing else is there.

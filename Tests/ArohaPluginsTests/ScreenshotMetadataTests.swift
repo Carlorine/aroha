@@ -125,8 +125,86 @@ import Testing
         for title in ["/Users/me/Movies/a.mkv", "~/a.mkv", "https://host/a?token=1", "smb://nas/a", "C:\\films\\a.mkv"] {
             let request = PlaybackRequest(url: URL(fileURLWithPath: "/a.mkv"), title: title)
             #expect(ScreenshotMetadata(request, position: .nan, works: WorkStore(fileURL: nil)).title == "")
-            #expect(ScreenshotMetadata(request, position: .nan, works: WorkStore(fileURL: nil)).position == 0)
+            #expect(ScreenshotMetadata(request, position: .nan, works: WorkStore(fileURL: nil)).position == nil)
         }
+    }
+
+    /// An ordinary file of the user's: its name says nothing about a work and stays out of the picture.
+    @Test func privateFileNameStaysOut() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("shot-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try #require(FrameCapture.write(try Self.picture(), to: file))
+        let request = PlaybackRequest(url: URL(fileURLWithPath: "/a/Contract signing - Zhang San.mov"), title: "Contract signing - Zhang San")
+        #expect(ScreenshotMetadata(request, position: 65.5, works: WorkStore(fileURL: nil)).embed(in: file))
+        let data = try Data(contentsOf: file)
+        #expect(Self.field("position", in: data) == "65.5")
+        for word in ["Contract", "Zhang", "Title", "dc:title"] { #expect(data.range(of: Data(word.utf8)) == nil, "\(word)") }
+
+        let release = PlaybackRequest(url: URL(fileURLWithPath: "/a.mkv"), title: "Some.Film.2019.1080p.BluRay")
+        #expect(ScreenshotMetadata(release, position: 1, works: WorkStore(fileURL: nil)).title == "Some Film")
+    }
+
+    /// Half a minute, one picture a second, each a little brighter: the picture says which second it is.
+    private static func brightening() throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("aroha-screenshot-test-seconds.y4m")
+        guard !FileManager.default.fileExists(atPath: url.path) else { return url }
+        let width = 320, height = 180
+        var data = Data("YUV4MPEG2 W\(width) H\(height) F1:1 Ip A1:1 C420jpeg\n".utf8)
+        for second in 0..<30 {
+            data += Data("FRAME\n".utf8) + Data(repeating: UInt8(40 + 6 * second), count: width * height)
+            data += Data(repeating: 128, count: width * height / 2)
+        }
+        try data.write(to: url)
+        return url
+    }
+
+    private static func brightness(_ file: Data) throws -> Int {
+        let source = try #require(CGImageSourceCreateWithData(file as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = try #require(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                             space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Int(pixel[0])
+    }
+
+    @Test func positionBelongsToThePictureDuringASeek() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shots-\(UUID().uuidString)")
+        let before = Settings.defaults.object(forKey: SettingKey.screenshotFolder.rawValue)
+        Settings.set(.screenshotFolder, folder.path)
+        defer {
+            Settings.set(.screenshotFolder, before)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let model = try await GeneratedSubtitlesTests.playing(try Self.brightening())
+        defer { model.stop() }
+        func shot() async throws -> Data { try Data(contentsOf: try #require(await model.screenshot(includeSubtitles: false))) }
+
+        model.seek(to: 4)
+        let early = try await shot()
+        #expect(Self.field("position", in: early) == "4.0")
+        // No wait in between: the player still shows second 4 when this is asked for.
+        model.seek(to: 24)
+        let late = try await shot()
+        #expect(Self.field("position", in: late) == "24.0")
+        #expect(try Self.brightness(late) > Self.brightness(early) + 60)
+
+        // Nothing under way: no waiting.
+        try await Task.sleep(for: .milliseconds(200))
+        let start = ContinuousClock.now
+        let place = await model.placeForScreenshot()
+        #expect(start.duration(to: .now) < .milliseconds(10))
+        #expect(model.confirmed(place) == 24)
+        // A seek that begins while the picture is being taken.
+        model.seek(to: 10)
+        #expect(model.confirmed(place) == nil)
+
+        // One that never arrives: the picture is saved, without a position.
+        try #require(await TestRoom.until(5) { model.session.seekTarget == nil })
+        model.session.seekTarget = 28
+        let stuck = try await shot()
+        #expect(Self.field("position", in: stuck) == nil)
+        #expect(stuck.range(of: Data("aroha:position".utf8)) == nil)
     }
 
     /// Season 2 is another Bangumi subject than the one the server gives for the show.

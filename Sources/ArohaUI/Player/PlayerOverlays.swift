@@ -224,9 +224,10 @@ struct ScreenshotOptions: Sendable {
 struct ScreenshotStamp: Sendable {
     let title: String
     let episode: String?
-    let time: String
+    /// nil when it isn't certain.
+    let time: String?
 
-    init(title: String, episode: String?, time: String) {
+    init(title: String, episode: String?, time: String?) {
         var text = ScreenshotMetadata.safeTitle(title)
         // A dropped file has no media-server episode metadata. Keep an explicit SxxExx
         // suffix separate so it survives truncation of a long filename.
@@ -336,7 +337,7 @@ private struct ScreenshotPreview: View {
                     .buttonStyle(.plain).padding(6).help("关闭截图")
                 }
                 .overlay(alignment: .bottomLeading) {
-                    Text(item.stamp.time).monospacedDigit().font(.system(size: FontSize.caption, weight: .medium))
+                    Text(item.stamp.time ?? "").monospacedDigit().font(.system(size: FontSize.caption, weight: .medium))
                         .shadow(color: Theme.Panel.shade, radius: 3).padding(7).allowsHitTesting(false)
                 }
 

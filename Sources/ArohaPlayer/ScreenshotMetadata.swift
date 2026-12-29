@@ -1,15 +1,22 @@
 import Foundation
 import ArohaCore
 
+/// Where the film stood when a screenshot was about to be taken, see `PlayerModel.placeForScreenshot`.
+public struct ScreenshotPlace: Sendable {
+    let load: Int
+    let seek: Int
+    let position: Double?
+}
+
 /// What a screenshot says about itself, inside the PNG: the work, the episode, the place in it and public ids of the
 /// work. Nothing about servers, accounts or files. Take it when the picture is taken, not when it is saved.
 public struct ScreenshotMetadata: Sendable, Equatable {
-    /// Of the show, for an episode.
+    /// Of the show, for an episode. Empty when only a file name is known that may be anything.
     public let title: String
     public let season: Int?
     public let episode: Int?
-    /// Seconds.
-    public let position: Double
+    /// Seconds. nil when it isn't certain.
+    public let position: Double?
     /// Of the show or film, by `idNames`.
     public let ids: [String: String]
 
@@ -17,7 +24,7 @@ public struct ScreenshotMetadata: Sendable, Equatable {
     private static let idNames = ["bangumi": #"^\d+$"#, "tmdb": #"^\d+$"#, "tvdb": #"^\d+$"#, "imdb": #"^tt\d+$"#, "anidb": #"^\d+$"#]
     static let namespace = "https://aroha.win/ns/screenshot/1.0/"
 
-    public init(_ request: PlaybackRequest?, position: Double, works: @autoclosure () -> WorkStore = .shared) {
+    public init(_ request: PlaybackRequest?, position: Double?, works: @autoclosure () -> WorkStore = .shared) {
         var ids: [String: String] = [:]
         if let item = request?.item {
             let isEpisode = item.kind == .episode
@@ -29,15 +36,15 @@ public struct ScreenshotMetadata: Sendable, Equatable {
             // A server gives a show one Bangumi id, but every season has its own.
             ids["bangumi"] = works().match(item)?.subject.map(String.init)
         } else {
-            let name = FileTitle.read(Self.safeTitle(request?.title ?? ""))
-            title = name.title
-            season = name.season
-            episode = name.episode
+            let name = FileTitle.recognised(Self.safeTitle(request?.title ?? ""))
+            title = name?.title ?? ""
+            season = name?.season
+            episode = name?.episode
         }
         self.ids = ids.filter { name, value in
             Self.idNames[name].map { value.range(of: $0, options: .regularExpression) != nil } ?? false
         }
-        self.position = position.isFinite ? max((position * 1000).rounded() / 1000, 0) : 0
+        self.position = position.flatMap { $0.isFinite ? max(($0 * 1000).rounded() / 1000, 0) : nil }
     }
 
     /// Empty for what is an address or a path rather than a title.
@@ -90,7 +97,7 @@ public struct ScreenshotMetadata: Sendable, Equatable {
         if !title.isEmpty { fields.append(("title", Self.escaped(title))) }
         if let season { fields.append(("season", String(season))) }
         if let episode { fields.append(("episode", String(episode))) }
-        fields.append(("position", String(position)))
+        if let position { fields.append(("position", String(position))) }
         for (name, value) in ids.sorted(by: { $0.key < $1.key }) { fields.append((name, value)) }
         let own = fields.map { "<aroha:\($0.0)>\($0.1)</aroha:\($0.0)>" }.joined()
         let common = title.isEmpty ? ""

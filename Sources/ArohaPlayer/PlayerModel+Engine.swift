@@ -31,6 +31,8 @@ final class PlayerSession {
     var unsentSeek: Double?
     var seekToken = 0
     var seekTargetTask: Task<Void, Never>?
+    /// When the last seek was over, in uptime.
+    var seekEnded = -Double.infinity
     var pausedForCache = false
     var seeking = false
     var loadTask: Task<Void, Never>?
@@ -212,6 +214,28 @@ public extension PlayerModel {
         videoZoomMode = mode
         surface?.applyZoomMode(mode)
         osdMessage = "画面：\(mode.label)"
+    }
+
+    /// Waits until the picture is the one `livePosition` speaks of, for `limit` at most. Returns at once when no seek is
+    /// under way. Ask `confirmed` for the position once the picture is taken.
+    func placeForScreenshot(limit: Duration = .seconds(1.5)) async -> ScreenshotPlace {
+        let load = session.loadToken
+        let deadline = ContinuousClock.now.advanced(by: limit)
+        while !isPictureSettled, session.loadToken == load, ContinuousClock.now < deadline, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return ScreenshotPlace(load: load, seek: session.seekToken, position: isPictureSettled ? livePosition : nil)
+    }
+
+    /// nil when it isn't certain: the seek never arrived, or another one began while the picture was taken.
+    func confirmed(_ place: ScreenshotPlace) -> Double? {
+        guard session.loadToken == place.load, session.seekToken == place.seek, isPictureSettled else { return nil }
+        return place.position
+    }
+
+    /// The new picture reaches the screen a moment after mpv reports the end of a seek.
+    private var isPictureSettled: Bool {
+        session.seekTarget == nil && !session.seeking && ProcessInfo.processInfo.systemUptime - session.seekEnded >= 0.08
     }
 
     /// macOS 14.4+ exposes the displayed video and subtitle layers for both hardware and software decoding.
@@ -609,6 +633,7 @@ extension PlayerModel {
             systemIntegration.update(self)
         case .seeked(let token):
             guard session.started, session.seekTarget == nil || token == session.seekToken else { return }
+            session.seekEnded = ProcessInfo.processInfo.systemUptime
             clearSeekTarget()
             emit(.seeked(position))
             systemIntegration.update(self)
@@ -693,7 +718,10 @@ extension PlayerModel {
             restoreSubtitleSelection()
         }
         if let v = values["paused-for-cache"]?.flag { session.pausedForCache = v }
-        if let v = values["seeking"]?.flag { session.seeking = v }
+        if let v = values["seeking"]?.flag {
+            if session.seeking, !v { session.seekEnded = ProcessInfo.processInfo.systemUptime }
+            session.seeking = v
+        }
         let buffering = session.pausedForCache || session.seeking
         if buffering != isBuffering { isBuffering = buffering }
         stats.cacheSeconds = buffered
@@ -997,12 +1025,14 @@ extension PlayerModel {
 
     func _screenshot(includeSubtitles: Bool) async -> URL? {
         guard let engine, request != nil else { return nil }
+        let place = await placeForScreenshot()
+        guard self.engine === engine, session.loadToken == place.load, let request else { return nil }
         let file = nextScreenshotURL()
-        let metadata = ScreenshotMetadata(request, position: position)
         let ok = await withCheckedContinuation { continuation in
             engine.screenshot(to: file, includeSubtitles: includeSubtitles) { continuation.resume(returning: $0) }
         }
         // The engine writes the file in several ways. It is complete now, whichever it was.
+        let metadata = ScreenshotMetadata(request, position: confirmed(place))
         if ok { await Task.detached { _ = metadata.embed(in: file) }.value }
         osdMessage = ok ? "已截图" : "截图失败"
         if ok { Log.info("player", "screenshot \(file.lastPathComponent)") }
