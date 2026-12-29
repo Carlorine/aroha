@@ -100,7 +100,8 @@ def launch(a, app, work, endpoint):
     sp.run(["/usr/bin/open", "-n", "-g", "-j", "-a", app, a.video,
             "--env", f"CFFIXED_USER_HOME={home}", "--args",
             "-SUEnableAutomaticChecks", "<false/>", "-NSQuitAlwaysKeepsWindows", "<false/>",
-            "-playback.mpvConf", config, "-plugin.aroha.quality.tier", a.tier,
+            # The module is off for new users, and every copy is one.
+            "-playback.mpvConf", config, "-plugin.aroha.quality.enabled", "<true/>", "-plugin.aroha.quality.tier", a.tier,
             "-plugin.aroha.quality.interp", "<false/>" if a.interp == "off" else "<true/>",
             "-plugin.aroha.quality.interpDisplay", "<true/>" if a.interp == "display" else "<false/>"],
            check=True, timeout=20)
