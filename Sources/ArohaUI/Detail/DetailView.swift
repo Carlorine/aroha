@@ -134,9 +134,9 @@ struct DetailView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(seriesTitle)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: FontSize.heading, weight: .semibold))
                         Image(systemName: "chevron.forward")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: FontSize.badge, weight: .bold))
                     }
                     .foregroundStyle(Theme.secondaryText)
                 }
@@ -147,7 +147,7 @@ struct DetailView: View {
                 LogoView(url: logo, title: item.title, width: 400)
             } else {
                 Text(item.kind == .episode ? [item.episodeLabel, item.title].compactMap { $0 }.joined(separator: " · ") : item.title)
-                    .font(.system(size: 34, weight: .bold))
+                    .font(.system(size: FontSize.hero, weight: .bold))
                     .foregroundStyle(Theme.onBackground)
                     .lineLimit(2)
                     .frame(maxWidth: 720, alignment: .leading)
@@ -155,7 +155,7 @@ struct DetailView: View {
 
             if let original = item.originalTitle, !original.isEmpty, original != item.title {
                 Text(original)
-                    .font(.system(size: 13.5))
+                    .font(.system(size: FontSize.row))
                     .foregroundStyle(Theme.tertiaryText)
                     .lineLimit(1)
             }
@@ -174,7 +174,7 @@ struct DetailView: View {
 
         if !parts.isEmpty {
             Text(parts.joined(separator: "  ·  "))
-                .font(.system(size: 13.5, weight: .medium))
+                .font(.system(size: FontSize.row, weight: .medium))
                 .foregroundStyle(Theme.secondaryText)
                 .lineLimit(2)
         }
@@ -200,10 +200,10 @@ struct DetailView: View {
                 if let r = ratingItem?.communityRating, r > 0 {
                     HStack(spacing: 4) {
                         Image(systemName: "star.fill")
-                            .font(.system(size: 11))
+                            .font(.system(size: FontSize.caption))
                             .foregroundStyle(Theme.accent)
                         Text(String(format: "%.1f", r))
-                            .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                            .font(.system(size: FontSize.control, weight: .semibold).monospacedDigit())
                             .foregroundStyle(Theme.onBackground)
                     }
                     .padding(.horizontal, 8)
@@ -214,10 +214,10 @@ struct DetailView: View {
                 if let c = ratingItem?.criticRating, c > 0 {
                     HStack(spacing: 4) {
                         Image(systemName: "rosette")
-                            .font(.system(size: 11))
+                            .font(.system(size: FontSize.caption))
                             .foregroundStyle(Theme.secondaryText)
                         Text("\(Int(c))%")
-                            .font(.system(size: 12.5, weight: .semibold).monospacedDigit())
+                            .font(.system(size: FontSize.control, weight: .semibold).monospacedDigit())
                             .foregroundStyle(Theme.onBackground)
                     }
                     .padding(.horizontal, 8)
@@ -308,7 +308,7 @@ struct DetailView: View {
                 ItemContextMenu(item: model.item)
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: FontSize.text, weight: .semibold))
                     .foregroundStyle(Theme.onBackground)
                     .frame(width: 34, height: 34)
                     .background(Theme.onBackground.opacity(0.11), in: Circle())
@@ -328,13 +328,13 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 5) {
             if let tag = item.taglines.first, !tag.isEmpty {
                 Text(tag)
-                    .font(.system(size: 13.5).italic())
+                    .font(.system(size: FontSize.row).italic())
                     .foregroundStyle(Theme.secondaryText)
             }
             if let overview = item.overview, !overview.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(overview)
-                        .font(.system(size: 13.5))
+                        .font(.system(size: FontSize.row))
                         .lineSpacing(3)
                         .foregroundStyle(Theme.secondaryText)
                         .lineLimit(overviewExpanded ? nil : 3)
@@ -342,12 +342,12 @@ struct DetailView: View {
 
                     if overview.count > 130 || overview.contains("\n") {
                         Button(overviewExpanded ? "收起" : "展开") {
-                            withAnimation(.snappy(duration: 0.22)) {
+                            withAnimation(Motion.expand) {
                                 overviewExpanded.toggle()
                             }
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .font(.system(size: FontSize.control, weight: .semibold))
                         .foregroundStyle(Theme.accent)
                     }
                 }
@@ -426,7 +426,7 @@ struct DetailView: View {
                         }
                     }
                 }
-                .font(.system(size: 13))
+                .font(.system(size: FontSize.text))
                 .padding(16)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: Radius.medium, style: .continuous))
@@ -490,8 +490,8 @@ private struct DetailHeroBackdrop: View {
                 // Subtle top scrim for native back button readability
                 LinearGradient(
                     stops: [
-                        .init(color: Color.black.opacity(url == nil ? 0 : 0.36), location: 0),
-                        .init(color: Color.black.opacity(url == nil ? 0 : 0.12), location: 0.14),
+                        .init(color: Theme.scrim.opacity(url == nil ? 0 : 0.36), location: 0),
+                        .init(color: Theme.scrim.opacity(url == nil ? 0 : 0.12), location: 0.14),
                         .init(color: Color.clear, location: 0.28),
                     ],
                     startPoint: .top,
@@ -544,10 +544,10 @@ private struct DetailPlayButton: View {
                         .tint(Theme.onAccent)
                 } else {
                     Image(systemName: "play.fill")
-                        .font(.system(size: 12.5, weight: .bold))
+                        .font(.system(size: FontSize.control, weight: .bold))
                 }
                 Text(title)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: FontSize.row, weight: .semibold))
                     .lineLimit(1)
                 if let progress {
                     ZStack(alignment: .leading) {
@@ -561,7 +561,7 @@ private struct DetailPlayButton: View {
             .padding(.horizontal, 20)
             .frame(height: 36)
             .background(Theme.accent.opacity(hovered ? 0.9 : 1), in: Capsule())
-            .shadow(color: Color.black.opacity(0.22), radius: 10, y: 4)
+            .shadow(color: Theme.shadow.opacity(0.22), radius: 10, y: 4)
             .contentShape(Capsule())
         }
         .buttonStyle(CardButtonStyle())
@@ -587,7 +587,7 @@ private struct DetailIconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.system(size: FontSize.row, weight: .semibold))
                 .foregroundStyle(active ? Theme.accent : Theme.onBackground)
                 .frame(width: 34, height: 34)
                 .background(
@@ -613,12 +613,12 @@ private struct TechPill: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold, design: .rounded))
+            .font(.system(size: FontSize.caption, weight: .semibold, design: .rounded))
             .foregroundStyle(Theme.secondaryText)
             .padding(.horizontal, 7)
             .frame(height: 24)
-            .background(Theme.onBackground.opacity(0.07), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+            .background(Theme.onBackground.opacity(0.07), in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
     }
 }
 
@@ -631,7 +631,7 @@ struct LogoView: View {
     var body: some View {
         if failed {
             Text(title)
-                .font(.system(size: 34, weight: .bold))
+                .font(.system(size: FontSize.hero, weight: .bold))
                 .foregroundStyle(Theme.onBackground)
                 .lineLimit(2)
         } else {

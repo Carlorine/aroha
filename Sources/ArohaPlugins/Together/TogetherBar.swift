@@ -62,7 +62,7 @@ struct TogetherBarContent: View {
                 HStack(spacing: 8) {
                     if isReconnecting || people.isEmpty {
                         Text(isReconnecting ? "正在重连…" : "正在连接…")
-                            .font(.system(size: 12.5, weight: .medium))
+                            .font(.system(size: FontSize.control, weight: .medium))
                             .opacity(0.7)
                             .frame(height: 34)
                     } else {
@@ -73,9 +73,9 @@ struct TogetherBarContent: View {
                 TogetherMicrophoneButton(state: microphone, action: toggleMicrophone)
                 Button { chatOpen.wrappedValue.toggle() } label: {
                     Image(systemName: "bubble.left.fill")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: FontSize.text, weight: .medium))
                         .frame(width: 34, height: 34)
-                        .background(.white.opacity(0.14), in: Circle())
+                        .background(Theme.Panel.ink.opacity(0.14), in: Circle())
                         .overlay(alignment: .topTrailing) {
                             if hasUnread { Circle().fill(Theme.error).frame(width: 8, height: 8) }
                         }
@@ -88,7 +88,7 @@ struct TogetherBarContent: View {
                 if canReturn {
                     Button(action: returnToFilm) {
                         Text("回到影片")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: FontSize.text, weight: .semibold))
                             .foregroundStyle(Theme.onPrimary)
                             .padding(.horizontal, 14)
                             .frame(height: 34)
@@ -100,7 +100,7 @@ struct TogetherBarContent: View {
                 }
                 Button(action: leave) {
                     Text("离开")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: FontSize.text, weight: .medium))
                         .opacity(0.65)
                         .padding(.horizontal, 6)
                         .frame(height: 34)
@@ -112,7 +112,7 @@ struct TogetherBarContent: View {
             .foregroundStyle(TogetherLook.ink)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .togetherGlass(cornerRadius: 25)
+            .togetherGlass(cornerRadius: Radius.bar)
         }
         // Theme colours of the dark glass, also in a light window.
         .environment(\.colorScheme, .dark)

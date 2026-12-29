@@ -100,25 +100,25 @@ struct ModulesPage: View {
             }
 
             if dropTargeted {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
                     .fill(Theme.accentSoft)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: Radius.medium, style: .continuous)
                             .strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [7, 5]))
                     )
                     .overlay {
                         VStack(spacing: 8) {
                             Image(systemName: "plus.square.on.square")
-                                .font(.system(size: 28, weight: .medium))
+                                .font(.system(size: FontSize.drop, weight: .medium))
                                 .foregroundStyle(Theme.accent)
                             Text("松开以安装 .arohaplugin 插件")
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.system(size: FontSize.row, weight: .semibold))
                                 .foregroundStyle(Theme.onBackground)
                         }
                         .padding(.horizontal, 20)
                         .padding(.vertical, 14)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.outline))
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.outline))
                     }
                     .padding(16)
                     .allowsHitTesting(false)
@@ -195,18 +195,18 @@ struct ModulesPage: View {
         if !community.isEmpty || communityFailed {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("非官方")
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: FontSize.heading, weight: .semibold))
                     .foregroundStyle(Theme.onBackground)
                     .accessibilityAddTraits(.isHeader)
                 Text("作者自行发布，Aroha 没有审核")
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(Theme.tertiaryText)
             }
             .padding(.top, 6)
             .id("modules-community")
             if communityFailed {
                 HStack(spacing: 10) {
-                    Text("未能刷新非官方模块").font(.system(size: 12)).foregroundStyle(Theme.tertiaryText)
+                    Text("未能刷新非官方模块").font(.system(size: FontSize.body)).foregroundStyle(Theme.tertiaryText)
                     ArohaPill("重试", action: refresh).disabled(catalog.isLoading)
                 }
             }
@@ -276,12 +276,12 @@ struct ModulesPage: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: FontSize.text, weight: .semibold))
                     .foregroundStyle(Theme.secondaryText)
                     .frame(width: 30, height: 30)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
-                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+                    .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -293,14 +293,14 @@ struct ModulesPage: View {
     private func emptyState(_ none: Bool) -> some View {
         VStack(spacing: 8) {
             Text(none ? (tab == 0 ? "还没有安装任何模块" : "暂时没有可安装的插件") : "没有找到匹配「\(searchText)」的模块")
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: FontSize.text, weight: .medium))
                 .foregroundStyle(Theme.tertiaryText)
             if !none { ArohaPill("清除搜索") { searchText = ""; category = "全部" } }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 44)
-        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
     }
 
     private func installLocal() {
@@ -370,12 +370,12 @@ struct ModuleCard: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: manifest.symbol)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.system(size: FontSize.title, weight: .medium))
                     .foregroundStyle(isOn ? Theme.onBackground : Theme.tertiaryText)
                     .frame(width: 36, height: 36)
-                    .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                 Text(manifest.name)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: FontSize.heading, weight: .semibold))
                     .foregroundStyle(Theme.onBackground)
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -384,10 +384,10 @@ struct ModuleCard: View {
                         NSWorkspace.shared.open(homepage)
                     } label: {
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: FontSize.footnote, weight: .medium))
                             .foregroundStyle(Theme.tertiaryText)
                             .frame(width: 24, height: 24)
-                            .background(Theme.surfaceHigh.opacity(0.7), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .background(Theme.surfaceHigh.opacity(0.7), in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -402,14 +402,14 @@ struct ModuleCard: View {
                     .disabled(takedown != nil)
             }
             Text(takedown?.reason ?? manifest.summary)
-                .font(.system(size: 12))
+                .font(.system(size: FontSize.body))
                 .lineSpacing(2)
                 .foregroundStyle(Theme.tertiaryText)
                 .lineLimit(2, reservesSpace: true)
                 .help(takedown?.reason ?? "")
             HStack {
                 Text(takedown != nil ? "已下架" : (isOn ? (active ? "已启用" : "正在启用…") : "未启用"))
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: FontSize.footnote, weight: .medium))
                     .foregroundStyle(isOn ? Theme.secondaryText : Theme.tertiaryText)
                 if host.source(manifest.id) != nil {
                     Text("非官方").font(.caption).foregroundStyle(Theme.tertiaryText)
@@ -419,13 +419,13 @@ struct ModuleCard: View {
             }
         }
         .padding(14)
-        .background(hovering ? Theme.surfaceHover : Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .background(hovering ? Theme.surfaceHover : Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
             .strokeBorder(hovering ? Theme.onBackground.opacity(0.16) : Theme.outline, lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .onTapGesture(perform: onConfigure)
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.14), value: hovering)
+        .animation(Motion.cardHover, value: hovering)
     }
 }
 
@@ -437,11 +437,11 @@ private struct PlannedCard: View {
         DiscoveryCard(manifest: manifest) {
             HStack {
                 Text("计划中")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.system(size: FontSize.caption, weight: .medium))
                     .foregroundStyle(Theme.tertiaryText)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
                 Spacer()
             }
         }
@@ -461,12 +461,12 @@ struct DiscoveryCard<Footer: View>: View {
         VStack(alignment: .leading, spacing: 11) {
             HStack(alignment: .center, spacing: 10) {
                 Image(systemName: manifest.symbol)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.system(size: FontSize.title, weight: .medium))
                     .foregroundStyle(Theme.secondaryText)
                     .frame(width: 36, height: 36)
-                    .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                 Text(manifest.name)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: FontSize.heading, weight: .semibold))
                     .foregroundStyle(Theme.onBackground)
                     .lineLimit(1)
                 Spacer(minLength: 6)
@@ -475,10 +475,10 @@ struct DiscoveryCard<Footer: View>: View {
                         NSWorkspace.shared.open(homepage)
                     } label: {
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: FontSize.footnote, weight: .medium))
                             .foregroundStyle(Theme.tertiaryText)
                             .frame(width: 24, height: 24)
-                            .background(Theme.surfaceHigh.opacity(0.7), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .background(Theme.surfaceHigh.opacity(0.7), in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -486,7 +486,7 @@ struct DiscoveryCard<Footer: View>: View {
                 }
             }
             Text(manifest.summary)
-                .font(.system(size: 12))
+                .font(.system(size: FontSize.body))
                 .lineSpacing(2)
                 .foregroundStyle(Theme.tertiaryText)
                 .lineLimit(2, reservesSpace: true)
@@ -494,12 +494,12 @@ struct DiscoveryCard<Footer: View>: View {
             footer().frame(minHeight: 26)
         }
         .padding(14)
-        .background(hovering ? Theme.surfaceHover : Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+        .background(hovering ? Theme.surfaceHover : Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
             .strokeBorder(featured ? Theme.accentBorder : (hovering ? Theme.onBackground.opacity(0.16) : Theme.outline), lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.14), value: hovering)
+        .animation(Motion.cardHover, value: hovering)
     }
 }
 
@@ -515,12 +515,12 @@ struct PlannedDetailSheet: View {
                 close: close
             )
             Text(manifest.summary)
-                .font(.system(size: 12.5))
+                .font(.system(size: FontSize.control))
                 .foregroundStyle(Theme.secondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.outline))
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.outline))
             Spacer(minLength: 0)
         }
         .padding(20)
@@ -538,10 +538,10 @@ struct SheetHeader: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol)
-                .font(.system(size: 16, weight: .medium))
+                .font(.system(size: FontSize.title, weight: .medium))
                 .foregroundStyle(Theme.onBackground)
                 .frame(width: 36, height: 36)
-                .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
             Text(title)
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(Theme.onBackground)
@@ -552,10 +552,10 @@ struct SheetHeader: View {
                     NSWorkspace.shared.open(url)
                 } label: {
                     Image(systemName: "arrow.up.right")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: FontSize.body, weight: .medium))
                         .foregroundStyle(Theme.secondaryText)
                         .frame(width: 28, height: 28)
-                        .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

@@ -156,11 +156,11 @@ private struct AIServiceFields: View {
         switch outcome {
         case .works:
             Label("可用", systemImage: "checkmark.circle.fill")
-                .font(.system(size: 12))
+                .font(.system(size: FontSize.body))
                 .foregroundStyle(Theme.accent)
         case .missing:
             Text("未填写")
-                .font(.system(size: 12))
+                .font(.system(size: FontSize.body))
                 .foregroundStyle(Theme.tertiaryText)
         case .failed, nil:
             EmptyView()
@@ -187,17 +187,17 @@ private struct AIServiceFields: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 12) {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: FontSize.text, weight: .medium))
                     .foregroundStyle(Theme.onBackground)
                     .frame(width: 64, alignment: .leading)
                 field()
                     .textFieldStyle(.plain)
                     .autocorrectionDisabled()
-                    .font(.system(size: 13))
+                    .font(.system(size: FontSize.text))
             }
             if let problem {
                 Text(problem)
-                    .font(.system(size: 11.5))
+                    .font(.system(size: FontSize.footnote))
                     .foregroundStyle(Theme.error)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 76)
@@ -283,7 +283,7 @@ private struct AIKeyField: View {
             }
             Button { isShown.toggle() } label: {
                 Image(systemName: isShown ? "eye.slash" : "eye")
-                    .font(.system(size: 12.5))
+                    .font(.system(size: FontSize.control))
                     .foregroundStyle(Theme.secondaryText)
             }
             .buttonStyle(.plain)

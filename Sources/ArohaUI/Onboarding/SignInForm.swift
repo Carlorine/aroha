@@ -65,9 +65,9 @@ struct SignInForm: View {
                 }
                 .padding(.horizontal, 12).frame(height: 38)
             }
-            .font(.system(size: 13))
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.outline))
+            .font(.system(size: FontSize.text))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.small, style: .continuous).strokeBorder(Theme.outline))
 
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -172,8 +172,8 @@ struct WelcomeView: View {
                     }
                     .frame(width: 420)
                     .padding(22)
-                    .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.outline))
+                    .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous).strokeBorder(Theme.outline))
                     ArohaPill("先不登录，直接进入") { AppState.shared.enterWithoutServer() }
                     Spacer(minLength: 16)
                 }

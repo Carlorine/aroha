@@ -35,7 +35,7 @@ struct SidebarView: View {
     private static let entrySpace = "sidebar.entries"
     private static let rowHeight: CGFloat = 30
     private static let rowSpacing: CGFloat = 2
-    private static let reorderMotion = Animation.spring(response: 0.24, dampingFraction: 0.85)
+    private static let reorderMotion = Motion.selection
 
     private struct EntryDrag {
         let entry: SidebarItem
@@ -120,7 +120,7 @@ struct SidebarView: View {
     private var searchField: some View {
         HStack(spacing: 7) {
             Image(systemName: "magnifyingglass")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: FontSize.body, weight: .medium))
                 .foregroundStyle(searchFocused ? Theme.accent : Theme.tertiaryText)
 
             SidebarSearchTextField(
@@ -159,27 +159,27 @@ struct SidebarView: View {
                     app.exitSearch()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 12))
+                        .font(.system(size: FontSize.body))
                         .foregroundStyle(Theme.tertiaryText)
                 }
                 .buttonStyle(.plain)
             } else if !searchFocused {
                 Text("⌘K")
-                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .font(.system(size: FontSize.tag, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.tertiaryText)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
-                    .background(Theme.onBackground.opacity(0.06), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .background(Theme.onBackground.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.tag, style: .continuous))
             }
         }
         .padding(.horizontal, 9)
         .frame(height: 30)
-        .background(Theme.surface.opacity(searchFocused ? 1 : 0.78), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Theme.surface.opacity(searchFocused ? 1 : 0.78), in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                 .strokeBorder(searchFocused ? Theme.accent.opacity(0.7) : Theme.outline, lineWidth: 1)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
         .onTapGesture {
             if !searchFocused {
                 app.searchFocusTick &+= 1
@@ -277,20 +277,20 @@ struct SidebarView: View {
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
+                            .font(.system(size: FontSize.mini, weight: .semibold))
                             .foregroundStyle(Theme.tertiaryText)
                             .rotationEffect(.degrees(isCollapsed ? -90 : 0))
-                            .animation(.spring(response: 0.24, dampingFraction: 0.85), value: isCollapsed)
+                            .animation(Motion.selection, value: isCollapsed)
                             .frame(width: 11)
 
                         Text(sectionTitle)
-                            .font(.system(size: 11.5, weight: .semibold))
+                            .font(.system(size: FontSize.footnote, weight: .semibold))
                             .foregroundStyle(Theme.tertiaryText)
                             .lineLimit(1)
 
                         if isUnreachable {
                             Text("离线")
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.system(size: FontSize.tag, weight: .medium))
                                 .foregroundStyle(Theme.tertiaryText)
                                 .help("无法连接")
                         }
@@ -306,12 +306,12 @@ struct SidebarView: View {
                         managingServerId = account.id
                     } label: {
                         Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: FontSize.tag, weight: .medium))
                             .foregroundStyle(Theme.tertiaryText)
                             .frame(width: 20, height: 20)
                             .background(
                                 hoveredHeader == account.id ? Theme.surfaceHover : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous)
                             )
                             .contentShape(Rectangle())
                     }
@@ -349,7 +349,7 @@ struct SidebarView: View {
                             HStack(spacing: 7) {
                                 ProgressView().controlSize(.small)
                                 Text("正在载入…")
-                                    .font(.system(size: 12))
+                                    .font(.system(size: FontSize.body))
                                     .foregroundStyle(Theme.tertiaryText)
                             }
                             .padding(.horizontal, 10)
@@ -358,9 +358,9 @@ struct SidebarView: View {
                             Button { Task { await store.load(force: true) } } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "exclamationmark.triangle")
-                                        .font(.system(size: 12))
+                                        .font(.system(size: FontSize.body))
                                     Text("无法连接 · 重试")
-                                        .font(.system(size: 12, weight: .medium))
+                                        .font(.system(size: FontSize.body, weight: .medium))
                                 }
                                 .foregroundStyle(Theme.error)
                                 .padding(.horizontal, 10)
@@ -375,21 +375,21 @@ struct SidebarView: View {
                             let isDropTarget = dropTargetLibraryId == lib.id && draggedLibraryId != lib.id
                             navRow(lib.name, symbol: LibraryStore.symbol(for: lib), item: .library(lib))
                                 .overlay(
-                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                                         .strokeBorder(isDropTarget ? Theme.accent : Color.clear, lineWidth: 1.5)
                                 )
                                 .draggable(lib.id) {
                                     HStack(spacing: 7) {
                                         Image(systemName: LibraryStore.symbol(for: lib))
-                                            .font(.system(size: 12, weight: .medium))
+                                            .font(.system(size: FontSize.body, weight: .medium))
                                         Text(lib.name)
-                                            .font(.system(size: 12.5, weight: .medium))
+                                            .font(.system(size: FontSize.control, weight: .medium))
                                     }
                                     .foregroundStyle(Theme.onBackground)
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
-                                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+                                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
                                     .onAppear { draggedLibraryId = lib.id }
                                 }
                                 .dropDestination(for: String.self) { items, _ in
@@ -398,7 +398,7 @@ struct SidebarView: View {
                                         draggedLibraryId = nil
                                     }
                                     guard let draggedId = items.first, draggedId != lib.id else { return false }
-                                    withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                                    withAnimation(Motion.selection) {
                                         store.moveLibrary(serverId: account.id, draggedId: draggedId, toTargetId: lib.id, includeHidden: false)
                                     }
                                     return true
@@ -412,7 +412,7 @@ struct SidebarView: View {
                                 .help(lib.name)
                                 .contextMenu {
                                     Button {
-                                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        withAnimation(Motion.edit) {
                                             store.setHidden(lib, true)
                                         }
                                     } label: {
@@ -433,9 +433,9 @@ struct SidebarView: View {
                             } label: {
                                 HStack(spacing: 6) {
                                     Image(systemName: "eye.slash")
-                                        .font(.system(size: 11.5))
+                                        .font(.system(size: FontSize.footnote))
                                     Text("已隐藏 \(hiddenCount) 个媒体库")
-                                        .font(.system(size: 12))
+                                        .font(.system(size: FontSize.body))
                                 }
                                 .foregroundStyle(Theme.tertiaryText)
                                 .padding(.horizontal, 10)
@@ -465,12 +465,12 @@ struct SidebarView: View {
         } label: {
             HStack(spacing: 9) {
                 Image(systemName: symbol)
-                    .font(.system(size: 13.5, weight: selected ? .semibold : .regular))
+                    .font(.system(size: FontSize.row, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Theme.accent : (hovered ? Theme.secondaryText : Theme.tertiaryText))
                     .frame(width: 18, alignment: .center)
 
                 Text(title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .font(.system(size: FontSize.text, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Theme.accent : Theme.onBackground.opacity(hovered ? 1 : 0.88))
                     .lineLimit(1)
 
@@ -480,19 +480,19 @@ struct SidebarView: View {
             .frame(height: Self.rowHeight)
             .background {
                 if selected {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                         .fill(Theme.accentSoft)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                                 .strokeBorder(Theme.accentBorder, lineWidth: 1)
                         )
                         .matchedGeometryEffect(id: "sidebarActivePill", in: sidebarNavNS)
                 } else if hovered {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                         .fill(Theme.surfaceHover)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { inside in
@@ -502,12 +502,12 @@ struct SidebarView: View {
                 hoveredItem = nil
             }
         }
-        .animation(.easeOut(duration: 0.12), value: hovered)
+        .animation(Motion.hover, value: hovered)
     }
 
     /// A click on a row.
     private func select(_ item: SidebarItem) {
-        withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+        withAnimation(Motion.navigate) {
             app.selection = item
             app.path = []
         }
@@ -525,25 +525,25 @@ struct SidebarView: View {
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "server.rack")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: FontSize.body, weight: .medium))
                         .foregroundStyle(Theme.secondaryText)
 
                     Text("服务器")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: FontSize.control, weight: .medium))
                         .foregroundStyle(Theme.onBackground)
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
 
                     if accounts.count > 1 {
                         Text("\(accounts.count)")
-                            .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
+                            .font(.system(size: FontSize.tag, weight: .semibold).monospacedDigit())
                             .foregroundStyle(Theme.tertiaryText)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(Theme.onBackground.opacity(0.07), in: Capsule())
                     } else if unreachableCount > 0 {
                         Text("离线")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: FontSize.tag, weight: .medium))
                             .foregroundStyle(Theme.tertiaryText)
                     }
 
@@ -553,9 +553,9 @@ struct SidebarView: View {
                 .frame(height: 30)
                 .background(
                     (hoveredFooterButton == "servers" || showServersPopover) ? Theme.surfaceHover : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
             }
             .buttonStyle(.plain)
             .onHover { inside in
@@ -580,14 +580,14 @@ struct SidebarView: View {
                 openSettings()
             } label: {
                 Image(systemName: "gearshape")
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: FontSize.row, weight: .medium))
                     .foregroundStyle(hoveredFooterButton == "settings" ? Theme.onBackground : Theme.secondaryText)
                     .frame(width: 30, height: 30)
                     .background(
                         hoveredFooterButton == "settings" ? Theme.surfaceHover : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
             }
             .buttonStyle(.plain)
             .onHover { inside in
@@ -619,7 +619,7 @@ struct SidebarView: View {
         if let idx = items.firstIndex(of: app.selection) {
             let next = min(max(idx + delta, 0), items.count - 1)
             if next != idx {
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.84)) {
+                withAnimation(Motion.navigate) {
                     app.selection = items[next]
                     app.path = []
                 }
@@ -630,7 +630,7 @@ struct SidebarView: View {
     }
 
     private func toggleCollapsed(_ serverId: String) {
-        withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+        withAnimation(Motion.collapse) {
             if collapsed.contains(serverId) {
                 collapsed.remove(serverId)
             } else {
@@ -665,7 +665,7 @@ private struct SidebarSearchTextField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 13)
+        field.font = .systemFont(ofSize: FontSize.text)
         field.textColor = NSColor(Theme.onBackground)
         field.usesSingleLineMode = true
         field.cell?.wraps = false
@@ -674,7 +674,7 @@ private struct SidebarSearchTextField: NSViewRepresentable {
             string: placeholder,
             attributes: [
                 .foregroundColor: NSColor(Theme.tertiaryText),
-                .font: NSFont.systemFont(ofSize: 13),
+                .font: NSFont.systemFont(ofSize: FontSize.text),
             ]
         )
         field.delegate = context.coordinator
@@ -756,17 +756,17 @@ private struct ServersQuickPopover: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("服务器")
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .font(.system(size: FontSize.control, weight: .semibold))
                     .foregroundStyle(Theme.onBackground)
                 Spacer()
                 Button(action: onRefresh) {
                     Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: FontSize.footnote, weight: .medium))
                         .foregroundStyle(Theme.secondaryText)
                         .frame(width: 24, height: 24)
                         .background(
                             hoveredAction == "refresh" ? Theme.surfaceHover : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous)
                         )
                         .contentShape(Rectangle())
                 }
@@ -782,7 +782,7 @@ private struct ServersQuickPopover: View {
 
             if accounts.isEmpty {
                 Text("还没有添加")
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(Theme.tertiaryText)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 14)
@@ -792,22 +792,22 @@ private struct ServersQuickPopover: View {
                         let isDown = ServerManager.shared.unreachable.contains(account.id) || LibraryCenter.shared.state(account.id).isOffline
                         HStack(spacing: 9) {
                             Image(systemName: account.kind.symbol)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.system(size: FontSize.body, weight: .medium))
                                 .foregroundStyle(isDown ? Theme.tertiaryText : Theme.secondaryText)
                                 .frame(width: 16)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(account.effectiveName)
-                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .font(.system(size: FontSize.control, weight: .semibold))
                                     .foregroundStyle(isDown ? Theme.secondaryText : Theme.onBackground)
                                     .lineLimit(1)
                                 Text("\(account.kind.displayName) · \(shortHost(account.url))")
-                                    .font(.system(size: 11))
+                                    .font(.system(size: FontSize.caption))
                                     .foregroundStyle(Theme.tertiaryText)
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 6)
                             Text(isDown ? "离线" : "已连接")
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.system(size: FontSize.tag, weight: .medium))
                                 .foregroundStyle(Theme.tertiaryText)
                         }
                         .padding(.horizontal, 10)
@@ -833,11 +833,11 @@ private struct ServersQuickPopover: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: FontSize.body, weight: .medium))
                     .foregroundStyle(Theme.secondaryText)
                     .frame(width: 16)
                 Text(title)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: FontSize.control, weight: .medium))
                     .foregroundStyle(Theme.onBackground)
                 Spacer()
             }
@@ -845,7 +845,7 @@ private struct ServersQuickPopover: View {
             .frame(height: 28)
             .background(
                 hoveredAction == id ? Theme.surfaceHover : Color.clear,
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous)
             )
             .contentShape(Rectangle())
         }
@@ -875,17 +875,17 @@ private struct ManageLibrariesPopover: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("管理媒体库")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: FontSize.text, weight: .semibold))
                     .foregroundStyle(Theme.onBackground)
                 Spacer()
                 if store.hasCustomization(for: account.id) {
                     Button("恢复默认") {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        withAnimation(Motion.edit) {
                             store.resetCustomization(for: account.id)
                         }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: FontSize.footnote, weight: .medium))
                     .foregroundStyle(Theme.accent)
                 }
             }
@@ -903,29 +903,29 @@ private struct ManageLibrariesPopover: View {
 
                         HStack(spacing: 8) {
                             Image(systemName: "line.3.horizontal")
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.system(size: FontSize.caption, weight: .medium))
                                 .foregroundStyle(Theme.tertiaryText)
                                 .frame(width: 16)
 
                             Image(systemName: LibraryStore.symbol(for: lib))
-                                .font(.system(size: 12))
+                                .font(.system(size: FontSize.body))
                                 .foregroundStyle(hidden ? Theme.tertiaryText : Theme.secondaryText)
                                 .frame(width: 16)
 
                             Text(lib.name)
-                                .font(.system(size: 12.5, weight: .medium))
+                                .font(.system(size: FontSize.control, weight: .medium))
                                 .foregroundStyle(hidden ? Theme.tertiaryText : Theme.onBackground)
                                 .lineLimit(1)
 
                             Spacer(minLength: 6)
 
                             Button {
-                                withAnimation(.spring(response: 0.22, dampingFraction: 0.85)) {
+                                withAnimation(Motion.visibility) {
                                     store.toggleHidden(lib)
                                 }
                             } label: {
                                 Image(systemName: hidden ? "eye.slash" : "eye")
-                                    .font(.system(size: 12))
+                                    .font(.system(size: FontSize.body))
                                     .foregroundStyle(hidden ? Theme.tertiaryText : Theme.accent)
                                     .frame(width: 24, height: 24)
                                     .contentShape(Rectangle())
@@ -939,28 +939,28 @@ private struct ManageLibrariesPopover: View {
                             isTarget
                                 ? Theme.accentSoft
                                 : (isHovered ? Theme.surfaceHover : Color.clear),
-                            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                                 .strokeBorder(isTarget ? Theme.accent : Color.clear, lineWidth: 1.5)
                         )
-                        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                         .onHover { inside in
                             if inside { hoveredId = lib.id } else if hoveredId == lib.id { hoveredId = nil }
                         }
                         .draggable(lib.id) {
                             HStack(spacing: 7) {
                                 Image(systemName: LibraryStore.symbol(for: lib))
-                                    .font(.system(size: 12, weight: .medium))
+                                    .font(.system(size: FontSize.body, weight: .medium))
                                 Text(lib.name)
-                                    .font(.system(size: 12.5, weight: .medium))
+                                    .font(.system(size: FontSize.control, weight: .medium))
                             }
                             .foregroundStyle(Theme.onBackground)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
-                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
                             .onAppear { draggedId = lib.id }
                         }
                         .dropDestination(for: String.self) { items, _ in
@@ -969,7 +969,7 @@ private struct ManageLibrariesPopover: View {
                                 draggedId = nil
                             }
                             guard let sourceId = items.first, sourceId != lib.id else { return false }
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                            withAnimation(Motion.selection) {
                                 store.moveLibrary(serverId: account.id, draggedId: sourceId, toTargetId: lib.id, includeHidden: true)
                             }
                             return true

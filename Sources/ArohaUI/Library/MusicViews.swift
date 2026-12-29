@@ -27,7 +27,7 @@ struct MusicLibraryView: View {
                     Spacer()
                     if total > 0 {
                         Text("\(total) 项")
-                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .font(.system(size: FontSize.text, weight: .medium).monospacedDigit())
                             .foregroundStyle(Theme.tertiaryText)
                     }
                 }
@@ -103,7 +103,7 @@ struct AlbumView: View {
                 HStack(alignment: .bottom, spacing: 22) {
                     let model = Cards.model(album, style: .square, width: 220)
                     CardArtwork(card: model, size: CGSize(width: 220, height: 220))
-                        .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
+                        .shadow(color: Theme.shadow.opacity(0.25), radius: 14, y: 6)
                     VStack(alignment: .leading, spacing: 8) {
                         Text("专辑").font(.caption.weight(.semibold)).foregroundStyle(Theme.tertiaryText)
                         Text(album.title).font(.largeTitle.weight(.bold)).lineLimit(2)
@@ -165,7 +165,7 @@ struct AlbumView: View {
                 .foregroundStyle(Theme.tertiaryText)
                 .frame(width: 26, alignment: .trailing)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(t.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Text(t.title).font(.system(size: FontSize.text, weight: .medium)).lineLimit(1)
                     let artists = t.artists.joined(separator: ", ")
                     if !artists.isEmpty, artists != (album.albumArtist ?? "") {
                         Text(artists).font(.caption).foregroundStyle(Theme.tertiaryText).lineLimit(1)

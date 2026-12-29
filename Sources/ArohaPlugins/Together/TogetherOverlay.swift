@@ -100,22 +100,22 @@ struct TogetherHeld<Content: View>: View {
 
 // MARK: - Drawing from plain values
 
-private let ink = Color(rgb: 0xF5F5F7)
-@MainActor private let fade = AnyTransition.opacity.animation(.easeInOut(duration: 0.25))
+private let ink = Theme.Panel.text
+@MainActor private let fade = AnyTransition.opacity.animation(Motion.chrome)
 
 private extension View {
     /// Light type without a bubble that still reads on a white picture.
     func overFilm() -> some View {
         foregroundStyle(ink)
-            .shadow(color: .black.opacity(0.9), radius: 1)
-            .shadow(color: .black.opacity(0.75), radius: 3)
-            .shadow(color: .black.opacity(0.5), radius: 8)
+            .shadow(color: Theme.Panel.shade.opacity(0.9), radius: 1)
+            .shadow(color: Theme.Panel.shade.opacity(0.75), radius: 3)
+            .shadow(color: Theme.Panel.shade.opacity(0.5), radius: 8)
     }
 
     func darkCard(_ radius: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
-        return background(Color(rgb: 0x111115, opacity: 0.8), in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(0.11), lineWidth: 1))
+        return background(Theme.Panel.surface.opacity(0.8), in: shape)
+            .overlay(shape.strokeBorder(Theme.Panel.ink.opacity(0.11), lineWidth: 1))
     }
 }
 
@@ -156,7 +156,7 @@ struct TogetherCorner: View {
             }
             if isReconnecting {
                 Text("正在重连…")
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: FontSize.control, weight: .medium))
                     .overFilm()
                     .allowsHitTesting(false)
                     .transition(fade)
@@ -175,17 +175,17 @@ struct TogetherMicrophoneButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(state == .on ? Color(rgb: 0x111114) : ink)
+                .font(.system(size: FontSize.heading, weight: .medium))
+                .foregroundStyle(state == .on ? Theme.Panel.onText : ink)
                 .frame(width: 34, height: 34)
-                .background(state == .on ? AnyShapeStyle(ink) : AnyShapeStyle(.white.opacity(0.14)), in: Circle())
-                .background(.black.opacity(0.4), in: Circle())
-                .overlay(Circle().strokeBorder(.white.opacity(0.14), lineWidth: 0.75))
+                .background(state == .on ? AnyShapeStyle(ink) : AnyShapeStyle(Theme.Panel.ink.opacity(0.14)), in: Circle())
+                .background(Theme.Panel.shade.opacity(0.4), in: Circle())
+                .overlay(Circle().strokeBorder(Theme.Panel.ink.opacity(0.14), lineWidth: 0.75))
                 .overlay(alignment: .bottomTrailing) {
                     if state == .denied || state == .failed {
                         Image(systemName: "exclamationmark.circle.fill")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(.black, .orange)
+                            .font(.system(size: FontSize.body, weight: .bold))
+                            .foregroundStyle(Theme.Panel.shade, Theme.warning)
                             .offset(x: 2, y: 2)
                     }
                 }
@@ -251,7 +251,7 @@ struct TogetherMicrophonePrompt: View {
     private var closeButton: some View {
         Button(action: dismiss) {
             Image(systemName: "xmark")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: FontSize.badge, weight: .semibold))
                 .opacity(0.7)
                 .frame(width: 24, height: 24)
                 .contentShape(Circle())
@@ -262,7 +262,7 @@ struct TogetherMicrophonePrompt: View {
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         HStack(spacing: 8, content: content)
-            .font(.system(size: 12.5, weight: .medium))
+            .font(.system(size: FontSize.control, weight: .medium))
             .foregroundStyle(ink)
             .padding(.leading, 12)
             .padding(.trailing, 8)
@@ -276,7 +276,7 @@ struct TogetherMicrophonePrompt: View {
                 .fixedSize()
                 .padding(.horizontal, 10)
                 .frame(height: 24)
-                .background(.white.opacity(0.18), in: Capsule())
+                .background(Theme.Panel.ink.opacity(0.18), in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -292,14 +292,14 @@ struct TogetherNotice: View {
         ZStack {
             if let notice {
                 Text(notice.text)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: FontSize.text, weight: .medium))
                     .lineLimit(1)
                     .overFilm()
                     .id(notice.id)
                     .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: notice?.id)
+        .animation(Motion.notice, value: notice?.id)
         .padding(.horizontal, 260)
         .padding(.top, 100)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -321,7 +321,7 @@ struct TogetherWaiting: View {
             if let text {
                 VStack(spacing: 12) {
                     Text(text)
-                        .font(.system(size: 15, weight: .semibold))
+                        .font(.system(size: FontSize.subtitle, weight: .semibold))
                         .lineLimit(1)
                         .overFilm()
                         .allowsHitTesting(false)
@@ -337,14 +337,14 @@ struct TogetherWaiting: View {
                 .transition(.opacity)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: text == nil)
+        .animation(Motion.notice, value: text == nil)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func choice(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: FontSize.text, weight: .semibold))
                 .foregroundStyle(ink)
                 .padding(.horizontal, 17)
                 .frame(height: 34)

@@ -8,6 +8,138 @@ public enum Radius {
     public static let small: CGFloat = 10
     public static let medium: CGFloat = 14
     public static let large: CGFloat = 20
+
+    // By purpose. Rows and most fields use `Theme.cornerRadius`.
+    /// Placeholders for a line of text.
+    public static let line: CGFloat = 3
+    /// Small labels.
+    public static let tag: CGFloat = 4
+    /// Small buttons and counts.
+    public static let key: CGFloat = 5
+    /// The marked choice inside a `track`.
+    public static let choice: CGFloat = 6.5
+    /// Buttons and fields.
+    public static let button: CGFloat = 7
+    /// A row of choices.
+    public static let track: CGFloat = 8.5
+    /// Icons of modules, blocks inside a panel.
+    public static let tile: CGFloat = 9
+    /// Cards.
+    public static let card: CGFloat = 12
+    /// A chat message.
+    public static let bubble: CGFloat = 15
+    /// Panels over the player, large sheets.
+    public static let panel: CGFloat = 16
+    /// The field for a chat message.
+    public static let entry: CGFloat = 17
+    /// The bar of a room.
+    public static let bar: CGFloat = 25
+    /// Round ends at any height.
+    public static let pill: CGFloat = 999
+}
+
+/// Font sizes by purpose. Weight and design stay with the view.
+public enum FontSize {
+    /// Chevrons beside a small button.
+    public static let micro: CGFloat = 8
+    /// Marks inside a badge.
+    public static let mini: CGFloat = 9
+    /// Badges, small symbols.
+    public static let badge: CGFloat = 10
+    /// Labels in a capsule, shortcuts.
+    public static let tag: CGFloat = 10.5
+    /// Captions, small icons.
+    public static let caption: CGFloat = 11
+    /// Notes under a setting, secondary lines.
+    public static let footnote: CGFloat = 11.5
+    /// Explanations, secondary buttons.
+    public static let body: CGFloat = 12
+    /// Buttons, fields, menu rows.
+    public static let control: CGFloat = 12.5
+    /// Settings, lists.
+    public static let text: CGFloat = 13
+    /// Titles of rows, sidebar.
+    public static let row: CGFloat = 13.5
+    /// Headings inside a page.
+    public static let heading: CGFloat = 14
+    /// Headings of a panel, large icons.
+    public static let subtitle: CGFloat = 15
+    /// Titles of a message, module icons.
+    public static let title: CGFloat = 16
+    /// The playing song.
+    public static let largeTitle: CGFloat = 18
+    /// Symbol over a short message.
+    public static let status: CGFloat = 26
+    /// Symbol of the drop area.
+    public static let drop: CGFloat = 28
+    /// Symbol of a playback error.
+    public static let alert: CGFloat = 30
+    /// Title of a work.
+    public static let hero: CGFloat = 34
+    /// Symbol of an empty page, pairing code.
+    public static let empty: CGFloat = 40
+    /// Year in review: names and brand.
+    public static let reviewLead: CGFloat = 17
+    /// Year in review: the favourite work.
+    public static let reviewWork: CGFloat = 23
+    /// Year in review: places.
+    public static let reviewRank: CGFloat = 25
+    /// Year in review: page titles.
+    public static let reviewTitle: CGFloat = 41
+    /// Year in review: the year.
+    public static let reviewYear: CGFloat = 100
+}
+
+/// Animations by purpose.
+public enum Motion {
+    /// A button going down.
+    public static let press = Animation.easeOut(duration: 0.1)
+    /// Rows and buttons under the pointer.
+    public static let hover = Animation.easeOut(duration: 0.12)
+    /// Cards under the pointer, changing pages.
+    public static let cardHover = Animation.easeOut(duration: 0.14)
+    /// Small things over the player.
+    public static let tooltip = Animation.easeOut(duration: 0.15)
+    /// Cards and buttons that come up over the player.
+    public static let popUp = Animation.easeOut(duration: 0.18)
+    /// Content that is there now.
+    public static let appear = Animation.easeOut(duration: 0.2)
+    /// Short messages of the player.
+    public static let message = Animation.easeInOut(duration: 0.18)
+    /// Notices that stay longer.
+    public static let notice = Animation.easeInOut(duration: 0.2)
+    /// The controls of the player.
+    public static let chrome = Animation.easeInOut(duration: 0.25)
+    /// Pages of the year in review.
+    public static let page = Animation.easeInOut(duration: 0.35)
+    /// The filling of the next-episode button.
+    public static let countdown = Animation.linear(duration: 0.055)
+    /// Going into a submenu.
+    public static let submenu = Animation.snappy(duration: 0.18)
+    /// Changing an order.
+    public static let reorder = Animation.snappy(duration: 0.2)
+    /// Unfolding a text.
+    public static let expand = Animation.snappy(duration: 0.22)
+    /// Bars at the foot of the window.
+    public static let toast = Animation.snappy(duration: 0.25)
+    /// The mark moving to another choice.
+    public static let selection = Animation.spring(response: 0.24, dampingFraction: 0.85)
+    /// Choosing a row in a list.
+    public static let choice = Animation.spring(response: 0.26, dampingFraction: 0.84)
+    /// Changing the season, opening the search.
+    public static let focus = Animation.spring(response: 0.24, dampingFraction: 0.86)
+    /// The sidebar column.
+    public static let sidebar = Animation.spring(response: 0.30, dampingFraction: 0.86)
+    /// The sidebar, from the menu.
+    public static let sidebarToggle = Animation.spring(response: 0.26, dampingFraction: 0.86)
+    /// Going to another page of the sidebar.
+    public static let navigate = Animation.spring(response: 0.28, dampingFraction: 0.84)
+    /// Hiding and restoring libraries.
+    public static let edit = Animation.spring(response: 0.25, dampingFraction: 0.85)
+    /// Folding a server.
+    public static let collapse = Animation.spring(response: 0.25, dampingFraction: 0.86)
+    /// Showing or hiding a library.
+    public static let visibility = Animation.spring(response: 0.22, dampingFraction: 0.85)
 }
 
 /// Artwork shapes of cards.
@@ -139,6 +271,12 @@ public extension Theme {
     static var onSurfaceVariant: Color { tertiaryText }
     static var scrim: Color { .black }
     static let live = Color(rgb: 0xE5251B)
+    static let onLive = Color.white
+    /// Shadows and thin edges on the pages, at a low opacity.
+    static let shadow = Color.black
+    static let warning = Color.orange
+    static let caution = Color.yellow
+    static let success = Color.green
 }
 
 public extension EnvironmentValues {

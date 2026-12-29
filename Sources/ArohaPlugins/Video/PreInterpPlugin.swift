@@ -146,7 +146,7 @@ struct PreInterpBadge: View {
 
     private func chip(_ text: String, symbol: String) -> some View {
         Label(text, systemImage: symbol)
-            .font(.system(size: 11.5, weight: .medium))
+            .font(.system(size: FontSize.footnote, weight: .medium))
             .foregroundStyle(Theme.secondaryText)
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
@@ -163,7 +163,7 @@ struct PreInterpConfigView: View {
         VideoConfigCard(title: "离线预补帧缓存", note: "开启后在剧集右键菜单里可一键离线生成 VideoToolbox 补帧副本；播放时直接读取本地成品，不占用实时 GPU。需要 macOS 26 或更新系统；非 MP4 片源需要 Homebrew 的 ffmpeg 转封装。") {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("目标帧率").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondaryText)
+                    Text("目标帧率").font(.system(size: FontSize.body, weight: .medium)).foregroundStyle(Theme.secondaryText)
                     Picker("", selection: Binding(get: { store.targetFps }, set: { store.targetFps = $0 })) {
                         Text("48 fps").tag(48)
                         Text("60 fps").tag(60)
@@ -172,7 +172,7 @@ struct PreInterpConfigView: View {
                     .labelsHidden()
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("最大缓存上限").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondaryText)
+                    Text("最大缓存上限").font(.system(size: FontSize.body, weight: .medium)).foregroundStyle(Theme.secondaryText)
                     Picker("", selection: Binding(get: { store.maxCacheGB }, set: { store.maxCacheGB = $0 })) {
                         Text("10 GB").tag(10.0)
                         Text("15 GB").tag(15.0)
@@ -184,12 +184,12 @@ struct PreInterpConfigView: View {
                 Toggle("有缓存时自动播放预补帧版本", isOn: Binding(
                     get: { PreInterpPlugin.autoUse },
                     set: { PreInterpStore.settings.set("autoUse", $0) }))
-                    .font(.system(size: 12.5))
+                    .font(.system(size: FontSize.control))
                 Divider()
                 HStack {
                     let used = ByteCountFormatter.string(fromByteCount: store.totalBytes, countStyle: .file)
                     Text("已缓存：\(used) · \(store.entries.filter { !$0.fileName.isEmpty }.count) 集")
-                        .font(.system(size: 12.5))
+                        .font(.system(size: FontSize.control))
                         .foregroundStyle(Theme.secondaryText)
                     Spacer()
                     Button("在访达中显示") { NSWorkspace.shared.open(PreInterpPaths.cacheDir) }
@@ -205,8 +205,8 @@ struct PreInterpConfigView: View {
                             row(entry)
                         }
                     }
-                    .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+                    .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.small, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
                 }
             }
         }
@@ -219,10 +219,10 @@ struct PreInterpConfigView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.title).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                    Text(entry.title).font(.system(size: FontSize.control, weight: .medium)).lineLimit(1)
                     Text([entry.episodeLabel, "\(entry.targetFps) fps", entry.byteSize > 0 ? size : nil]
                         .compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · "))
-                        .font(.system(size: 11))
+                        .font(.system(size: FontSize.caption))
                         .foregroundStyle(Theme.secondaryText)
                         .lineLimit(1)
                 }
@@ -239,13 +239,13 @@ struct PreInterpConfigView: View {
                 HStack(spacing: 8) {
                     ProgressView(value: progress).controlSize(.small)
                     Text("\(stage) \(Int((progress * 100).rounded()))%")
-                        .font(.system(size: 11).monospacedDigit())
+                        .font(.system(size: FontSize.caption).monospacedDigit())
                         .foregroundStyle(Theme.secondaryText)
                 }
             case .queued:
-                Text("排队等待处理…").font(.system(size: 11)).foregroundStyle(Theme.secondaryText)
+                Text("排队等待处理…").font(.system(size: FontSize.caption)).foregroundStyle(Theme.secondaryText)
             case .failed(let message):
-                Text(message).font(.system(size: 11)).foregroundStyle(Theme.error).lineLimit(2)
+                Text(message).font(.system(size: FontSize.caption)).foregroundStyle(Theme.error).lineLimit(2)
             default:
                 EmptyView()
             }

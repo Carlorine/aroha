@@ -108,9 +108,9 @@ struct LibrarySourceForm: View {
                     account
                 }
             }
-            .font(.system(size: 13))
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.outline))
+            .font(.system(size: FontSize.text))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.small, style: .continuous).strokeBorder(Theme.outline))
 
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
@@ -264,18 +264,18 @@ struct LibrarySourceRow<Order: View>: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(account.effectiveName)
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.system(size: FontSize.row, weight: .semibold))
                                 .foregroundStyle(Theme.onBackground)
                                 .lineLimit(1)
                             Text(account.kind.displayName)
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.system(size: FontSize.tag, weight: .medium))
                                 .foregroundStyle(Theme.secondaryText)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1.5)
-                                .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: Radius.tag, style: .continuous))
                         }
                         Text(account.url)
-                            .font(.system(size: 11.5))
+                            .font(.system(size: FontSize.footnote))
                             .foregroundStyle(Theme.tertiaryText)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -292,7 +292,7 @@ struct LibrarySourceRow<Order: View>: View {
             let isWorking = state.activity != nil
             Button(action: scan) {
                 Image(systemName: isWorking ? "stop.fill" : "arrow.clockwise")
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: FontSize.footnote, weight: .medium))
                     .foregroundStyle(Theme.tertiaryText)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())
@@ -324,7 +324,7 @@ struct LibrarySourceRow<Order: View>: View {
             if state.works > 0 { link("\(state.works) 部作品") { match(false) } }
             if state.unmatched > 0 { link("未识别 \(state.unmatched)", isAccent: true) { match(true) } }
         }
-        .font(.system(size: 11.5, weight: .medium))
+        .font(.system(size: FontSize.footnote, weight: .medium))
         .foregroundStyle(Theme.tertiaryText)
         .frame(minHeight: 16)
     }
@@ -333,7 +333,7 @@ struct LibrarySourceRow<Order: View>: View {
         Button(action: action) {
             HStack(spacing: 3) {
                 Text(title).monospacedDigit()
-                Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold))
+                Image(systemName: "chevron.right").font(.system(size: FontSize.micro, weight: .bold))
             }
             .foregroundStyle(isAccent ? Theme.accent : Theme.secondaryText)
             .contentShape(Rectangle())

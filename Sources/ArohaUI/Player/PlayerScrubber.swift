@@ -25,10 +25,10 @@ struct PlayerScrubber: View {
 
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(.white.opacity(0.18))
+                    .fill(Theme.Panel.ink.opacity(0.18))
                     .frame(height: barHeight)
                 Capsule()
-                    .fill(.white.opacity(0.32))
+                    .fill(Theme.Panel.ink.opacity(0.32))
                     .frame(width: width * bufferedEnd, height: barHeight)
                 Capsule()
                     .fill(Theme.accent)
@@ -38,7 +38,7 @@ struct PlayerScrubber: View {
                 ForEach(Array(model.chapters.enumerated()), id: \.offset) { _, chapter in
                     if duration > 0, chapter.start > 0.5, chapter.start < duration - 0.5 {
                         Rectangle()
-                            .fill(Color(rgb: 0x0F0F12, opacity: 0.72))
+                            .fill(Theme.Panel.timeLabel)
                             .frame(width: 2, height: barHeight)
                             .offset(x: width * chapter.start / duration - 1)
                     }
@@ -46,9 +46,9 @@ struct PlayerScrubber: View {
 
                 if active {
                     Circle()
-                        .fill(Color(rgb: 0xF5F5F7))
+                        .fill(Theme.Panel.text)
                         .frame(width: knobSize, height: knobSize)
-                        .shadow(color: .black.opacity(0.42), radius: 3, y: 1)
+                        .shadow(color: Theme.Panel.shade.opacity(0.42), radius: 3, y: 1)
                         .offset(x: knobX)
                 }
 
@@ -82,7 +82,7 @@ struct PlayerScrubber: View {
                     dragFraction = nil
                     chrome.activity()
                 })
-            .animation(.easeOut(duration: 0.12), value: active)
+            .animation(Motion.hover, value: active)
         }
     }
 
@@ -100,14 +100,14 @@ private struct PlayerScrubBubble: View {
             Text(PlayerFormat.time(time)).monospacedDigit()
             if let chapter, !chapter.isEmpty {
                 Text(chapter)
-                    .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.72))
+                    .foregroundStyle(Theme.Panel.text.opacity(0.72))
                     .lineLimit(1)
             }
         }
-        .font(.system(size: 11, weight: .semibold))
-        .foregroundStyle(Color(rgb: 0xF5F5F7))
+        .font(.system(size: FontSize.caption, weight: .semibold))
+        .foregroundStyle(Theme.Panel.text)
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .frostedPanel(cornerRadius: 8)
+        .frostedPanel(cornerRadius: Theme.cornerRadius)
     }
 }

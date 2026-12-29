@@ -91,25 +91,66 @@ public enum Theme {
 
     public static let cornerRadius: CGFloat = 8
     public static let cardCornerRadius: CGFloat = 6
+
+    /// The player and its panels. Always dark, whatever the appearance of the app.
+    public enum Panel {
+        /// Titles and values. Weaker text is this at a lower opacity.
+        public static let text = Color(rgb: 0xF5F5F7)
+        /// Rows of a menu, their icons, and the choices in a row of buttons.
+        public static let rowText = Color(rgb: 0xF5F5F7, opacity: 0.90)
+        public static let rowIcon = Color(rgb: 0xF5F5F7, opacity: 0.80)
+        public static let choiceText = Color(rgb: 0xF5F5F7, opacity: 0.82)
+        /// On something filled with `text`.
+        public static let onText = Color(rgb: 0x111114)
+        /// Lines, fills and labels are this at some opacity.
+        public static let ink = Color.white
+        public static let label = Color.white.opacity(0.84)
+        public static let fill = Color.white.opacity(0.08)
+        public static let divider = Color.white.opacity(0.09)
+        /// Shadows and what darkens the picture behind controls.
+        public static let shade = Color.black
+        /// Behind the video.
+        public static let backdrop = Color.black
+        /// The panel itself, at the opacity its place needs.
+        public static let surface = Color(rgb: 0x111115)
+        public static let message = Color(rgb: 0x101016, opacity: 0.72)
+        public static let timeLabel = Color(rgb: 0x0F0F12, opacity: 0.72)
+        public static let badge = Color(rgb: 0x1C1C20)
+
+        // For AppKit views.
+        public static let textNS = NSColor(srgbRed: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF7 / 255, alpha: 1)
+        public static let route = NSColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 0.86)
+        public static let routeMonochrome = NSColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1.0)
+        public static let routeAzure = NSColor(red: 0.29, green: 0.61, blue: 1.0, alpha: 1.0)
+        public static let routeAmber = NSColor(red: 0.96, green: 0.73, blue: 0.26, alpha: 1.0)
+    }
+
+    /// What lies on a poster or still. The same in light and dark, because the picture is.
+    public enum Artwork {
+        public static let ink = Color.white
+        public static let shade = Color.black
+        public static let badge = Color(rgb: 0x0F101C)
+        public static let onBadge = Color(rgb: 0xF5F3EE)
+    }
 }
 
 /// Unified translucent obsidian frosted glass panel used by player chrome, popovers, and HUDs.
 public struct FrostedPanel: ViewModifier {
     public var cornerRadius: CGFloat
-    public init(cornerRadius: CGFloat = 16) { self.cornerRadius = cornerRadius }
+    public init(cornerRadius: CGFloat = Radius.panel) { self.cornerRadius = cornerRadius }
     public func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(Color(rgb: 0x111115, opacity: 0.70), in: shape)
+            .background(Theme.Panel.surface.opacity(0.70), in: shape)
             .background(.ultraThinMaterial, in: shape)
-            .overlay(shape.strokeBorder(.white.opacity(0.11), lineWidth: 1))
-            .shadow(color: .black.opacity(0.32), radius: 18, y: 8)
+            .overlay(shape.strokeBorder(Theme.Panel.ink.opacity(0.11), lineWidth: 1))
+            .shadow(color: Theme.Panel.shade.opacity(0.32), radius: 18, y: 8)
             .environment(\.colorScheme, .dark)
     }
 }
 
 public extension View {
-    func frostedPanel(cornerRadius: CGFloat = 16) -> some View {
+    func frostedPanel(cornerRadius: CGFloat = Radius.panel) -> some View {
         modifier(FrostedPanel(cornerRadius: cornerRadius))
     }
 }

@@ -39,7 +39,7 @@ private struct TogetherDelayed<Content: View>: View {
             .accessibilityHidden(!isDue)
             .task {
                 try? await Task.sleep(for: .milliseconds(500))
-                if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { isDue = true } }
+                if !Task.isCancelled { withAnimation(Motion.appear) { isDue = true } }
             }
     }
 }
@@ -56,11 +56,11 @@ struct TogetherLookupCard: View {
         VStack(spacing: 0) {
             switch lookup {
             case .searching:
-                Text("正在找这一集…").font(.system(size: 13, weight: .medium))
+                Text("正在找这一集…").font(.system(size: FontSize.text, weight: .medium))
             case .ask(let candidate):
                 heading("是这一集吗？")
                 title(candidate.title)
-                Text(candidate.source).font(.system(size: 11.5)).foregroundStyle(TogetherLook.ink.opacity(0.55))
+                Text(candidate.source).font(.system(size: FontSize.footnote)).foregroundStyle(TogetherLook.ink.opacity(0.55))
                     .lineLimit(1).padding(.top, 4)
                 HStack(spacing: 10) {
                     TogetherWideButton(title: "不是", isPrimary: false, action: reject)
@@ -77,14 +77,14 @@ struct TogetherLookupCard: View {
         .foregroundStyle(TogetherLook.ink)
         .padding(20)
         .frame(width: lookup == .searching ? nil : 320)
-        .togetherGlass(cornerRadius: 16)
+        .togetherGlass(cornerRadius: Radius.panel)
     }
 
-    private func heading(_ text: String) -> some View { Text(text).font(.system(size: 15, weight: .semibold)) }
+    private func heading(_ text: String) -> some View { Text(text).font(.system(size: FontSize.subtitle, weight: .semibold)) }
 
     private func title(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 13))
+            .font(.system(size: FontSize.text))
             .foregroundStyle(TogetherLook.ink.opacity(0.8))
             .multilineTextAlignment(.center)
             .lineLimit(3)

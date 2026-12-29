@@ -17,20 +17,20 @@ struct PlayerStateLayer: View {
         case .loading, .buffering:
             ProgressView()
                 .controlSize(.large)
-                .tint(.white)
+                .tint(Theme.Panel.ink)
                 .padding(18)
-                .background(.black.opacity(0.35), in: Circle())
+                .background(Theme.Panel.shade.opacity(0.35), in: Circle())
                 .allowsHitTesting(false)
                 .transition(.opacity)
         case .failed(let message):
             VStack(spacing: 12) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 30))
-                    .foregroundStyle(.yellow)
-                Text("无法播放").font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: FontSize.alert))
+                    .foregroundStyle(Theme.caution)
+                Text("无法播放").font(.system(size: FontSize.title, weight: .semibold))
                 Text(message)
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.75))
+                    .font(.system(size: FontSize.body))
+                    .foregroundStyle(Theme.Panel.ink.opacity(0.75))
                     .multilineTextAlignment(.center)
                     .textSelection(.enabled)
                     .frame(maxWidth: 420)
@@ -42,7 +42,7 @@ struct PlayerStateLayer: View {
                 .controlSize(.large)
                 .padding(.top, 4)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Theme.Panel.ink)
             .padding(24)
             .frostedPanel()
         default:
@@ -59,16 +59,16 @@ struct PlayerOSD: View {
         VStack {
             if let message = model.osdMessage {
                 Text(message)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(Color(rgb: 0xF5F5F7))
+                    .font(.system(size: FontSize.row, weight: .semibold))
+                    .foregroundStyle(Theme.Panel.text)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .background {
                         Capsule()
                             .fill(.ultraThinMaterial)
-                            .overlay(Capsule().fill(Color(rgb: 0x101016, opacity: 0.72)))
+                            .overlay(Capsule().fill(Theme.Panel.message))
                     }
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 1))
+                    .overlay(Capsule().strokeBorder(Theme.Panel.ink.opacity(0.12), lineWidth: 1))
                     .environment(\.colorScheme, .dark)
                     .transition(.opacity)
                     .id(message)
@@ -77,7 +77,7 @@ struct PlayerOSD: View {
         }
         .padding(.top, 58)
         .allowsHitTesting(false)
-        .animation(.easeInOut(duration: 0.18), value: model.osdMessage)
+        .animation(Motion.message, value: model.osdMessage)
         .task(id: model.osdMessage) {
             guard model.osdMessage != nil else { return }
             try? await Task.sleep(for: .seconds(1.3))
@@ -96,16 +96,16 @@ struct PlayerStatsHUD: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
                 Text("播放信息")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color(rgb: 0xF5F5F7))
+                    .font(.system(size: FontSize.body, weight: .semibold))
+                    .foregroundStyle(Theme.Panel.text)
                 Spacer(minLength: 4)
                 if let badge = formatBadge(v) {
                     Text(badge)
-                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.88))
+                        .font(.system(size: FontSize.tag, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.Panel.text.opacity(0.88))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(.white.opacity(0.10), in: Capsule())
+                        .background(Theme.Panel.ink.opacity(0.10), in: Capsule())
                 }
             }
 
@@ -134,7 +134,7 @@ struct PlayerStatsHUD: View {
         }
         .padding(14)
         .frame(width: 300, alignment: .leading)
-        .frostedPanel(cornerRadius: 14)
+        .frostedPanel(cornerRadius: Radius.medium)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(.top, 56)
         .padding(.leading, 16)
@@ -143,20 +143,20 @@ struct PlayerStatsHUD: View {
 
     private var hudDivider: some View {
         Rectangle()
-            .fill(.white.opacity(0.08))
+            .fill(Theme.Panel.fill)
             .frame(height: 1)
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.52))
+                .font(.system(size: FontSize.caption, weight: .medium))
+                .foregroundStyle(Theme.Panel.text.opacity(0.52))
                 .frame(width: 56, alignment: .leading)
             Spacer(minLength: 4)
             Text(value)
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.92))
+                .font(.system(size: FontSize.caption, weight: .medium).monospacedDigit())
+                .foregroundStyle(Theme.Panel.text.opacity(0.92))
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
@@ -301,7 +301,7 @@ struct PlayerScreenshotToast: View {
             }
             Spacer()
         }
-        .animation(.easeOut(duration: 0.18), value: chrome.screenshot?.id)
+        .animation(Motion.popUp, value: chrome.screenshot?.id)
     }
 }
 
@@ -323,7 +323,7 @@ private struct ScreenshotPreview: View {
             Image(nsImage: image)
                 .resizable().scaledToFit()
                 .frame(width: min(264, 208 * ratio), height: min(208, 264 / ratio))
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius))
                 .overlay(alignment: .topTrailing) {
                     Button {
                         guard chrome.screenshot?.id == item.id else { return }
@@ -331,15 +331,15 @@ private struct ScreenshotPreview: View {
                         chrome.dismissScreenshot()
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 10, weight: .semibold))
+                            .font(.system(size: FontSize.badge, weight: .semibold))
                             .frame(width: 22, height: 22)
-                            .background(.black.opacity(0.65), in: Circle())
+                            .background(Theme.Panel.shade.opacity(0.65), in: Circle())
                     }
                     .buttonStyle(.plain).padding(6).help("关闭截图")
                 }
                 .overlay(alignment: .bottomLeading) {
-                    Text(item.stamp.time).monospacedDigit().font(.system(size: 11, weight: .medium))
-                        .shadow(color: .black, radius: 3).padding(7).allowsHitTesting(false)
+                    Text(item.stamp.time).monospacedDigit().font(.system(size: FontSize.caption, weight: .medium))
+                        .shadow(color: Theme.Panel.shade, radius: 3).padding(7).allowsHitTesting(false)
                 }
 
             HStack(spacing: 2) {
@@ -361,13 +361,13 @@ private struct ScreenshotPreview: View {
                 .background(ShareAnchorView(session: sharing))
             }
             .disabled(busy)
-            .font(.system(size: 12, weight: .medium))
+            .font(.system(size: FontSize.body, weight: .medium))
             .frame(width: 264)
         }
         .padding(8)
-        .foregroundStyle(.white)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .shadow(color: .black.opacity(0.24), radius: 14, y: 5)
+        .foregroundStyle(Theme.Panel.ink)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Radius.medium))
+        .shadow(color: Theme.Panel.shade.opacity(0.24), radius: 14, y: 5)
         .onContinuousHover { _ in lastInteraction = .now }
         .onDisappear { sharing.close() }
         .task(id: copied) {
@@ -400,8 +400,8 @@ private struct ScreenshotPreview: View {
             chrome.editScreenshot(key)
         } label: {
             Text(title).padding(.horizontal, 7).frame(height: 25)
-                .foregroundStyle(selected ? Color.black : Color.white.opacity(0.85))
-                .background(selected ? Color.white : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .foregroundStyle(selected ? Theme.Panel.shade : Theme.Panel.ink.opacity(0.85))
+                .background(selected ? Theme.Panel.ink : .clear, in: RoundedRectangle(cornerRadius: Radius.extraSmall))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(!enabled).opacity(enabled ? 1 : 0.45)

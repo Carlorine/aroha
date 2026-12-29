@@ -20,11 +20,11 @@ public struct MiniPlayerBar: View {
                     MiniArtwork(item: model.request?.item, size: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(model.request?.title ?? "")
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: FontSize.text, weight: .semibold))
                             .foregroundStyle(Theme.onBackground)
                             .lineLimit(1)
                         Text(model.request?.subtitle ?? "")
-                            .font(.system(size: 11))
+                            .font(.system(size: FontSize.caption))
                             .foregroundStyle(Theme.secondaryText)
                             .lineLimit(1)
                     }
@@ -62,11 +62,11 @@ public struct MiniPlayerBar: View {
         .overlay {
             if case .failed(let message) = model.phase {
                 HStack(spacing: 8) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.caution)
                     Text(message).lineLimit(1)
                     Button("重试") { model.retry() }
                 }
-                .font(.system(size: 12))
+                .font(.system(size: FontSize.body))
                 .padding(.horizontal, 12).padding(.vertical, 6)
                 .background(.regularMaterial, in: Capsule())
             }
@@ -83,14 +83,14 @@ struct MiniNowPlayingSheet: View {
         HStack(alignment: .top, spacing: 28) {
             VStack(spacing: 16) {
                 MiniArtwork(item: model.request?.item, size: 300)
-                    .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
+                    .shadow(color: Theme.shadow.opacity(0.25), radius: 18, y: 8)
                 VStack(spacing: 4) {
                     Text(model.request?.title ?? "")
-                        .font(.system(size: 18, weight: .bold))
+                        .font(.system(size: FontSize.largeTitle, weight: .bold))
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                     Text(model.request?.subtitle ?? "")
-                        .font(.system(size: 13))
+                        .font(.system(size: FontSize.text))
                         .foregroundStyle(Theme.secondaryText)
                         .lineLimit(1)
                 }
@@ -101,7 +101,7 @@ struct MiniNowPlayingSheet: View {
             .frame(width: 300)
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text("播放队列").font(.system(size: 14, weight: .semibold))
+                    Text("播放队列").font(.system(size: FontSize.heading, weight: .semibold))
                     Spacer()
                     Button("完成") { dismiss() }.keyboardShortcut(.cancelAction)
                 }
@@ -126,7 +126,7 @@ struct MiniArtwork: View {
         }
         ArtworkImage(url, size: CGSize(width: size, height: size), symbol: "music.note")
             .frame(width: size, height: size)
-            .clipShape(RoundedRectangle(cornerRadius: size > 100 ? 12 : 6, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: size > 100 ? Radius.card : Radius.extraSmall, style: .continuous))
     }
 }
 
@@ -176,7 +176,7 @@ struct MiniTimeline: View {
             .controlSize(.mini)
             Text(PlayerFormat.time(model.duration)).frame(width: 38, alignment: .leading)
         }
-        .font(.system(size: 10.5).monospacedDigit())
+        .font(.system(size: FontSize.tag).monospacedDigit())
         .foregroundStyle(Theme.secondaryText)
     }
 }
@@ -221,19 +221,19 @@ struct MiniQueueList: View {
                                 MiniArtwork(item: item, size: 32)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(item.title)
-                                        .font(.system(size: 12.5, weight: current ? .semibold : .regular))
+                                        .font(.system(size: FontSize.control, weight: current ? .semibold : .regular))
                                         .foregroundStyle(current ? Theme.accent : Theme.onBackground)
                                         .lineLimit(1)
                                     Text(item.artists.first ?? item.albumArtist ?? item.album ?? "")
-                                        .font(.system(size: 11))
+                                        .font(.system(size: FontSize.caption))
                                         .foregroundStyle(Theme.secondaryText)
                                         .lineLimit(1)
                                 }
                                 Spacer(minLength: 0)
                                 if current {
-                                    Image(systemName: "speaker.wave.2.fill").font(.system(size: 10)).foregroundStyle(Theme.accent)
+                                    Image(systemName: "speaker.wave.2.fill").font(.system(size: FontSize.badge)).foregroundStyle(Theme.accent)
                                 } else if let runtime = item.runtime {
-                                    Text(PlayerFormat.time(runtime)).font(.system(size: 11).monospacedDigit()).foregroundStyle(Theme.tertiaryText)
+                                    Text(PlayerFormat.time(runtime)).font(.system(size: FontSize.caption).monospacedDigit()).foregroundStyle(Theme.tertiaryText)
                                 }
                             }
                             .contentShape(Rectangle())

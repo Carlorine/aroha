@@ -47,7 +47,7 @@ struct TogetherJoinContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("加入一起看？").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.onBackground)
+            Text("加入一起看？").font(.system(size: FontSize.subtitle, weight: .semibold)).foregroundStyle(Theme.onBackground)
             if let server { line("服务器：\(server)") }
             if leavesRoom { line("加入后会离开现在的房间。") }
             if needsName {
@@ -75,7 +75,7 @@ struct TogetherJoinContent: View {
 
     private func line(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 13))
+            .font(.system(size: FontSize.text))
             .foregroundStyle(Theme.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, 8)

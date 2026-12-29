@@ -18,17 +18,17 @@ struct QualityButton: View {
         let highlighted = open || state.compare
         Button { open.toggle() } label: {
             PlayerGlyph(.picture)
-                .foregroundStyle(highlighted ? Theme.accent : .white.opacity(hovering ? 1 : 0.88))
+                .foregroundStyle(highlighted ? Theme.accent : Theme.Panel.ink.opacity(hovering ? 1 : 0.88))
                 .frame(width: 28, height: 28)
                 .background(
-                    highlighted ? Theme.accentSoft : (hovering ? Color.white.opacity(0.10) : .clear),
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    highlighted ? Theme.accentSoft : (hovering ? Theme.Panel.ink.opacity(0.10) : .clear),
+                    in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                         .strokeBorder(highlighted ? Theme.accentBorder : .clear, lineWidth: 1)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -37,7 +37,7 @@ struct QualityButton: View {
         .accessibilityIdentifier("aroha.quality")
         .popover(isPresented: $open, arrowEdge: .top) {
             QualityPopover(state: state)
-                .frostedPanel(cornerRadius: 16)
+                .frostedPanel(cornerRadius: Radius.panel)
                 .onChange(of: state.debugHud) { open = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("aroha.player.dismissIdlePopovers"))) { _ in
@@ -53,7 +53,7 @@ private struct QualityCardButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            .animation(Motion.press, value: configuration.isPressed)
     }
 }
 
@@ -64,7 +64,7 @@ struct QualityPopover: View {
     @Namespace private var clarityNS
     @Namespace private var interpNS
 
-    private static let glide = Animation.spring(response: 0.24, dampingFraction: 0.85)
+    private static let glide = Motion.selection
 
     private var isAbove1080pOrHDR: Bool { state.source.map { $0.isAbove1080p || $0.hdr } ?? false }
     private var interpDisabled: Bool { isAbove1080pOrHDR || state.isPreInterpolated }
@@ -101,20 +101,20 @@ struct QualityPopover: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Text("画面")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: FontSize.row, weight: .semibold))
                 Spacer(minLength: 6)
                 if state.hasShowOverride {
                     Button("恢复全局") { state.resetShowOverride() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.58))
+                        .font(.system(size: FontSize.caption))
+                        .foregroundStyle(Theme.Panel.ink.opacity(0.58))
                 }
                 Text(statusTag)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.84))
+                    .font(.system(size: FontSize.caption, weight: .medium))
+                    .foregroundStyle(Theme.Panel.label)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .background(Color.white.opacity(0.10), in: Capsule())
+                    .background(Theme.Panel.ink.opacity(0.10), in: Capsule())
                     .help(state.liveExplanation)
                 Button {
                     if let url = URL(string: "https://github.com/asashiki/aroha-anime-engine") {
@@ -122,8 +122,8 @@ struct QualityPopover: View {
                     }
                 } label: {
                     Image(systemName: "questionmark.circle")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.62))
+                        .font(.system(size: FontSize.text, weight: .medium))
+                        .foregroundStyle(Theme.Panel.ink.opacity(0.62))
                         .frame(width: 22, height: 22)
                         .contentShape(Rectangle())
                 }
@@ -142,8 +142,8 @@ struct QualityPopover: View {
                                 filterPage = max(0, filterPage - 1)
                             }
                             Text("\(min(filterPage, filterPageCount - 1) + 1)/\(filterPageCount)")
-                                .font(.system(size: 10.5).monospacedDigit())
-                                .foregroundStyle(.white.opacity(0.5))
+                                .font(.system(size: FontSize.tag).monospacedDigit())
+                                .foregroundStyle(Theme.Panel.ink.opacity(0.5))
                             pagerButton("chevron.right", disabled: filterPage >= filterPageCount - 1) {
                                 filterPage = min(filterPageCount - 1, filterPage + 1)
                             }
@@ -172,8 +172,8 @@ struct QualityPopover: View {
                     sectionTitle("清晰度")
                     Spacer()
                     Text(state.tierLabel)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.56))
+                        .font(.system(size: FontSize.caption))
+                        .foregroundStyle(Theme.Panel.ink.opacity(0.56))
                         .lineLimit(1)
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
@@ -205,8 +205,8 @@ struct QualityPopover: View {
                     sectionTitle("流畅度")
                     Spacer()
                     Text(interpStatusText)
-                        .font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(.white.opacity(0.56))
+                        .font(.system(size: FontSize.caption).monospacedDigit())
+                        .foregroundStyle(Theme.Panel.ink.opacity(0.56))
                 }
                 HStack(spacing: 3) {
                     interpSegment(0, title: "关闭", help: "原生帧率直通", disabled: state.isPreInterpolated)
@@ -214,28 +214,28 @@ struct QualityPopover: View {
                     interpSegment(2, title: "跟随屏幕", help: "依当前倍速、刷新率与播放负载调整补帧", disabled: interpDisabled)
                 }
                 .padding(3)
-                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.08), lineWidth: 0.75))
+                .background(Theme.Panel.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous).strokeBorder(Theme.Panel.fill, lineWidth: 0.75))
                 .animation(Self.glide, value: state.interpMode)
                 .animation(Self.glide, value: state.interpolation)
                 .animation(Self.glide, value: state.compare)
             }
 
-            Rectangle().fill(Color.white.opacity(0.09)).frame(height: 1)
+            Rectangle().fill(Theme.Panel.divider).frame(height: 1)
 
             HStack {
                 Toggle("原画对比 (C)", isOn: $state.compare)
                     .toggleStyle(.checkbox)
                     .tint(Theme.accent)
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                 Spacer()
                 Toggle("调试 HUD", isOn: $state.debugHud)
                     .toggleStyle(.checkbox)
                     .tint(Theme.accent)
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.Panel.ink)
         .tint(Theme.accent)
         .padding(14)
         .frame(width: 340)
@@ -245,16 +245,16 @@ struct QualityPopover: View {
     }
 
     private func sectionTitle(_ text: String) -> some View {
-        Text(text).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.62))
+        Text(text).font(.system(size: FontSize.footnote, weight: .medium)).foregroundStyle(Theme.Panel.ink.opacity(0.62))
     }
 
     private func pagerButton(_ symbol: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(disabled ? 0.25 : 0.78))
+                .font(.system(size: FontSize.badge, weight: .semibold))
+                .foregroundStyle(Theme.Panel.ink.opacity(disabled ? 0.25 : 0.78))
                 .frame(width: 20, height: 20)
-                .background(Color.white.opacity(disabled ? 0.03 : 0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .background(Theme.Panel.ink.opacity(disabled ? 0.03 : 0.08), in: RoundedRectangle(cornerRadius: Radius.key, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -264,25 +264,25 @@ struct QualityPopover: View {
     private func compactPill(title: String, selected: Bool, matchId: String, namespace: Namespace.ID, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: selected ? .semibold : .medium))
-                .foregroundStyle(selected ? Theme.accent : .white.opacity(0.84))
+                .font(.system(size: FontSize.body, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? Theme.accent : Theme.Panel.label)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .background {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(Color.white.opacity(0.05))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.09), lineWidth: 0.75))
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                        .fill(Theme.Panel.ink.opacity(0.05))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                            .strokeBorder(Theme.Panel.ink.opacity(0.09), lineWidth: 0.75))
                     if selected {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                             .fill(Theme.accentSoft)
-                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                                 .strokeBorder(Theme.accentBorder, lineWidth: 1))
                             .matchedGeometryEffect(id: matchId, in: namespace)
                     }
                 }
-                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
         }
         .buttonStyle(QualityCardButtonStyle())
     }
@@ -297,16 +297,16 @@ struct QualityPopover: View {
             }
         } label: {
             Text(title)
-                .font(.system(size: 12, weight: active ? .semibold : .medium))
-                .foregroundStyle(active ? Theme.accent : .white.opacity(disabled ? 0.32 : 0.78))
+                .font(.system(size: FontSize.body, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? Theme.accent : Theme.Panel.ink.opacity(disabled ? 0.32 : 0.78))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
                 .frame(height: 26)
                 .background {
                     if active {
-                        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                        RoundedRectangle(cornerRadius: Radius.choice, style: .continuous)
                             .fill(Theme.accentSoft)
-                            .overlay(RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                            .overlay(RoundedRectangle(cornerRadius: Radius.choice, style: .continuous)
                                 .strokeBorder(Theme.accentBorder, lineWidth: 1))
                             .matchedGeometryEffect(id: "interpActive", in: interpNS)
                     }
@@ -331,15 +331,15 @@ struct QualityCompareOverlay: View {
             VStack {
                 HStack(spacing: 7) {
                     Image(systemName: "rectangle.split.2x1")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: FontSize.footnote, weight: .medium))
                         .foregroundStyle(Theme.accent)
                     Text("原画对比中 · 按 C 恢复")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .font(.system(size: FontSize.body, weight: .semibold))
+                        .foregroundStyle(Theme.Panel.ink)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
-                .frostedPanel(cornerRadius: 999)
+                .frostedPanel(cornerRadius: Radius.pill)
                 .padding(.top, 60)
                 Spacer()
             }
@@ -454,15 +454,15 @@ struct QualityHud: View {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 8) {
                     Text("画面引擎")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color(rgb: 0xF5F5F7))
+                        .font(.system(size: FontSize.body, weight: .semibold))
+                        .foregroundStyle(Theme.Panel.text)
                     Spacer(minLength: 4)
                     Text(statusBadge)
-                        .font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.88))
+                        .font(.system(size: FontSize.tag, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Theme.Panel.text.opacity(0.88))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(.white.opacity(0.10), in: Capsule())
+                        .background(Theme.Panel.ink.opacity(0.10), in: Capsule())
                 }
 
                 hudDivider
@@ -485,7 +485,7 @@ struct QualityHud: View {
                         let fraction = min(max(state.predictedLoad, 0), 1)
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(.white.opacity(0.12))
+                                .fill(Theme.Panel.ink.opacity(0.12))
                             if fraction > 0.001 {
                                 Capsule()
                                     .fill(Theme.accent)
@@ -509,7 +509,7 @@ struct QualityHud: View {
             }
             .padding(14)
             .frame(width: 276, alignment: .leading)
-            .frostedPanel(cornerRadius: 14)
+            .frostedPanel(cornerRadius: Radius.medium)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .padding(.top, 56)
             .padding(.trailing, 16)
@@ -521,20 +521,20 @@ struct QualityHud: View {
 
     private var hudDivider: some View {
         Rectangle()
-            .fill(.white.opacity(0.08))
+            .fill(Theme.Panel.fill)
             .frame(height: 1)
     }
 
     private func metric(_ title: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.52))
+                .font(.system(size: FontSize.caption, weight: .medium))
+                .foregroundStyle(Theme.Panel.text.opacity(0.52))
                 .frame(width: 56, alignment: .leading)
             Spacer(minLength: 4)
             Text(value)
-                .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.92))
+                .font(.system(size: FontSize.caption, weight: .medium).monospacedDigit())
+                .foregroundStyle(Theme.Panel.text.opacity(0.92))
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
@@ -577,7 +577,7 @@ struct QualityConfigView: View {
             VideoConfigCard(title: "画面增强与补帧", note: "1080p 片源自动匹配修复配方并开启 2× 48fps 低功耗补帧；4K / HDR 自动原画直通。") {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("默认画面配方").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondaryText)
+                        Text("默认画面配方").font(.system(size: FontSize.body, weight: .medium)).foregroundStyle(Theme.secondaryText)
                         Picker("", selection: Binding(get: { QualityState.globalTier }, set: { setGlobal("tier", $0) })) {
                             Text("自动（推荐）").tag("auto")
                             ForEach(QualityRecipes.all, id: \.id) { Text($0.label).tag($0.id) }
@@ -586,7 +586,7 @@ struct QualityConfigView: View {
                         .labelsHidden()
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("VideoToolbox 补帧").font(.system(size: 12, weight: .medium)).foregroundStyle(Theme.secondaryText)
+                        Text("VideoToolbox 补帧").font(.system(size: FontSize.body, weight: .medium)).foregroundStyle(Theme.secondaryText)
                         Picker("", selection: Binding(
                             get: { !QualityState.globalInterp ? 0 : QualityState.globalToDisplay ? 2 : 1 },
                             set: { mode in
@@ -607,13 +607,13 @@ struct QualityConfigView: View {
                             QualityPlugin.live?.state.debugHud = on
                         }))
                         .tint(Theme.accent)
-                        .font(.system(size: 12.5))
+                        .font(.system(size: FontSize.control))
                     let remembered = QualityState.rememberedShowCount
                     if remembered > 0 {
                         ArohaHairline()
                         HStack {
                             Text("已为 \(remembered) 部番单独记住配方与补帧")
-                                .font(.system(size: 12.5)).foregroundStyle(Theme.secondaryText)
+                                .font(.system(size: FontSize.control)).foregroundStyle(Theme.secondaryText)
                             Spacer()
                             Button("全部恢复默认") { QualityState.forgetAllShows() }.controlSize(.small)
                         }
@@ -639,14 +639,14 @@ struct VideoConfigCard<Extra: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.onBackground)
-            Text(note).font(.system(size: 12)).lineSpacing(2.5).foregroundStyle(Theme.secondaryText)
+            Text(title).font(.system(size: FontSize.row, weight: .semibold)).foregroundStyle(Theme.onBackground)
+            Text(note).font(.system(size: FontSize.body)).lineSpacing(2.5).foregroundStyle(Theme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             extra()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
     }
 }

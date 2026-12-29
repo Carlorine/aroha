@@ -15,17 +15,17 @@ struct DanmakuButton: View {
             dm.panelOpen.toggle()
         } label: {
             PlayerGlyph(.danmaku)
-                .foregroundStyle(highlighted ? Theme.accent : .white.opacity(hovering ? 0.9 : 0.6))
+                .foregroundStyle(highlighted ? Theme.accent : Theme.Panel.ink.opacity(hovering ? 0.9 : 0.6))
                 .frame(width: 28, height: 28)
                 .background(
-                    dm.panelOpen ? Theme.accentSoft : (hovering ? Color.white.opacity(0.10) : .clear),
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    dm.panelOpen ? Theme.accentSoft : (hovering ? Theme.Panel.ink.opacity(0.10) : .clear),
+                    in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                         .strokeBorder(dm.panelOpen ? Theme.accentBorder : .clear, lineWidth: 1)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -34,7 +34,7 @@ struct DanmakuButton: View {
         .accessibilityIdentifier("aroha.danmaku")
         .popover(isPresented: $dm.panelOpen, arrowEdge: .top) {
             DanmakuPanel()
-                .frostedPanel(cornerRadius: 16)
+                .frostedPanel(cornerRadius: Radius.panel)
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("aroha.player.dismissIdlePopovers"))) { _ in
             dm.panelOpen = false
@@ -57,8 +57,8 @@ struct DanmakuPanel: View {
                     .toggleStyle(.switch)
                     .tint(Theme.accent)
                     .controlSize(.small)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: FontSize.row, weight: .semibold))
+                    .foregroundStyle(Theme.Panel.ink)
                     .fixedSize()
                 Spacer(minLength: 8)
                 HStack(spacing: 2) {
@@ -67,15 +67,15 @@ struct DanmakuPanel: View {
                     tabPill("列表", index: 2)
                 }
                 .padding(2)
-                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: tab)
+                .background(Theme.Panel.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                .animation(Motion.selection, value: tab)
             }
             Text(dm.statusLine)
-                .font(.system(size: 11.5))
-                .foregroundStyle(.white.opacity(0.62))
+                .font(.system(size: FontSize.footnote))
+                .foregroundStyle(Theme.Panel.ink.opacity(0.62))
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Rectangle().fill(Color.white.opacity(0.09)).frame(height: 1)
+            Rectangle().fill(Theme.Panel.divider).frame(height: 1)
             switch tab {
             case 0: settings
             case 1: search.frame(height: 296)
@@ -84,7 +84,7 @@ struct DanmakuPanel: View {
         }
         .padding(16)
         .frame(width: 388, alignment: .topLeading)
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.Panel.ink)
         .tint(Theme.accent)
         .onAppear { if dm.hasProblem { tab = 1 } }
     }
@@ -92,17 +92,17 @@ struct DanmakuPanel: View {
     private func tabPill(_ title: String, index: Int) -> some View {
         let active = tab == index
         return Button {
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) { tab = index }
+            withAnimation(Motion.selection) { tab = index }
         } label: {
             Text(title)
-                .font(.system(size: 11.5, weight: active ? .semibold : .medium))
-                .foregroundStyle(active ? .white : .white.opacity(0.6))
+                .font(.system(size: FontSize.footnote, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? Theme.Panel.ink : Theme.Panel.ink.opacity(0.6))
                 .padding(.horizontal, 11)
                 .frame(height: 23)
                 .background {
                     if active {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(Color.white.opacity(0.16))
+                        RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous)
+                            .fill(Theme.Panel.ink.opacity(0.16))
                             .matchedGeometryEffect(id: "dmTab", in: tabNS)
                     }
                 }
@@ -122,28 +122,28 @@ struct DanmakuPanel: View {
 
             HStack(spacing: 8) {
                 Text("时间偏移")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.84))
+                    .font(.system(size: FontSize.body))
+                    .foregroundStyle(Theme.Panel.label)
                     .frame(width: 58, alignment: .leading)
                 Stepper(value: $dm.offset, in: -60...60, step: 0.5) {
                     Text(String(format: "%+.1f 秒", dm.offset))
-                        .font(.system(size: 12).monospacedDigit())
+                        .font(.system(size: FontSize.body).monospacedDigit())
                         .fixedSize()
                 }
                 Spacer()
                 Button("重置") { dm.offset = 0 }
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: FontSize.footnote, weight: .medium))
                     .buttonStyle(.plain)
-                    .foregroundStyle(dm.offset == 0 ? .white.opacity(0.32) : Theme.accent)
+                    .foregroundStyle(dm.offset == 0 ? Theme.Panel.ink.opacity(0.32) : Theme.accent)
                     .disabled(dm.offset == 0)
             }
 
-            Rectangle().fill(Color.white.opacity(0.09)).frame(height: 1)
+            Rectangle().fill(Theme.Panel.divider).frame(height: 1)
 
             HStack(alignment: .center, spacing: 8) {
                 Text("过滤")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.84))
+                    .font(.system(size: FontSize.body))
+                    .foregroundStyle(Theme.Panel.label)
                     .frame(width: 58, alignment: .leading)
                 HStack(spacing: 12) {
                     Toggle("顶部", isOn: $dm.hideTop)
@@ -152,14 +152,14 @@ struct DanmakuPanel: View {
                 }
                 .toggleStyle(.checkbox)
                 .tint(Theme.accent)
-                .font(.system(size: 12))
+                .font(.system(size: FontSize.body))
                 .fixedSize()
                 Spacer(minLength: 0)
             }
             HStack(alignment: .center, spacing: 8) {
                 Text("选项")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.84))
+                    .font(.system(size: FontSize.body))
+                    .foregroundStyle(Theme.Panel.label)
                     .frame(width: 58, alignment: .leading)
                 HStack(spacing: 12) {
                     Toggle("避让字幕", isOn: $dm.avoidSubtitles)
@@ -167,7 +167,7 @@ struct DanmakuPanel: View {
                 }
                 .toggleStyle(.checkbox)
                 .tint(Theme.accent)
-                .font(.system(size: 12))
+                .font(.system(size: FontSize.body))
                 .fixedSize()
                 Spacer(minLength: 0)
             }
@@ -178,14 +178,14 @@ struct DanmakuPanel: View {
                         format: @escaping (Double) -> String) -> some View {
         HStack(spacing: 10) {
             Text(title)
-                .font(.system(size: 12))
-                .foregroundStyle(.white.opacity(0.84))
+                .font(.system(size: FontSize.body))
+                .foregroundStyle(Theme.Panel.label)
                 .frame(width: 58, alignment: .leading)
             ArohaSlider(value: value, in: range, step: step)
             Text(format(value.wrappedValue))
-                .font(.system(size: 11.5).monospacedDigit())
+                .font(.system(size: FontSize.footnote).monospacedDigit())
                 .frame(width: 56, alignment: .trailing)
-                .foregroundStyle(.white.opacity(0.68))
+                .foregroundStyle(Theme.Panel.ink.opacity(0.68))
         }
     }
 
@@ -194,22 +194,22 @@ struct DanmakuPanel: View {
             HStack(spacing: 8) {
                 TextField("输入番名搜索…", text: $dm.searchText)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12.5))
+                    .font(.system(size: FontSize.control))
                     .padding(.horizontal, 10)
                     .frame(height: 28)
-                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Color.white.opacity(0.12)))
+                    .background(Theme.Panel.fill, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).strokeBorder(Theme.Panel.ink.opacity(0.12)))
                     .onSubmit { dm.runSearch() }
                     .accessibilityIdentifier("aroha.danmaku.search")
                 Button {
                     dm.runSearch()
                 } label: {
                     Text("搜索")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: FontSize.body, weight: .semibold))
                         .foregroundStyle(Theme.onAccent)
                         .padding(.horizontal, 12)
                         .frame(height: 28)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.defaultAction)
@@ -217,7 +217,7 @@ struct DanmakuPanel: View {
                 .disabled(dm.searching)
             }
             if dm.searching { ProgressView().controlSize(.small) }
-            if let e = dm.searchError { Text(e).font(.system(size: 12)).foregroundStyle(.orange) }
+            if let e = dm.searchError { Text(e).font(.system(size: FontSize.body)).foregroundStyle(Theme.warning) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
                     ForEach(dm.results) { anime in
@@ -228,12 +228,12 @@ struct DanmakuPanel: View {
                                         dm.choose(anime: anime, episode: ep)
                                     } label: {
                                         Text(ep.title)
-                                            .font(.system(size: 12))
-                                            .foregroundStyle(.white.opacity(0.85))
+                                            .font(.system(size: FontSize.body))
+                                            .foregroundStyle(Theme.Panel.ink.opacity(0.85))
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                             .padding(.horizontal, 8)
                                             .padding(.vertical, 5)
-                                            .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                                            .background(Theme.Panel.ink.opacity(0.04), in: RoundedRectangle(cornerRadius: Radius.extraSmall))
                                             .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
@@ -242,13 +242,13 @@ struct DanmakuPanel: View {
                             .padding(.top, 4)
                         } label: {
                             Text(anime.title.replacingOccurrences(of: "from dandan", with: "").trimmingCharacters(in: .whitespaces))
-                                .font(.system(size: 12.5, weight: .medium))
-                                .foregroundStyle(.white)
+                                .font(.system(size: FontSize.control, weight: .medium))
+                                .foregroundStyle(Theme.Panel.ink)
                                 .lineLimit(1)
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 6)
-                        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .background(Theme.Panel.ink.opacity(0.05), in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
                     }
                 }
             }
@@ -265,12 +265,12 @@ struct DanmakuPanel: View {
                         } label: {
                             HStack(alignment: .firstTextBaseline, spacing: 8) {
                                 Text(String(format: "%02d:%02d", Int(c.time) / 60, Int(c.time) % 60))
-                                    .font(.system(size: 11.5).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.5))
+                                    .font(.system(size: FontSize.footnote).monospacedDigit())
+                                    .foregroundStyle(Theme.Panel.ink.opacity(0.5))
                                     .frame(width: 42, alignment: .leading)
                                 Text(c.text)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.white.opacity(0.9))
+                                    .font(.system(size: FontSize.body))
+                                    .foregroundStyle(Theme.Panel.ink.opacity(0.9))
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
                             }
@@ -303,17 +303,17 @@ struct DanmakuHUD: View {
             }
             if dm.inlinePanel {
                 DanmakuPanel()
-                    .frostedPanel(cornerRadius: 16)
+                    .frostedPanel(cornerRadius: Radius.panel)
                     .overlay(alignment: .topTrailing) {
                         Button { dm.inlinePanel = false } label: {
                             Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 18))
-                                .foregroundStyle(.white.opacity(0.6))
+                                .font(.system(size: FontSize.largeTitle))
+                                .foregroundStyle(Theme.Panel.ink.opacity(0.6))
                         }
                         .buttonStyle(.plain)
                         .padding(10)
                     }
-                    .shadow(color: .black.opacity(0.45), radius: 24, y: 10)
+                    .shadow(color: Theme.Panel.shade.opacity(0.45), radius: 24, y: 10)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("aroha.player.dismissIdlePopovers"))) { _ in
@@ -328,35 +328,35 @@ struct DanmakuHUD: View {
             Image(systemName: "text.bubble").font(.title3)
             VStack(alignment: .leading, spacing: 2) {
                 Text({ if case .failed = dm.status { return "弹幕加载失败" }; return "未自动匹配到弹幕" }())
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: FontSize.text, weight: .semibold))
                 Text({ if case .notMatched(let q) = dm.status { return "「\(q)」" }; return dm.statusLine }())
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.72)).lineLimit(1)
+                    .font(.system(size: FontSize.body)).foregroundStyle(Theme.Panel.ink.opacity(0.72)).lineLimit(1)
             }
             Button {
                 dm.bannerShown = false
                 dm.inlinePanel = true
             } label: {
                 Text("手动搜索")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: FontSize.body, weight: .semibold))
                     .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 11)
                     .frame(height: 26)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
             }
             .buttonStyle(.plain)
             Button {
                 dm.bannerShown = false
             } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .medium))
+                Image(systemName: "xmark").font(.system(size: FontSize.body, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(0.7))
+            .foregroundStyle(Theme.Panel.ink.opacity(0.7))
             .help("关闭")
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.Panel.ink)
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .frostedPanel(cornerRadius: 14)
+        .frostedPanel(cornerRadius: Radius.medium)
         .accessibilityIdentifier("aroha.danmaku.banner")
         .task {
             try? await Task.sleep(for: .seconds(12))
@@ -381,7 +381,7 @@ struct DanmakuConfigView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("默认过滤")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: FontSize.body, weight: .medium))
                     .foregroundStyle(Theme.tertiaryText)
                     .padding(.leading, 4)
                 ArohaListBox {
@@ -395,16 +395,16 @@ struct DanmakuConfigView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("外观")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: FontSize.body, weight: .medium))
                     .foregroundStyle(Theme.tertiaryText)
                     .padding(.leading, 4)
                 ArohaListBox {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("弹幕不透明度").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground)
+                            Text("弹幕不透明度").font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground)
                             Spacer()
                             Text("\(Int((dm.opacity * 100).rounded()))%")
-                                .font(.system(size: 12.5).monospacedDigit())
+                                .font(.system(size: FontSize.control).monospacedDigit())
                                 .foregroundStyle(Theme.secondaryText)
                         }
                         ArohaSlider(value: $dm.opacity, in: 0.2...1.0, step: 0.05)
@@ -413,7 +413,7 @@ struct DanmakuConfigView: View {
                     .padding(.vertical, 10)
                     ArohaHairline()
                     HStack {
-                        Text("显示区域").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground)
+                        Text("显示区域").font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground)
                         Spacer()
                         Picker("", selection: $dm.area) {
                             Text("顶部 1/4").tag(0.25)
@@ -431,12 +431,12 @@ struct DanmakuConfigView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("弹幕来源")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: FontSize.body, weight: .medium))
                     .foregroundStyle(Theme.tertiaryText)
                     .padding(.leading, 4)
                 ArohaListBox {
                     Text(sourceLine)
-                        .font(.system(size: 12))
+                        .font(.system(size: FontSize.body))
                         .foregroundStyle(Theme.secondaryText)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -449,7 +449,7 @@ struct DanmakuConfigView: View {
 
     private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
         HStack {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground)
+            Text(title).font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground)
             Spacer()
             Toggle("", isOn: isOn)
                 .toggleStyle(.switch)

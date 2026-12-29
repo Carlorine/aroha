@@ -134,13 +134,13 @@ struct EpisodesSection: View {
                             let selected = season.ref.itemId == model.seasonId
                             let isHovered = hoveredSeason == season.id
                             Button {
-                                withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                                withAnimation(Motion.focus) {
                                     model.selectSeason(season.ref.itemId)
                                 }
                             } label: {
                                 VStack(spacing: 6) {
                                     Text(season.title)
-                                        .font(.system(size: 14, weight: selected ? .semibold : .medium))
+                                        .font(.system(size: FontSize.heading, weight: selected ? .semibold : .medium))
                                         .foregroundStyle(selected ? Theme.onBackground : (isHovered ? Theme.secondaryText : Theme.tertiaryText))
                                     ZStack {
                                         Capsule().fill(Color.clear).frame(height: 2.5)
@@ -178,34 +178,34 @@ struct EpisodesSection: View {
 
             if !model.episodes.isEmpty {
                 Text("\(model.episodes.count) 集")
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
+                    .font(.system(size: FontSize.body, weight: .medium).monospacedDigit())
                     .foregroundStyle(Theme.tertiaryText)
                     .fixedSize()
 
                 // Order toggle (正序 / 倒序)
                 Button {
-                    withAnimation(.snappy(duration: 0.2)) {
+                    withAnimation(Motion.reorder) {
                         reversedOrder.toggle()
                     }
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.up.arrow.down")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: FontSize.tag, weight: .semibold))
                         Text(reversedOrder ? "倒序" : "正序")
-                            .font(.system(size: 11.5, weight: .medium))
+                            .font(.system(size: FontSize.footnote, weight: .medium))
                     }
                     .foregroundStyle(reversedOrder ? Theme.accent : Theme.secondaryText)
                     .padding(.horizontal, 9)
                     .frame(height: 26)
                     .background(
                         reversedOrder ? Theme.accentSoft : Theme.surface,
-                        in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                             .strokeBorder(reversedOrder ? Theme.accentBorder : Theme.outline, lineWidth: 1)
                     )
-                    .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .help(reversedOrder ? "当前倒序，点击切换为正序" : "当前正序，点击切换为倒序")
@@ -216,8 +216,8 @@ struct EpisodesSection: View {
                     modeButton(.compact, title: "选集", symbol: "square.grid.3x3")
                 }
                 .padding(2)
-                .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+                .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
             }
         }
     }
@@ -226,31 +226,31 @@ struct EpisodesSection: View {
         let active = viewMode == mode
         return Button {
             userPickedMode = true
-            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+            withAnimation(Motion.choice) {
                 viewMode = mode
             }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: symbol)
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: FontSize.tag, weight: .medium))
                 Text(title)
-                    .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                    .font(.system(size: FontSize.footnote, weight: active ? .semibold : .medium))
             }
             .foregroundStyle(active ? Theme.accent : Theme.tertiaryText)
             .padding(.horizontal, 8)
             .frame(height: 22)
             .background {
                 if active {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous)
                         .fill(Theme.accentSoft)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous)
                                 .strokeBorder(Theme.accentBorder, lineWidth: 0.75)
                         )
                         .matchedGeometryEffect(id: "episodeModePill", in: episodeModeNS)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
         }
         .buttonStyle(.plain)
     }
@@ -265,12 +265,12 @@ struct EpisodesSection: View {
                         let selected = chunk.index == selectedChunk
                         let hovered = hoveredChunk == chunk.index
                         Button {
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                            withAnimation(Motion.choice) {
                                 selectedChunk = chunk.index
                             }
                         } label: {
                             Text(chunk.label)
-                                .font(.system(size: 12, weight: selected ? .semibold : .medium).monospacedDigit())
+                                .font(.system(size: FontSize.body, weight: selected ? .semibold : .medium).monospacedDigit())
                                 .foregroundStyle(selected ? Theme.accent : (hovered ? Theme.onBackground : Theme.secondaryText))
                                 .padding(.horizontal, 11)
                                 .frame(height: 26)
@@ -298,7 +298,7 @@ struct EpisodesSection: View {
                 .padding(.vertical, 1)
             }
             .onChange(of: selectedChunk) { _, target in
-                withAnimation(.easeOut(duration: 0.2)) {
+                withAnimation(Motion.appear) {
                     proxy.scrollTo(target, anchor: .center)
                 }
             }
@@ -386,7 +386,7 @@ private struct EpisodeNumberTile: View {
         Button(action: play) {
             ZStack(alignment: .bottom) {
                 Text("\(num)")
-                    .font(.system(size: 13.5, weight: highlighted || hovered ? .semibold : .medium).monospacedDigit())
+                    .font(.system(size: FontSize.row, weight: highlighted || hovered ? .semibold : .medium).monospacedDigit())
                     .foregroundStyle(
                         highlighted || hovered
                             ? Theme.accent
@@ -408,11 +408,11 @@ private struct EpisodeNumberTile: View {
                 highlighted
                     ? Theme.accentSoft
                     : (hovered ? Theme.surfaceHover : (played ? Theme.surfaceLow : Theme.surface)),
-                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                     .strokeBorder(
                         isCurrent
                             ? Theme.accent
@@ -420,10 +420,10 @@ private struct EpisodeNumberTile: View {
                         lineWidth: isCurrent ? 1.25 : 1
                     )
             )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
-        .animation(.easeOut(duration: 0.12), value: hovered)
+        .animation(Motion.hover, value: hovered)
         .help(tooltip(num: num))
     }
 
@@ -475,15 +475,15 @@ private struct EpisodeCard: View {
                     }
 
                     if hovered {
-                        Color.black.opacity(0.26)
+                        Theme.Artwork.shade.opacity(0.26)
                         ZStack {
                             Circle()
-                                .fill(Color(rgb: 0x0F101C, opacity: 0.68))
+                                .fill(Theme.Artwork.badge.opacity(0.68))
                                 .frame(width: 42, height: 42)
-                                .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                                .overlay(Circle().strokeBorder(Theme.Artwork.ink.opacity(0.18), lineWidth: 1))
                             Image(systemName: "play.fill")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Color(rgb: 0xF5F3EE))
+                                .font(.system(size: FontSize.title, weight: .semibold))
+                                .foregroundStyle(Theme.Artwork.onBadge)
                                 .offset(x: 1.5)
                         }
                         .transition(.opacity.combined(with: .scale(scale: 0.92)))
@@ -493,10 +493,10 @@ private struct EpisodeCard: View {
                 .overlay(alignment: .topTrailing) {
                     if watchedBadges, episode.user.played {
                         Image(systemName: "checkmark")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(Color(rgb: 0xF5F3EE).opacity(0.82))
+                            .font(.system(size: FontSize.mini, weight: .bold))
+                            .foregroundStyle(Theme.Artwork.onBadge.opacity(0.82))
                             .frame(width: 19, height: 19)
-                            .background(Color(rgb: 0x0F101C, opacity: 0.56), in: Circle())
+                            .background(Theme.Artwork.badge.opacity(0.56), in: Circle())
                             .padding(7)
                     }
                 }
@@ -512,13 +512,13 @@ private struct EpisodeCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(episode.numberedName)
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(.system(size: FontSize.row, weight: .semibold))
                             .foregroundStyle(hovered ? Theme.accent : Theme.onBackground)
                             .lineLimit(1)
                         Spacer(minLength: 4)
                         if let runtime = runtimeText {
                             Text(runtime)
-                                .font(.system(size: 11.5).monospacedDigit())
+                                .font(.system(size: FontSize.footnote).monospacedDigit())
                                 .foregroundStyle(Theme.tertiaryText)
                                 .fixedSize()
                         }
@@ -526,13 +526,13 @@ private struct EpisodeCard: View {
 
                     if let overview = episode.overview, !overview.isEmpty {
                         Text(overview)
-                            .font(.system(size: 12))
+                            .font(.system(size: FontSize.body))
                             .foregroundStyle(Theme.secondaryText)
                             .lineLimit(2)
                             .lineSpacing(1.5)
                     } else if let date = Format.date(episode.premiereDate) {
                         Text(date)
-                            .font(.system(size: 11.5))
+                            .font(.system(size: FontSize.footnote))
                             .foregroundStyle(Theme.tertiaryText)
                             .lineLimit(1)
                     }
@@ -542,7 +542,7 @@ private struct EpisodeCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .animation(.easeOut(duration: 0.14), value: hovered)
+        .animation(Motion.cardHover, value: hovered)
     }
 
     private var runtimeText: String? {
@@ -560,10 +560,10 @@ private struct EpisodeSkeletonCard: View {
             RoundedRectangle(cornerRadius: Radius.small, style: .continuous)
                 .fill(Theme.surfaceHigh.opacity(0.65))
                 .frame(width: width, height: thumbH)
-            RoundedRectangle(cornerRadius: 3)
+            RoundedRectangle(cornerRadius: Radius.line)
                 .fill(Theme.surfaceHigh.opacity(0.65))
                 .frame(width: width * 0.65, height: 12)
-            RoundedRectangle(cornerRadius: 3)
+            RoundedRectangle(cornerRadius: Radius.line)
                 .fill(Theme.surfaceHigh.opacity(0.45))
                 .frame(width: width * 0.9, height: 10)
         }

@@ -55,7 +55,7 @@ struct TogetherSettingsForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             list
-            Text("连麦时，朋友能看到你的 IP 地址。").font(.system(size: 11.5)).foregroundStyle(Theme.tertiaryText)
+            Text("连麦时，朋友能看到你的 IP 地址。").font(.system(size: FontSize.footnote)).foregroundStyle(Theme.tertiaryText)
         }
     }
 
@@ -96,7 +96,7 @@ struct TogetherSettingsForm: View {
 
     private func row(_ title: String, @ViewBuilder control: () -> some View) -> some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground).lineLimit(1)
+            Text(title).font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground).lineLimit(1)
             Spacer(minLength: 0)
             control()
         }
@@ -118,7 +118,7 @@ private struct TogetherTextRow: View {
     var body: some View {
         let text = draft ?? value
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground)
+            Text(title).font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground)
             TextField(placeholder, text: Binding(get: { text }, set: { draft = $0 }))
                 .textFieldStyle(.roundedBorder)
                 .focused($isFocused)
@@ -127,7 +127,7 @@ private struct TogetherTextRow: View {
                 .onDisappear(perform: commit)
                 .accessibilityLabel(title)
             if let message = error(text) {
-                Text(message).font(.system(size: 11.5)).foregroundStyle(Theme.error)
+                Text(message).font(.system(size: FontSize.footnote)).foregroundStyle(Theme.error)
             }
         }
         .padding(.horizontal, 14)

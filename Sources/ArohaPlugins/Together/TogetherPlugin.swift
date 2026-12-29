@@ -1,5 +1,6 @@
 import SwiftUI
 import ArohaCore
+import ArohaDesign
 import ArohaPlayer
 import ArohaPluginSDK
 
@@ -42,7 +43,7 @@ struct TogetherWindow: View {
         ZStack(alignment: .bottomTrailing) {
             Color.clear.allowsHitTesting(false)
             // The question waits for an answer, as the join window does. The bar stays within reach; a film needs no shade.
-            if room.showsBar, let lookup = room.lookup, lookup != .searching { Color.black.opacity(0.45).ignoresSafeArea() }
+            if room.showsBar, let lookup = room.lookup, lookup != .searching { Theme.Panel.shade.opacity(0.45).ignoresSafeArea() }
             if room.showsBar { TogetherBar() }
             if room.lookup != nil { TogetherLookup().frame(maxWidth: .infinity, maxHeight: .infinity) }
         }

@@ -190,7 +190,7 @@ struct LibraryGridView: View {
         HStack(alignment: .center, spacing: 10) {
             if model.total > 0 {
                 Text("\(model.total) 项")
-                    .font(.system(size: 13, weight: .medium).monospacedDigit())
+                    .font(.system(size: FontSize.text, weight: .medium).monospacedDigit())
                     .foregroundStyle(Theme.tertiaryText)
             }
             if model.loading && !model.items.isEmpty { ProgressView().controlSize(.small) }

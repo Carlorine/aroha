@@ -1,6 +1,7 @@
 import SwiftUI
 import Observation
 import ArohaCore
+import ArohaDesign
 import ArohaPlayer
 import ArohaPluginSDK
 
@@ -146,7 +147,7 @@ final class AppState {
     }
 
     func toggleSidebar() {
-        withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+        withAnimation(Motion.sidebarToggle) {
             sidebarVisible.toggle()
         }
     }
@@ -163,7 +164,7 @@ final class AppState {
     func focusSearch() {
         guard !ServerManager.shared.accounts.isEmpty else { return }
         if !sidebarVisible {
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+            withAnimation(Motion.focus) {
                 sidebarVisible = true
             }
         }

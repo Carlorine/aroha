@@ -19,10 +19,10 @@ struct PlayerChromeLayer: View {
             if chrome.isPositionPreviewing { SubtitlePositionSample(model: model) }
             if chrome.controlsObscureSubtitles {
                 VStack(spacing: 0) {
-                    LinearGradient(colors: [.black.opacity(0.60), .clear], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [Theme.Panel.shade.opacity(0.60), .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: 110)
                     Spacer()
-                    LinearGradient(colors: [.clear, .black.opacity(0.60)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [.clear, Theme.Panel.shade.opacity(0.60)], startPoint: .top, endPoint: .bottom)
                         .frame(height: 180)
                 }
                 .allowsHitTesting(false)
@@ -76,9 +76,9 @@ struct PlayerChromeLayer: View {
                 .accessibilityHidden(true)
             }
         }
-        .animation(.easeOut(duration: 0.15), value: chrome.isPositionPreviewing)
-        .animation(.easeOut(duration: 0.15), value: chrome.showsModules)
-        .animation(.easeOut(duration: 0.15), value: PlayerModules.shared.showsFloatingBar)
+        .animation(Motion.tooltip, value: chrome.isPositionPreviewing)
+        .animation(Motion.tooltip, value: chrome.showsModules)
+        .animation(Motion.tooltip, value: PlayerModules.shared.showsFloatingBar)
     }
 }
 
@@ -92,12 +92,12 @@ struct ShellBackButton: View {
     var body: some View {
             Button(action: action) {
                 Image(systemName: "chevron.backward")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: backHover ? 1 : 0.90))
+                    .font(.system(size: FontSize.subtitle, weight: .medium))
+                    .foregroundStyle(Theme.Panel.text.opacity(backHover ? 1 : 0.90))
                     .frame(width: 34, height: 34)
                     .background(.ultraThinMaterial, in: Circle())
-                    .background(.white.opacity(backHover ? 0.16 : 0.05), in: Circle())
-                    .overlay(Circle().strokeBorder(.white.opacity(0.12), lineWidth: 0.75))
+                    .background(Theme.Panel.ink.opacity(backHover ? 0.16 : 0.05), in: Circle())
+                    .overlay(Circle().strokeBorder(Theme.Panel.ink.opacity(0.12), lineWidth: 0.75))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -118,17 +118,17 @@ struct PlayerTopBar: View {
 
             VStack(alignment: .leading, spacing: 1) {
                 Text(model.request?.title ?? "")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: FontSize.row, weight: .semibold))
                     .lineLimit(1)
                 if let subtitle = model.request?.subtitle {
                     Text(subtitle)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.72))
+                        .font(.system(size: FontSize.footnote))
+                        .foregroundStyle(Theme.Panel.text.opacity(0.72))
                         .lineLimit(1)
                 }
             }
-            .foregroundStyle(Color(rgb: 0xF5F5F7))
-            .shadow(color: .black.opacity(0.45), radius: 4)
+            .foregroundStyle(Theme.Panel.text)
+            .shadow(color: Theme.Panel.shade.opacity(0.45), radius: 4)
             Spacer(minLength: 0)
         }
         .padding(.leading, chrome.isFullscreen ? 16 : 86)
@@ -169,13 +169,13 @@ struct PlayerControlBar: View {
                 // True Center: Transport cluster
                 HStack(spacing: 12) {
                     if launcher.hasPrevious {
-                        PlayerIconButton(symbol: "backward.end.fill", tooltip: "上一集", size: 13.5) {
+                        PlayerIconButton(symbol: "backward.end.fill", tooltip: "上一集", size: FontSize.row) {
                             Task { try? await launcher.previous() }
                         }
                     }
                     PlayerPlayButton(model: model)
                     if launcher.hasNext {
-                        PlayerIconButton(symbol: "forward.end.fill", tooltip: "下一集", size: 13.5) {
+                        PlayerIconButton(symbol: "forward.end.fill", tooltip: "下一集", size: FontSize.row) {
                             Task { try? await launcher.next() }
                         }
                     }
@@ -200,7 +200,7 @@ struct PlayerControlBar: View {
                             symbol: chrome.isFullscreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                             tooltip: chrome.isFullscreen ? "退出全屏" : "全屏",
                             shortcut: "F",
-                            size: 13.5
+                            size: FontSize.row
                         ) { chrome.toggleFullscreen() }
                     }
                 }
@@ -210,8 +210,8 @@ struct PlayerControlBar: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
         .frame(maxWidth: 940)
-        .frostedPanel(cornerRadius: 20)
-        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .frostedPanel(cornerRadius: Radius.large)
+        .contentShape(RoundedRectangle(cornerRadius: Radius.large, style: .continuous))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(PlayerModules.space)) } action: {
             PlayerModules.shared.barFrame = $0
         }
@@ -243,15 +243,15 @@ private struct PlayerTooltipLabel: View {
         HStack(spacing: 6) {
             Text(tooltip.title)
             if let shortcut = tooltip.shortcut {
-                Text(shortcut).monospacedDigit().foregroundStyle(.white.opacity(0.72))
+                Text(shortcut).monospacedDigit().foregroundStyle(Theme.Panel.ink.opacity(0.72))
             }
         }
-        .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(.white)
+        .font(.system(size: FontSize.body, weight: .medium))
+        .foregroundStyle(Theme.Panel.ink)
         .fixedSize()
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(.black.opacity(0.75), in: Capsule())
+        .background(Theme.Panel.shade.opacity(0.75), in: Capsule())
         .background(.ultraThinMaterial, in: Capsule())
     }
 }
@@ -292,7 +292,7 @@ struct PlayerIconButton: View {
     var text: String?
     var tooltip: String = ""
     var shortcut: String? = nil
-    var size: CGFloat = 14
+    var size: CGFloat = FontSize.heading
     var active = false
     /// What the button is for is off.
     var dimmed = false
@@ -305,18 +305,18 @@ struct PlayerIconButton: View {
         Button(action: action) {
             Group {
                 if let text {
-                    Text(text).font(.system(size: 12, weight: .semibold).monospacedDigit()).fixedSize()
+                    Text(text).font(.system(size: FontSize.body, weight: .semibold).monospacedDigit()).fixedSize()
                 } else if let glyph {
                     PlayerGlyph(glyph)
                 } else {
                     Image(systemName: symbol).font(.system(size: size, weight: .medium))
                 }
             }
-                .foregroundStyle(active ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: dimmed && !hovering ? 0.60 : 0.90))
+                .foregroundStyle(active ? Theme.accent : Theme.Panel.text.opacity(dimmed && !hovering ? 0.60 : 0.90))
                 .frame(width: text == nil ? 28 : 42, height: 28)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(active ? Theme.accentSoft : .white.opacity(hovering ? 0.12 : 0))
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                        .fill(active ? Theme.accentSoft : Theme.Panel.ink.opacity(hovering ? 0.12 : 0))
                 )
                 .contentShape(Rectangle())
         }
@@ -336,19 +336,19 @@ struct PlayerPlayButton: View {
     var body: some View {
         Button { model.togglePause() } label: {
             Image(systemName: showsPlay ? "play.fill" : "pause.fill")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Color(rgb: 0x111114))
+                .font(.system(size: FontSize.subtitle, weight: .bold))
+                .foregroundStyle(Theme.Panel.onText)
                 .offset(x: showsPlay ? 1 : 0)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 36, height: 36)
-                .background(Circle().fill(Color(rgb: 0xF5F5F7, opacity: hovering ? 1.0 : 0.95)))
-                .shadow(color: .black.opacity(0.28), radius: 6, y: 2)
+                .background(Circle().fill(Theme.Panel.text.opacity(hovering ? 1.0 : 0.95)))
+                .shadow(color: Theme.Panel.shade.opacity(0.28), radius: 6, y: 2)
                 .scaleEffect(hovering ? 1.04 : 1.0)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
-        .animation(.easeOut(duration: 0.12), value: hovering)
+        .animation(Motion.hover, value: hovering)
         .playerHoverTooltip(model.showsPlay ? "播放" : "暂停", shortcut: "Space", hovering: hovering)
     }
 }
@@ -365,7 +365,7 @@ struct PlayerVolumeControl: View {
                 symbol: volumeSymbol,
                 tooltip: model.isMuted ? "取消静音" : "静音",
                 shortcut: "M",
-                size: 14
+                size: FontSize.heading
             ) {
                 let nextMuted = !model.isMuted
                 model.toggleMute()
@@ -388,8 +388,8 @@ struct PlayerVolumeControl: View {
                 .help("音量 \(Int(model.isMuted ? 0 : model.volume))% (↑ / ↓)")
 
                 Text("\(Int(model.isMuted ? 0 : model.volume))%")
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.62))
+                    .font(.system(size: FontSize.caption, weight: .medium).monospacedDigit())
+                    .foregroundStyle(Theme.Panel.ink.opacity(0.62))
                     .frame(width: 34, alignment: .leading)
             }
         }
@@ -403,7 +403,7 @@ struct PlayerVolumeControl: View {
             } while NSEvent.pressedMouseButtons & 1 != 0
             expanded = false
         }
-        .animation(.easeOut(duration: 0.15), value: expanded)
+        .animation(Motion.tooltip, value: expanded)
     }
 
     private var volumeSymbol: String {
@@ -421,15 +421,15 @@ struct PlayerTimelineRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Text(PlayerFormat.time(model.position))
-                .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.82))
+                .foregroundStyle(Theme.Panel.choiceText)
                 .frame(width: 48, alignment: .trailing)
             PlayerScrubber(model: model, chrome: chrome)
                 .frame(height: 22)
             Text(model.duration > 0 ? PlayerFormat.time(model.duration) : "--:--")
-                .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.64))
+                .foregroundStyle(Theme.Panel.text.opacity(0.64))
                 .frame(width: 48, alignment: .leading)
         }
-        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+        .font(.system(size: FontSize.footnote, weight: .medium).monospacedDigit())
     }
 }
 
@@ -452,15 +452,15 @@ struct PlayerPills: View {
                     model.cancelEpisodeAction()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: FontSize.caption, weight: .medium))
                         .frame(width: 32, height: 32)
-                        .background(cancelHover ? .white.opacity(0.10) : .black.opacity(0.20), in: Circle())
+                        .background(cancelHover ? Theme.Panel.ink.opacity(0.10) : Theme.Panel.shade.opacity(0.20), in: Circle())
                         .background(.ultraThinMaterial, in: Circle())
                         .overlay(Circle().strokeBorder(rim, lineWidth: 0.65))
                         .contentShape(Circle())
                 }
                 .onHover { cancelHover = $0 }
-                .animation(.easeOut(duration: 0.15), value: cancelHover)
+                .animation(Motion.tooltip, value: cancelHover)
                 .accessibilityLabel("取消本次" + label(action))
                 .help("取消本次" + label(action))
                 Button {
@@ -468,20 +468,20 @@ struct PlayerPills: View {
                     model.performEpisodeAction()
                 } label: {
                     HStack(spacing: 7) {
-                        Image(systemName: symbol(action)).font(.system(size: 11, weight: .medium))
-                        Text(label(action)).font(.system(size: 13, weight: .semibold))
+                        Image(systemName: symbol(action)).font(.system(size: FontSize.caption, weight: .medium))
+                        Text(label(action)).font(.system(size: FontSize.text, weight: .semibold))
                     }
-                    .shadow(color: .black.opacity(0.24), radius: 1, y: 0.5)
+                    .shadow(color: Theme.Panel.shade.opacity(0.24), radius: 1, y: 0.5)
                     .padding(.horizontal, 17)
                     .frame(height: 36)
                     .background {
                         // Only the glass fills. Text and symbol never move during the countdown.
                         Rectangle()
-                            .fill(.linearGradient(colors: [.white.opacity(0.30), .white.opacity(0.21)],
+                            .fill(.linearGradient(colors: [Theme.Panel.ink.opacity(0.30), Theme.Panel.ink.opacity(0.21)],
                                                   startPoint: .top, endPoint: .bottom))
                             .scaleEffect(x: model.episodeActionProgress, anchor: .leading)
-                            .animation(.linear(duration: 0.055), value: model.episodeActionProgress)
-                            .background(.black.opacity(hovering ? 0.08 : 0.24))
+                            .animation(Motion.countdown, value: model.episodeActionProgress)
+                            .background(Theme.Panel.shade.opacity(hovering ? 0.08 : 0.24))
                             .clipShape(Capsule())
                             .background(.ultraThinMaterial, in: Capsule())
                             .overlay(Capsule().strokeBorder(rim, lineWidth: 0.65))
@@ -489,20 +489,20 @@ struct PlayerPills: View {
                     }
                     .contentShape(Capsule())
                 }
-                .animation(.easeOut(duration: 0.15), value: hovering)
+                .animation(Motion.tooltip, value: hovering)
                 .onHover { hovering = $0 }
             }
         }
         .buttonStyle(.plain)
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.Panel.ink)
         .environment(\.colorScheme, .dark)
-        .shadow(color: .black.opacity(0.24), radius: 7, y: 2)
-        .animation(.easeOut(duration: 0.18), value: model.episodeAction)
+        .shadow(color: Theme.Panel.shade.opacity(0.24), radius: 7, y: 2)
+        .animation(Motion.popUp, value: model.episodeAction)
         .onChange(of: [skipIntro, skipCredits, autoNext]) { model.refreshEpisodeActions() }
     }
 
     private var rim: LinearGradient {
-        LinearGradient(colors: [.white.opacity(0.29), .white.opacity(0.09)], startPoint: .top, endPoint: .bottom)
+        LinearGradient(colors: [Theme.Panel.ink.opacity(0.29), Theme.Panel.ink.opacity(0.09)], startPoint: .top, endPoint: .bottom)
     }
 
     private func symbol(_ action: EpisodeAction) -> String {

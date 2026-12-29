@@ -29,9 +29,9 @@ struct ModuleConfigSheet: View {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(alignment: .top, spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("启用\(m.name)").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Theme.onBackground)
+                                Text("启用\(m.name)").font(.system(size: FontSize.row, weight: .semibold)).foregroundStyle(Theme.onBackground)
                                 Text(takedown.map { "已下架：\($0.reason)" } ?? m.summary)
-                                    .font(.system(size: 12))
+                                    .font(.system(size: FontSize.body))
                                     .foregroundStyle(Theme.tertiaryText)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
@@ -43,8 +43,8 @@ struct ModuleConfigSheet: View {
                                 .disabled(takedown != nil)
                         }
                         .padding(14)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.outline))
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.outline))
 
                         let usesService = host.usesService(pluginId), folder = usesService && host.service.status.own
                         if folder { DownloadFolderRow(service: host.service) }
@@ -54,7 +54,7 @@ struct ModuleConfigSheet: View {
                             ConfigForm(manifest: m)
                         } else if !folder, m.requires?.contains("video.filters") != true {
                             Text("此模块没有可配置的选项。")
-                                .font(.system(size: 12))
+                                .font(.system(size: FontSize.body))
                                 .foregroundStyle(Theme.tertiaryText)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 4)
@@ -66,8 +66,8 @@ struct ModuleConfigSheet: View {
                                 ForEach(filters) { filter in
                                     if filter.id != filters.first?.id { ArohaHairline() }
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(filter.title).font(.system(size: 13, weight: .medium))
-                                        Text(filter.note).font(.system(size: 12)).foregroundStyle(Theme.secondaryText)
+                                        Text(filter.title).font(.system(size: FontSize.text, weight: .medium))
+                                        Text(filter.note).font(.system(size: FontSize.body)).foregroundStyle(Theme.secondaryText)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(14)
@@ -124,9 +124,9 @@ private struct DownloadFolderRow: View {
         ArohaListBox {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("下载到").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground)
+                    Text("下载到").font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground)
                     Text((folder.path as NSString).abbreviatingWithTildeInPath)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: FontSize.footnote))
                         .foregroundStyle(Theme.tertiaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -240,9 +240,9 @@ struct ConfigForm: View {
 
     private func label(_ f: ConfigField) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(f.title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground)
+            Text(f.title).font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground)
             if let h = f.help {
-                Text(h).font(.system(size: 11.5)).foregroundStyle(Theme.tertiaryText).fixedSize(horizontal: false, vertical: true)
+                Text(h).font(.system(size: FontSize.footnote)).foregroundStyle(Theme.tertiaryText).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -281,7 +281,7 @@ private struct AddressField: View {
                 .onChange(of: focused) { if !focused { commit() } }
                 .onChange(of: value) { text = value }
             if isWrong, !focused {
-                Text("这不是有效的地址").font(.system(size: 11.5)).foregroundStyle(Theme.error)
+                Text("这不是有效的地址").font(.system(size: FontSize.footnote)).foregroundStyle(Theme.error)
             }
         }
         .onDisappear {

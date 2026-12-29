@@ -72,11 +72,11 @@ struct PlexSignInView: View {
                             } catch { phase = .failed(error.localizedDescription) }
                         } label: {
                             Text("添加")
-                                .font(.system(size: 13, weight: .semibold))
+                                .font(.system(size: FontSize.text, weight: .semibold))
                                 .foregroundStyle(Theme.onAccent)
                                 .padding(.horizontal, 14)
                                 .frame(height: 28)
-                                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .opacity(chosen.isEmpty ? 0.45 : 1)

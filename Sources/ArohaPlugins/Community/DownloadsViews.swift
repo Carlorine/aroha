@@ -28,7 +28,7 @@ struct DownloadsPage: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 Text("下载").font(.title.weight(.bold))
-                if let summary { Text(summary).font(.system(size: 13)).foregroundStyle(Theme.tertiaryText) }
+                if let summary { Text(summary).font(.system(size: FontSize.text)).foregroundStyle(Theme.tertiaryText) }
                 Spacer()
                 Button {
                     NSWorkspace.shared.open(store.folderURL)
@@ -39,7 +39,7 @@ struct DownloadsPage: View {
             .padding(.bottom, 14)
             if store.records.isEmpty, shows.isEmpty {
                 VStack(spacing: 12) {
-                    Image(systemName: "arrow.down.circle").font(.system(size: 40)).foregroundStyle(Theme.tertiaryText)
+                    Image(systemName: "arrow.down.circle").font(.system(size: FontSize.empty)).foregroundStyle(Theme.tertiaryText)
                     Text("还没有下载").font(.title3.weight(.semibold))
                     Text("在电影或剧集上点右键，选「下载」即可离线观看。").foregroundStyle(Theme.tertiaryText)
                 }
@@ -101,12 +101,12 @@ private struct DownloadLine<Actions: View>: View {
         HStack(spacing: 14) {
             ArtworkImage(cover, size: Self.size, symbol: symbol)
                 .frame(width: Self.size.width, height: Self.size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 13.5, weight: .medium)).lineLimit(1)
-                if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(Theme.tertiaryText).lineLimit(1) }
+                Text(title).font(.system(size: FontSize.row, weight: .medium)).lineLimit(1)
+                if let subtitle, !subtitle.isEmpty { Text(subtitle).font(.system(size: FontSize.body)).foregroundStyle(Theme.tertiaryText).lineLimit(1) }
                 if let progress { ProgressView(value: progress).controlSize(.small) }
-                Text(status).font(.system(size: 11.5)).foregroundStyle(isFailed ? .orange : Theme.tertiaryText).lineLimit(1)
+                Text(status).font(.system(size: FontSize.footnote)).foregroundStyle(isFailed ? Theme.warning : Theme.tertiaryText).lineLimit(1)
             }
             Spacer(minLength: 8)
             actions
@@ -198,7 +198,7 @@ struct DownloadsBadge: View {
             switch r.state {
             case .done:
                 Label("已下载", systemImage: "arrow.down.circle.fill")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: FontSize.body, weight: .medium))
                     .foregroundStyle(Theme.accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -206,7 +206,7 @@ struct DownloadsBadge: View {
                     .contextMenu { Button("播放本地文件") { playDownloaded(r) } }
             case .downloading, .queued, .paused:
                 Label("下载中 \(Int(r.progress * 100))%", systemImage: "arrow.down.circle")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: FontSize.body, weight: .medium))
                     .foregroundStyle(Theme.secondaryText)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -226,7 +226,7 @@ struct DownloadsConfigView: View {
         let _ = PluginHost.shared.settingsVersion
         ArohaListBox {
             HStack {
-                Text("下载位置").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground)
+                Text("下载位置").font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground)
                 Spacer()
                 Picker("", selection: Binding(get: { store.location }, set: { store.location = $0 })) {
                     Text("影片 / Aroha").tag("movies")
@@ -239,18 +239,18 @@ struct DownloadsConfigView: View {
             .padding(.vertical, 10)
             ArohaHairline()
             HStack {
-                Text("当前文件夹").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground)
+                Text("当前文件夹").font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground)
                 Spacer(minLength: 12)
                 Button {
                     NSWorkspace.shared.open(store.folderURL)
                 } label: {
                     HStack(spacing: 4) {
                         Text((store.folderURL.path as NSString).abbreviatingWithTildeInPath)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.system(size: FontSize.body, weight: .medium))
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: FontSize.tag, weight: .medium))
                     }
                     .foregroundStyle(Theme.accent)
                 }

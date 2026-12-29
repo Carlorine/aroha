@@ -27,34 +27,34 @@ private struct PopoverOptionRow: View {
             HStack(spacing: 8) {
                 if showCheckSlot {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 11, weight: .bold))
+                        .font(.system(size: FontSize.caption, weight: .bold))
                         .foregroundStyle(Theme.accent)
                         .frame(width: 14)
                         .opacity(selected ? 1 : 0)
                 } else if let symbol {
                     Image(systemName: symbol)
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(disabled ? .white.opacity(0.32) : (selected ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: 0.80)))
+                        .font(.system(size: FontSize.control, weight: .medium))
+                        .foregroundStyle(disabled ? Theme.Panel.ink.opacity(0.32) : (selected ? Theme.accent : Theme.Panel.rowIcon))
                         .frame(width: 16)
                 }
                 Text(title)
-                    .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(disabled ? .white.opacity(0.35) : (selected ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: 0.90)))
+                    .font(.system(size: FontSize.control, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(disabled ? Theme.Panel.ink.opacity(0.35) : (selected ? Theme.accent : Theme.Panel.rowText))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
                 if let badge, !badge.isEmpty {
                     Text(badge)
-                        .font(.system(size: 10.5, weight: .medium).monospacedDigit())
-                        .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.62))
+                        .font(.system(size: FontSize.tag, weight: .medium).monospacedDigit())
+                        .foregroundStyle(Theme.Panel.text.opacity(0.62))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(.white.opacity(0.09), in: Capsule())
+                        .background(Theme.Panel.ink.opacity(0.09), in: Capsule())
                 }
                 if trailingChevron {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.45))
+                        .font(.system(size: FontSize.badge, weight: .semibold))
+                        .foregroundStyle(Theme.Panel.text.opacity(0.45))
                 }
             }
             .padding(.horizontal, 10)
@@ -62,24 +62,24 @@ private struct PopoverOptionRow: View {
             .background {
                 if selected {
                     if let ns = selectionNamespace, let id = selectionID {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                             .fill(Theme.accentSoft)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                                     .strokeBorder(Theme.accentBorder, lineWidth: 0.75)
                             )
                             .matchedGeometryEffect(id: id, in: ns)
                     } else {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                             .fill(Theme.accentSoft)
                             .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                                     .strokeBorder(Theme.accentBorder, lineWidth: 0.75)
                             )
                     }
                 } else if hovering && !disabled {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(.white.opacity(0.08))
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                        .fill(Theme.Panel.fill)
                 }
             }
             .contentShape(Rectangle())
@@ -94,8 +94,8 @@ private struct PopoverSectionHeader: View {
     let title: String
     var body: some View {
         Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.50))
+            .font(.system(size: FontSize.caption, weight: .semibold))
+            .foregroundStyle(Theme.Panel.text.opacity(0.50))
             .padding(.horizontal, 10)
             .padding(.top, 4)
             .padding(.bottom, 2)
@@ -105,7 +105,7 @@ private struct PopoverSectionHeader: View {
 private struct PopoverDivider: View {
     var body: some View {
         Rectangle()
-            .fill(.white.opacity(0.08))
+            .fill(Theme.Panel.fill)
             .frame(height: 1)
     }
 }
@@ -126,11 +126,11 @@ private struct BuiltinAirPlayPicker: NSViewRepresentable {
     }
 
     private func applyColors(_ view: AVRoutePickerView) {
-        view.setRoutePickerButtonColor(NSColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 0.86), for: .normal)
+        view.setRoutePickerButtonColor(Theme.Panel.route, for: .normal)
         let activeColor: NSColor = switch accent {
-        case .monochrome: NSColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1.0)
-        case .azure: NSColor(red: 0.29, green: 0.61, blue: 1.0, alpha: 1.0)
-        case .amber: NSColor(red: 0.96, green: 0.73, blue: 0.26, alpha: 1.0)
+        case .monochrome: Theme.Panel.routeMonochrome
+        case .azure: Theme.Panel.routeAzure
+        case .amber: Theme.Panel.routeAmber
         }
         view.setRoutePickerButtonColor(activeColor, for: .active)
     }
@@ -143,12 +143,12 @@ private struct PopoverAirPlayRow: View {
         let accent = ThemeState.shared.accent
         HStack(spacing: 8) {
             Image(systemName: "airplayaudio")
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.80))
+                .font(.system(size: FontSize.control, weight: .medium))
+                .foregroundStyle(Theme.Panel.rowIcon)
                 .frame(width: 16)
             Text(title)
-                .font(.system(size: 12.5))
-                .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.90))
+                .font(.system(size: FontSize.control))
+                .foregroundStyle(Theme.Panel.rowText)
                 .lineLimit(1)
             Spacer(minLength: 4)
             BuiltinAirPlayPicker(accent: accent)
@@ -188,8 +188,8 @@ private struct PlayerAudioTracks: View {
         VStack(alignment: .leading, spacing: 8) {
             if tracks.isEmpty {
                 Text("无音轨")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.50))
+                    .font(.system(size: FontSize.body))
+                    .foregroundStyle(Theme.Panel.text.opacity(0.50))
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 14)
             } else {
@@ -203,13 +203,13 @@ private struct PlayerAudioTracks: View {
                                 selectionNamespace: audioNS,
                                 selectionID: "audioSelected"
                             ) {
-                                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                                withAnimation(Motion.choice) {
                                     model.selectTrack(.audio, id: track.id)
                                 }
                             }
                         }
                     }
-                    .animation(.spring(response: 0.26, dampingFraction: 0.84), value: model.selectedAudio?.id)
+                    .animation(Motion.choice, value: model.selectedAudio?.id)
                 }
                 .frame(maxHeight: 240)
             }
@@ -244,7 +244,7 @@ struct PlayerSubtitleButton: View {
         }
         .playerPopover("subtitle", chrome: chrome, isPresented: $open) {
             PlayerSubtitlePopover(model: model, chrome: chrome, closePopover: { open = false })
-                .frostedPanel(cornerRadius: 16)
+                .frostedPanel(cornerRadius: Radius.panel)
                 .onDisappear { chrome.isPositionPreviewing = false }
         }
     }
@@ -278,25 +278,25 @@ private struct PlayerSubtitlePopover: View {
                     }
                 }
                 .padding(2)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: tab)
-                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: shownPanel?.id)
+                .background(Theme.Panel.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                .animation(Motion.selection, value: tab)
+                .animation(Motion.selection, value: shownPanel?.id)
                 Spacer()
                 if shownPanel != nil || tab == 2 {
                     // Nothing to reset here.
                 } else if tab == 1 {
                     Button("重置") {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                        withAnimation(Motion.selection) {
                             model.setSubtitleStyle(SubtitleStyle())
                         }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11.5, weight: .medium))
+                    .font(.system(size: FontSize.footnote, weight: .medium))
                     .foregroundStyle(Theme.accent)
                 } else {
                     Button("跟随默认") { model.resetSubtitleSelection() }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: FontSize.footnote, weight: .medium))
                         .foregroundStyle(Theme.accent)
                         .help("清除本片的双字幕选择，恢复默认字幕语言")
                 }
@@ -326,18 +326,18 @@ private struct PlayerSubtitlePopover: View {
 
     private func tabPill(_ title: String, isActive: Bool, _ choose: @escaping () -> Void) -> some View {
         Button {
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.85), choose)
+            withAnimation(Motion.selection, choose)
         } label: {
             Text(title)
-                .font(.system(size: 12, weight: isActive ? .semibold : .medium))
-                .foregroundStyle(isActive ? Color(rgb: 0xF5F5F7) : Color(rgb: 0xF5F5F7, opacity: 0.60))
+                .font(.system(size: FontSize.body, weight: isActive ? .semibold : .medium))
+                .foregroundStyle(isActive ? Theme.Panel.text : Theme.Panel.text.opacity(0.60))
                 .lineLimit(1)
                 .padding(.horizontal, panels.isEmpty ? 12 : 6)
                 .frame(height: 24)
                 .background {
                     if isActive {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(.white.opacity(0.14))
+                        RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous)
+                            .fill(Theme.Panel.ink.opacity(0.14))
                             .matchedGeometryEffect(id: "subTabActive", in: tabNS)
                     }
                 }
@@ -376,7 +376,7 @@ private struct PlayerSubtitlePopover: View {
                             selectionNamespace: primarySubNS,
                             selectionID: "primarySubSelected"
                         ) {
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                            withAnimation(Motion.choice) {
                                 model.selectTrack(.subtitle, id: nil)
                             }
                         }
@@ -389,13 +389,13 @@ private struct PlayerSubtitlePopover: View {
                                 selectionNamespace: primarySubNS,
                                 selectionID: "primarySubSelected"
                             ) {
-                                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                                withAnimation(Motion.choice) {
                                     model.selectTrack(.subtitle, id: track.id)
                                 }
                             }
                         }
                     }
-                    .animation(.spring(response: 0.26, dampingFraction: 0.84), value: model.selectedSubtitle?.id)
+                    .animation(Motion.choice, value: model.selectedSubtitle?.id)
 
                     if !rows.isEmpty {
                         PopoverDivider().padding(.vertical, 4)
@@ -407,7 +407,7 @@ private struct PlayerSubtitlePopover: View {
                                 selectionNamespace: secondarySubNS,
                                 selectionID: "secondarySubSelected"
                             ) {
-                                withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                                withAnimation(Motion.choice) {
                                     model.selectSecondarySubtitle(nil)
                                 }
                             }
@@ -421,13 +421,13 @@ private struct PlayerSubtitlePopover: View {
                                     selectionNamespace: secondarySubNS,
                                     selectionID: "secondarySubSelected"
                                 ) {
-                                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                                    withAnimation(Motion.choice) {
                                         model.selectSecondarySubtitle(track.id)
                                     }
                                 }
                             }
                         }
-                        .animation(.spring(response: 0.26, dampingFraction: 0.84), value: model.secondarySubtitleId)
+                        .animation(Motion.choice, value: model.secondarySubtitleId)
                     }
                 }
             }
@@ -441,15 +441,15 @@ private struct PlayerSubtitlePopover: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "plus.circle")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: FontSize.control, weight: .medium))
                     Text("加载外挂字幕…")
-                        .font(.system(size: 12.5, weight: .medium))
+                        .font(.system(size: FontSize.control, weight: .medium))
                     Spacer()
                 }
-                .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.90))
+                .foregroundStyle(Theme.Panel.rowText)
                 .padding(.horizontal, 10)
                 .frame(height: 30)
-                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(Theme.Panel.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -494,7 +494,7 @@ struct PlayerSpeedButton: View {
             PlayerSpeedSection(model: model)
                 .padding(12)
                 .frame(width: 316)
-                .frostedPanel(cornerRadius: 16)
+                .frostedPanel(cornerRadius: Radius.panel)
         }
     }
 }
@@ -508,19 +508,19 @@ private struct PlayerSpeedSection: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("播放速度")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.58))
+                    .font(.system(size: FontSize.footnote, weight: .medium))
+                    .foregroundStyle(Theme.Panel.text.opacity(0.58))
                 Spacer()
                 Text(PlayerFormat.speed(model.speed))
-                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .font(.system(size: FontSize.body, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Theme.accent)
                 if abs(model.speed - 1) > 0.01 {
                     Button("重置") {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) { model.setSpeed(1) }
+                        withAnimation(Motion.selection) { model.setSpeed(1) }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.65))
+                    .font(.system(size: FontSize.footnote, weight: .medium))
+                    .foregroundStyle(Theme.Panel.text.opacity(0.65))
                     .padding(.leading, 4)
                 }
             }
@@ -530,19 +530,19 @@ private struct PlayerSpeedSection: View {
                 ForEach(PlayerChrome.speeds, id: \.self) { speed in
                     let selected = abs(model.speed - speed) < 0.01
                     Button {
-                        withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) { model.setSpeed(speed) }
+                        withAnimation(Motion.selection) { model.setSpeed(speed) }
                     } label: {
                         Text(PlayerFormat.speed(speed))
-                            .font(.system(size: 11.5, weight: selected ? .semibold : .medium).monospacedDigit())
-                            .foregroundStyle(selected ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: 0.82))
+                            .font(.system(size: FontSize.footnote, weight: selected ? .semibold : .medium).monospacedDigit())
+                            .foregroundStyle(selected ? Theme.accent : Theme.Panel.choiceText)
                             .frame(maxWidth: .infinity)
                             .frame(height: 26)
                             .background {
                                 if selected {
-                                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                    RoundedRectangle(cornerRadius: Radius.choice, style: .continuous)
                                         .fill(Theme.accentSoft)
                                         .overlay(
-                                            RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                            RoundedRectangle(cornerRadius: Radius.choice, style: .continuous)
                                                 .strokeBorder(Theme.accentBorder, lineWidth: 1)
                                         )
                                         .matchedGeometryEffect(id: "speedActive", in: speedNS)
@@ -554,8 +554,8 @@ private struct PlayerSpeedSection: View {
                 }
             }
             .padding(2)
-            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
-            .animation(.spring(response: 0.24, dampingFraction: 0.85), value: model.speed)
+            .background(Theme.Panel.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.track, style: .continuous))
+            .animation(Motion.selection, value: model.speed)
 
             ArohaSlider(
                 value: Binding(
@@ -577,12 +577,12 @@ struct PlayerMoreButton: View {
     @State private var open = false
 
     var body: some View {
-        PlayerIconButton(symbol: "ellipsis", tooltip: "更多", size: 14, active: open, suppressTooltip: open) {
+        PlayerIconButton(symbol: "ellipsis", tooltip: "更多", size: FontSize.heading, active: open, suppressTooltip: open) {
             open.toggle()
         }
         .playerPopover("more", chrome: chrome, isPresented: $open) {
             PlayerMorePopover(model: model, chrome: chrome, dismiss: { open = false })
-                .frostedPanel(cornerRadius: 16)
+                .frostedPanel(cornerRadius: Radius.panel)
         }
     }
 }
@@ -619,8 +619,8 @@ private struct PlayerMorePopover: View {
         }
         .padding(12)
         .frame(width: 316)
-        .animation(.snappy(duration: 0.18), value: showChapters)
-        .animation(.snappy(duration: 0.18), value: submenuStack.count)
+        .animation(Motion.submenu, value: showChapters)
+        .animation(Motion.submenu, value: submenuStack.count)
     }
 
     private var rootPage: some View {
@@ -629,28 +629,28 @@ private struct PlayerMorePopover: View {
             // Video zoom / aspect segmented pills
             VStack(alignment: .leading, spacing: 6) {
                 Text("画面比例")
-                    .font(.system(size: 11.5, weight: .medium))
-                    .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.58))
+                    .font(.system(size: FontSize.footnote, weight: .medium))
+                    .foregroundStyle(Theme.Panel.text.opacity(0.58))
                     .padding(.horizontal, 4)
                 HStack(spacing: 3) {
                     ForEach(VideoZoomMode.allCases) { mode in
                         let selected = model.videoZoomMode == mode
                         Button {
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                            withAnimation(Motion.selection) {
                                 model.setVideoZoomMode(mode)
                             }
                         } label: {
                             Text(shortZoomLabel(mode))
-                                .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
-                                .foregroundStyle(selected ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: 0.82))
+                                .font(.system(size: FontSize.footnote, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? Theme.accent : Theme.Panel.choiceText)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 26)
                                 .background {
                                     if selected {
-                                        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                        RoundedRectangle(cornerRadius: Radius.choice, style: .continuous)
                                             .fill(Theme.accentSoft)
                                             .overlay(
-                                                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                                RoundedRectangle(cornerRadius: Radius.choice, style: .continuous)
                                                     .strokeBorder(Theme.accentBorder, lineWidth: 1)
                                             )
                                             .matchedGeometryEffect(id: "zoomActive", in: zoomNS)
@@ -662,8 +662,8 @@ private struct PlayerMorePopover: View {
                     }
                 }
                 .padding(2)
-                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
-                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: model.videoZoomMode)
+                .background(Theme.Panel.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.track, style: .continuous))
+                .animation(Motion.selection, value: model.videoZoomMode)
             }
 
             PopoverDivider()
@@ -707,18 +707,18 @@ private struct PlayerMorePopover: View {
 
                     HStack(spacing: 8) {
                         Image(systemName: "info.circle")
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.80))
+                            .font(.system(size: FontSize.control, weight: .medium))
+                            .foregroundStyle(Theme.Panel.rowIcon)
                             .frame(width: 16)
                         Text("播放信息")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.90))
+                            .font(.system(size: FontSize.control))
+                            .foregroundStyle(Theme.Panel.rowText)
                         Text("I")
-                            .font(.system(size: 10, weight: .medium).monospaced())
-                            .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.45))
+                            .font(.system(size: FontSize.badge, weight: .medium).monospaced())
+                            .foregroundStyle(Theme.Panel.text.opacity(0.45))
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .background(Theme.Panel.fill, in: RoundedRectangle(cornerRadius: Radius.tag, style: .continuous))
                         Spacer()
                         Toggle("", isOn: Binding(get: { chrome.showStats }, set: {
                             chrome.showStats = $0
@@ -756,8 +756,8 @@ private struct PlayerMorePopover: View {
                 Text(title)
                 Spacer()
             }
-            .font(.system(size: 12.5))
-            .foregroundStyle(.white.opacity(0.9))
+            .font(.system(size: FontSize.control))
+            .foregroundStyle(Theme.Panel.ink.opacity(0.9))
         }
         .toggleStyle(.switch)
         .controlSize(.mini)
@@ -811,9 +811,9 @@ private struct PlayerMorePopover: View {
             Button(action: onBack) {
                 HStack(spacing: 4) {
                     Image(systemName: "chevron.backward")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: FontSize.caption, weight: .semibold))
                     Text("返回")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: FontSize.body, weight: .medium))
                 }
                 .foregroundStyle(Theme.accent)
                 .contentShape(Rectangle())
@@ -821,14 +821,14 @@ private struct PlayerMorePopover: View {
             .buttonStyle(.plain)
             Spacer(minLength: 4)
             Text(title)
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Color(rgb: 0xF5F5F7))
+                .font(.system(size: FontSize.control, weight: .semibold))
+                .foregroundStyle(Theme.Panel.text)
                 .lineLimit(1)
             Spacer(minLength: 4)
             if let trailing {
                 Text(trailing)
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.48))
+                    .font(.system(size: FontSize.caption).monospacedDigit())
+                    .foregroundStyle(Theme.Panel.text.opacity(0.48))
             } else {
                 Color.clear.frame(width: 36, height: 1)
             }
@@ -857,13 +857,13 @@ private struct PlayerMorePopover: View {
                 HStack(spacing: 8) {
                     if let symbol = item.symbol {
                         Image(systemName: symbol)
-                            .font(.system(size: 12.5, weight: .medium))
-                            .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.80))
+                            .font(.system(size: FontSize.control, weight: .medium))
+                            .foregroundStyle(Theme.Panel.rowIcon)
                             .frame(width: 16)
                     }
                     Text(item.title)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.90))
+                        .font(.system(size: FontSize.control))
+                        .foregroundStyle(Theme.Panel.rowText)
                         .lineLimit(1)
                     Spacer()
                     Toggle("", isOn: Binding(
@@ -1072,7 +1072,7 @@ struct PlayerSubtitleStyleContent: View {
                     ForEach(Self.colors, id: \.0) { hex, name in
                         let selected = style.color.uppercased() == hex
                         Button {
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                            withAnimation(Motion.selection) {
                                 var s = model.subtitleStyle; s.color = hex; model.setSubtitleStyle(s)
                             }
                         } label: {
@@ -1080,7 +1080,7 @@ struct PlayerSubtitleStyleContent: View {
                                 Circle()
                                     .fill(Color(hexString: hex))
                                     .frame(width: 20, height: 20)
-                                    .overlay(Circle().strokeBorder(.white.opacity(0.22), lineWidth: 0.75))
+                                    .overlay(Circle().strokeBorder(Theme.Panel.ink.opacity(0.22), lineWidth: 0.75))
                                 if selected {
                                     Circle()
                                         .strokeBorder(Theme.accent, lineWidth: 2)
@@ -1095,7 +1095,7 @@ struct PlayerSubtitleStyleContent: View {
                         .help(name)
                     }
                 }
-                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: style.color)
+                .animation(Motion.selection, value: style.color)
             }
             .opacity(chrome.isPositionPreviewing ? 0 : 1)
             VStack(alignment: .leading, spacing: 6) {
@@ -1104,22 +1104,22 @@ struct PlayerSubtitleStyleContent: View {
                     ForEach(Self.fonts, id: \.0) { value, name in
                         let selected = style.font == value
                         Button {
-                            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                            withAnimation(Motion.selection) {
                                 var s = model.subtitleStyle; s.font = value; model.setSubtitleStyle(s)
                             }
                         } label: {
                             Text(name)
-                                .font(.system(size: 11, weight: selected ? .semibold : .medium))
-                                .foregroundStyle(selected ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: 0.82))
+                                .font(.system(size: FontSize.caption, weight: selected ? .semibold : .medium))
+                                .foregroundStyle(selected ? Theme.accent : Theme.Panel.choiceText)
                                 .lineLimit(1)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 26)
                                 .background {
                                     if selected {
-                                        RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                        RoundedRectangle(cornerRadius: Radius.choice, style: .continuous)
                                             .fill(Theme.accentSoft)
                                             .overlay(
-                                                RoundedRectangle(cornerRadius: 6.5, style: .continuous)
+                                                RoundedRectangle(cornerRadius: Radius.choice, style: .continuous)
                                                     .strokeBorder(Theme.accentBorder, lineWidth: 1)
                                             )
                                             .matchedGeometryEffect(id: "fontActive", in: fontNS)
@@ -1131,8 +1131,8 @@ struct PlayerSubtitleStyleContent: View {
                     }
                 }
                 .padding(2)
-                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
-                .animation(.spring(response: 0.24, dampingFraction: 0.85), value: style.font)
+                .background(Theme.Panel.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.track, style: .continuous))
+                .animation(Motion.selection, value: style.font)
             }
             .opacity(chrome.isPositionPreviewing ? 0 : 1)
         }
@@ -1148,7 +1148,7 @@ struct PlayerSubtitleStyleContent: View {
     }
 
     private func label(_ text: String) -> some View {
-        Text(text).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.60))
+        Text(text).font(.system(size: FontSize.footnote, weight: .medium)).foregroundStyle(Theme.Panel.text.opacity(0.60))
     }
 
     private func sliderRow<C: View>(_ title: String, value: String, @ViewBuilder content: () -> C) -> some View {
@@ -1156,7 +1156,7 @@ struct PlayerSubtitleStyleContent: View {
             HStack {
                 label(title)
                 Spacer()
-                Text(value).font(.system(size: 11.5).monospacedDigit()).foregroundStyle(Color(rgb: 0xF5F5F7, opacity: 0.82))
+                Text(value).font(.system(size: FontSize.footnote).monospacedDigit()).foregroundStyle(Theme.Panel.choiceText)
             }
             content()
         }

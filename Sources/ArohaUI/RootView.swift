@@ -39,7 +39,7 @@ public struct RootView: View {
                     MiniPlayerBar().transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .animation(.snappy(duration: 0.25), value: PlayerScreen.shouldPresentMiniPlayer)
+            .animation(Motion.toast, value: PlayerScreen.shouldPresentMiniPlayer)
             if playingFullScreen {
                 PlayerScreen()
                     .transition(.opacity)
@@ -144,7 +144,7 @@ struct AppShell: View {
         .onChange(of: app.sidebarVisible) { _, visible in
             let target: NavigationSplitViewVisibility = visible ? .all : .detailOnly
             if columnVisibility != target {
-                withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+                withAnimation(Motion.sidebar) {
                     columnVisibility = target
                 }
             }
@@ -201,7 +201,7 @@ struct AppShell: View {
     }
 
     private func toggleSidebarVisibility() {
-        withAnimation(.spring(response: 0.30, dampingFraction: 0.86)) {
+        withAnimation(Motion.sidebar) {
             columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
         }
     }
@@ -218,7 +218,7 @@ struct AppShell: View {
             activeRootPage
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
                 .clipped()
-                .animation(.easeOut(duration: 0.14), value: app.page)
+                .animation(Motion.cardHover, value: app.page)
         }
         .navigationTitle("")
     }
@@ -251,7 +251,7 @@ struct AppShell: View {
                 }
                 if let title {
                     Text(title)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: FontSize.row, weight: .semibold))
                         .foregroundStyle(Theme.onBackground)
                         .lineLimit(1)
                 }
@@ -347,14 +347,14 @@ struct SidebarToggleButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "sidebar.leading")
-                .font(.system(size: 13.5, weight: .medium))
+                .font(.system(size: FontSize.row, weight: .medium))
                 .foregroundStyle(hovered ? Theme.onBackground : Theme.secondaryText)
                 .frame(width: 28, height: 28)
                 .background(
                     hovered ? Theme.surfaceHover : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
@@ -427,7 +427,7 @@ struct ToastHost: View {
         }
         .frame(maxWidth: .infinity)
         .allowsHitTesting(message != nil)
-        .animation(.snappy(duration: 0.25), value: message)
+        .animation(Motion.toast, value: message)
         .task(id: message) {
             guard message != nil else { return }
             try? await Task.sleep(for: .seconds(2.8))

@@ -77,21 +77,21 @@ struct SettingsWindow: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("设置")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: FontSize.text, weight: .semibold))
                 .foregroundStyle(Theme.tertiaryText)
                 .padding(.horizontal, 12)
                 .padding(.top, 16)
                 .padding(.bottom, 8)
             ForEach(Category.allCases) { cat in
                 SidebarCategoryRow(category: cat, selected: selection == cat, namespace: sidebarNS) {
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.84)) {
+                    withAnimation(Motion.choice) {
                         SettingsDestination.shared.selection = cat
                     }
                 }
             }
             Spacer(minLength: 0)
         }
-        .animation(.spring(response: 0.26, dampingFraction: 0.84), value: selection)
+        .animation(Motion.choice, value: selection)
         .padding(.horizontal, 10)
         .frame(width: 186)
         .frame(maxHeight: .infinity)
@@ -124,11 +124,11 @@ private struct SidebarCategoryRow: View {
         Button(action: action) {
             HStack(spacing: 9) {
                 Image(systemName: category.symbol)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: FontSize.row, weight: .medium))
                     .foregroundStyle(selected ? Theme.accent : Theme.secondaryText)
                     .frame(width: 18)
                 Text(category.title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .font(.system(size: FontSize.text, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? Theme.onBackground : Theme.secondaryText)
                 Spacer(minLength: 0)
             }
@@ -136,19 +136,19 @@ private struct SidebarCategoryRow: View {
             .frame(height: 32)
             .background {
                 if selected {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                         .fill(Theme.accentSoft)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                                 .strokeBorder(Theme.accentBorder, lineWidth: 1)
                         )
                         .matchedGeometryEffect(id: "settingsSidebarPill", in: namespace)
                 } else if hovering {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
                         .fill(Theme.surfaceHover)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -165,24 +165,24 @@ private struct SettingsSegmentedControl<T: Hashable>: View {
             ForEach(Array(options.enumerated()), id: \.offset) { _, item in
                 let active = selection == item.0
                 Button {
-                    withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
+                    withAnimation(Motion.selection) {
                         selection = item.0
                     }
                 } label: {
                     Text(item.1)
-                        .font(.system(size: 12, weight: active ? .semibold : .regular))
+                        .font(.system(size: FontSize.body, weight: active ? .semibold : .regular))
                         .foregroundStyle(active ? Theme.onBackground : Theme.tertiaryText)
                         .frame(maxWidth: .infinity)
                         .frame(height: 24)
                         .background {
                             if active {
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous)
                                     .fill(Theme.surface)
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous)
                                             .strokeBorder(Theme.outline, lineWidth: 0.75)
                                     )
-                                    .shadow(color: .black.opacity(0.08), radius: 1.5, y: 1)
+                                    .shadow(color: Theme.shadow.opacity(0.08), radius: 1.5, y: 1)
                                     .matchedGeometryEffect(id: "settingsSeg", in: ns)
                             }
                         }
@@ -192,9 +192,9 @@ private struct SettingsSegmentedControl<T: Hashable>: View {
             }
         }
         .padding(3)
-        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 8.5, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8.5, style: .continuous).strokeBorder(Theme.outline, lineWidth: 0.75))
-        .animation(.spring(response: 0.24, dampingFraction: 0.85), value: selection)
+        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: Radius.track, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.track, style: .continuous).strokeBorder(Theme.outline, lineWidth: 0.75))
+        .animation(Motion.selection, value: selection)
     }
 }
 
@@ -213,7 +213,7 @@ struct SettingsSection<Content: View>: View {
         VStack(alignment: .leading, spacing: 7) {
             if let title {
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: FontSize.body, weight: .medium))
                     .foregroundStyle(Theme.tertiaryText)
                     .padding(.leading, 4)
             }
@@ -237,11 +237,11 @@ struct SettingsRow<Trailing: View>: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: FontSize.text, weight: .medium))
                     .foregroundStyle(Theme.onBackground)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: FontSize.footnote))
                         .foregroundStyle(Theme.tertiaryText)
                         .lineLimit(1)
                 }
@@ -267,13 +267,13 @@ struct SettingsAccentButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.system(size: compact ? 12 : 12.5, weight: .semibold))
+                .font(.system(size: compact ? FontSize.body : FontSize.control, weight: .semibold))
                 .foregroundStyle(Theme.onAccent)
                 .padding(.horizontal, compact ? 11 : 13)
                 .frame(height: compact ? 26 : 28)
-                .background(Theme.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .background(Theme.accent, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                 .opacity(configuration.isPressed ? 0.82 : 1)
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
         }
     }
 }
@@ -286,11 +286,11 @@ struct SettingsTrashButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "trash")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: FontSize.body, weight: .medium))
                 .foregroundStyle(hovering ? Theme.error : Theme.tertiaryText)
                 .frame(width: 24, height: 24)
-                .background(hovering ? Theme.error.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(hovering ? Theme.error.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -351,10 +351,10 @@ struct ServersSettings: View {
                 ArohaListBox {
                     VStack(spacing: 10) {
                         Image(systemName: "server.rack")
-                            .font(.system(size: 26))
+                            .font(.system(size: FontSize.status))
                             .foregroundStyle(Theme.tertiaryText)
                         Text("还没有添加服务器或文件夹")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.system(size: FontSize.text, weight: .medium))
                             .foregroundStyle(Theme.secondaryText)
                         Button("添加…") { adding = true }
                             .buttonStyle(SettingsAccentButtonStyle(compact: true))
@@ -421,18 +421,18 @@ struct ServersSettings: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(a.effectiveName)
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(.system(size: FontSize.row, weight: .semibold))
                             .foregroundStyle(Theme.onBackground)
                             .lineLimit(1)
                         Text(a.kind.displayName)
-                            .font(.system(size: 10.5, weight: .medium))
+                            .font(.system(size: FontSize.tag, weight: .medium))
                             .foregroundStyle(Theme.secondaryText)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
-                            .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .background(Theme.surfaceHigh, in: RoundedRectangle(cornerRadius: Radius.tag, style: .continuous))
                     }
                     Text("\(a.userName ?? a.userId) · \(a.url)")
-                        .font(.system(size: 11.5))
+                        .font(.system(size: FontSize.footnote))
                         .foregroundStyle(Theme.tertiaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -471,7 +471,7 @@ struct ServersSettings: View {
 
     private func orderButton(_ symbol: String, _ help: String, isEnd: Bool, _ move: @escaping () -> Void) -> some View {
         Button(action: move) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .medium))
+            Image(systemName: symbol).font(.system(size: FontSize.caption, weight: .medium))
                 .foregroundStyle(isEnd ? Theme.tertiaryText.opacity(0.35) : Theme.tertiaryText)
                 .frame(width: 22, height: 22)
                 .contentShape(Rectangle())
@@ -486,15 +486,15 @@ struct ServersSettings: View {
         switch status[id] {
         case true?:
             Text("已连接")
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: FontSize.footnote, weight: .medium))
                 .foregroundStyle(Theme.secondaryText)
         case false?:
             Text("无法连接")
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: FontSize.footnote, weight: .medium))
                 .foregroundStyle(Theme.error)
         case nil:
             Text("检测中…")
-                .font(.system(size: 11.5))
+                .font(.system(size: FontSize.footnote))
                 .foregroundStyle(Theme.tertiaryText)
         }
     }
@@ -550,7 +550,7 @@ private struct ServerEditorSheet: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("编辑服务器").font(.title3.weight(.semibold)).foregroundStyle(Theme.onBackground)
-                    Text("\(account.kind.displayName) · \(account.name)").font(.system(size: 12)).foregroundStyle(Theme.tertiaryText)
+                    Text("\(account.kind.displayName) · \(account.name)").font(.system(size: FontSize.body)).foregroundStyle(Theme.tertiaryText)
                 }
                 Spacer()
                 Button { dismiss() } label: {
@@ -591,7 +591,7 @@ private struct ServerEditorSheet: View {
                             revealPassword.toggle()
                         } label: {
                             Image(systemName: revealPassword ? "eye.slash" : "eye")
-                                .font(.system(size: 12.5))
+                                .font(.system(size: FontSize.control))
                                 .foregroundStyle(Theme.secondaryText)
                         }
                         .buttonStyle(.plain)
@@ -602,9 +602,9 @@ private struct ServerEditorSheet: View {
                         } label: {
                             HStack(spacing: 3) {
                                 Image(systemName: copiedPassword ? "checkmark" : "doc.on.doc")
-                                    .font(.system(size: 11.5))
+                                    .font(.system(size: FontSize.footnote))
                                 if copiedPassword {
-                                    Text("已复制").font(.system(size: 11))
+                                    Text("已复制").font(.system(size: FontSize.caption))
                                 }
                             }
                             .foregroundStyle(copiedPassword ? Theme.accent : Theme.secondaryText)
@@ -618,12 +618,12 @@ private struct ServerEditorSheet: View {
 
             if let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(Theme.error)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let statusMessage {
                 Label(statusMessage, systemImage: "checkmark.circle.fill")
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(Theme.accent)
             }
 
@@ -669,11 +669,11 @@ private struct ServerEditorSheet: View {
     private func editorRow<Field: View>(_ label: String, @ViewBuilder field: () -> Field) -> some View {
         HStack(spacing: 10) {
             Text(label)
-                .font(.system(size: 12.5, weight: .medium))
+                .font(.system(size: FontSize.control, weight: .medium))
                 .foregroundStyle(Theme.secondaryText)
                 .frame(width: 82, alignment: .leading)
             field()
-                .font(.system(size: 13))
+                .font(.system(size: FontSize.text))
         }
         .padding(.horizontal, 12)
         .frame(height: 38)
@@ -862,14 +862,14 @@ struct PlaybackSettings: View {
             SettingsSection("快进快退") {
                 SettingsRow("短跳（← →）") {
                     HStack(spacing: 8) {
-                        Text("\(Int(seekShort)) 秒").font(.system(size: 12.5).monospacedDigit()).foregroundStyle(Theme.secondaryText)
+                        Text("\(Int(seekShort)) 秒").font(.system(size: FontSize.control).monospacedDigit()).foregroundStyle(Theme.secondaryText)
                         Stepper("", value: $seekShort, in: 1...60, step: 1).labelsHidden()
                     }
                 }
                 ArohaHairline()
                 SettingsRow("长跳（Shift + ← →）") {
                     HStack(spacing: 8) {
-                        Text("\(Int(seekLong)) 秒").font(.system(size: 12.5).monospacedDigit()).foregroundStyle(Theme.secondaryText)
+                        Text("\(Int(seekLong)) 秒").font(.system(size: FontSize.control).monospacedDigit()).foregroundStyle(Theme.secondaryText)
                         Stepper("", value: $seekLong, in: 10...600, step: 10).labelsHidden()
                     }
                 }
@@ -879,7 +879,7 @@ struct PlaybackSettings: View {
                 SettingsRow("音频延迟") {
                     HStack(spacing: 8) {
                         Text(String(format: "%+.2f 秒", audioDelay))
-                            .font(.system(size: 12.5).monospacedDigit())
+                            .font(.system(size: FontSize.control).monospacedDigit())
                             .foregroundStyle(Theme.secondaryText)
                         Stepper("", value: $audioDelay, in: -5...5, step: 0.05).labelsHidden()
                     }
@@ -905,16 +905,16 @@ struct PlaybackSettings: View {
             SettingsSection("高级") {
                 DisclosureGroup(isExpanded: $editingConf) {
                     TextEditor(text: $mpvConf)
-                        .font(.system(size: 12, design: .monospaced))
+                        .font(.system(size: FontSize.body, design: .monospaced))
                         .frame(minHeight: 120)
                         .scrollContentBackground(.hidden)
                         .padding(8)
-                        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.outline))
+                        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.outline))
                         .padding(.top, 8)
                 } label: {
                     Text("自定义 mpv.conf")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: FontSize.text, weight: .medium))
                         .foregroundStyle(Theme.onBackground)
                 }
                 .padding(.horizontal, 14)
@@ -977,7 +977,7 @@ struct SubtitleSettings: View {
                                 Circle()
                                     .fill(Color(hex: hex))
                                     .frame(width: 18, height: 18)
-                                    .overlay(Circle().strokeBorder(Color.black.opacity(0.25), lineWidth: 0.75))
+                                    .overlay(Circle().strokeBorder(Theme.shadow.opacity(0.25), lineWidth: 0.75))
                                     .overlay {
                                         if color.uppercased() == hex {
                                             Circle().strokeBorder(Theme.accent, lineWidth: 2).padding(-2)
@@ -1019,9 +1019,9 @@ struct SubtitleSettings: View {
     private func sliderRow(_ title: String, value: Binding<Double>, in range: ClosedRange<Double>, step: Double, label: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground)
+                Text(title).font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground)
                 Spacer()
-                Text(label).font(.system(size: 12.5).monospacedDigit()).foregroundStyle(Theme.secondaryText)
+                Text(label).font(.system(size: FontSize.control).monospacedDigit()).foregroundStyle(Theme.secondaryText)
             }
             ArohaSlider(value: value, in: range, step: step)
         }
@@ -1093,7 +1093,7 @@ struct ScreenshotSettings: View {
                 SettingsRow("保存位置") {
                     HStack(spacing: 8) {
                         Text(folder.isEmpty ? "图片 / Aroha" : (folder as NSString).abbreviatingWithTildeInPath)
-                            .font(.system(size: 12))
+                            .font(.system(size: FontSize.body))
                             .foregroundStyle(Theme.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -1135,7 +1135,7 @@ struct StorageSettings: View {
                 SettingsRow("媒体资料缓存") {
                     HStack(spacing: 10) {
                         Text(dataSize.map(Format.bytes) ?? "计算中…")
-                            .font(.system(size: 12.5).monospacedDigit())
+                            .font(.system(size: FontSize.control).monospacedDigit())
                             .foregroundStyle(Theme.secondaryText)
                         Button("清除") {
                             MediaCache.shared.clearAll()
@@ -1149,7 +1149,7 @@ struct StorageSettings: View {
                 SettingsRow("海报与背景图缓存") {
                     HStack(spacing: 10) {
                         Text(artworkSize.map(Format.bytes) ?? "计算中…")
-                            .font(.system(size: 12.5).monospacedDigit())
+                            .font(.system(size: FontSize.control).monospacedDigit())
                             .foregroundStyle(Theme.secondaryText)
                         Button("清除") {
                             ArtworkPipeline.clear()
@@ -1206,11 +1206,11 @@ struct StorageSettings: View {
 
             if let backupError {
                 Label(backupError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(Theme.error)
             } else if let backupNotice {
                 Label(backupNotice, systemImage: "checkmark.circle.fill")
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(Theme.accent)
             }
         }
@@ -1325,10 +1325,10 @@ struct AboutSettings: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Aroha").font(.title2.weight(.bold)).foregroundStyle(Theme.onBackground)
                         Text("版本 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "2.0")")
-                            .font(.system(size: 12.5))
+                            .font(.system(size: FontSize.control))
                             .foregroundStyle(Theme.secondaryText)
                         Text("GPL-3.0 开源软件")
-                            .font(.system(size: 11.5))
+                            .font(.system(size: FontSize.footnote))
                             .foregroundStyle(Theme.tertiaryText)
                     }
                     Spacer()
@@ -1356,7 +1356,7 @@ struct AboutSettings: View {
                             Text(c.licence)
                                 .foregroundStyle(Theme.tertiaryText)
                         }
-                        .font(.system(size: 12))
+                        .font(.system(size: FontSize.body))
                     }
                 }
             }
@@ -1376,7 +1376,7 @@ private struct UpdateCheckControl: View {
                 ProgressView().controlSize(.small).accessibilityHidden(true)
                 Text("正在检查更新…")
             case .current:
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.success)
                 Text("已是最新版本")
             case .noUpdate:
                 Text("暂无可用更新")
@@ -1396,7 +1396,7 @@ private struct UpdateCheckControl: View {
                     .disabled(!updates.available)
             }
         }
-        .font(.system(size: 12, weight: .medium))
+        .font(.system(size: FontSize.body, weight: .medium))
         .foregroundStyle(Theme.secondaryText)
     }
 

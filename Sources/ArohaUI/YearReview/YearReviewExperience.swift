@@ -60,23 +60,23 @@ struct YearReviewExperience: View {
 
   private var header: some View {
     HStack(spacing: 10) {
-      Image(systemName: "play.rectangle.fill").foregroundStyle(gold).font(.system(size: 17))
-      Text("Aroha").font(.system(size: 17, weight: .bold, design: .rounded))
+      Image(systemName: "play.rectangle.fill").foregroundStyle(gold).font(.system(size: FontSize.reviewLead))
+      Text("Aroha").font(.system(size: FontSize.reviewLead, weight: .bold, design: .rounded))
       Text("／").opacity(0.45)
       Text(page == 0 ? "年末特别放映" : year + "  年度回顾")
-        .font(.system(size: 13, weight: .medium)).tracking(1.2).opacity(0.85)
+        .font(.system(size: FontSize.text, weight: .medium)).tracking(1.2).opacity(0.85)
       if sample {
-        Text("示例数据").font(.system(size: 12, weight: .medium)).foregroundStyle(gold)
+        Text("示例数据").font(.system(size: FontSize.body, weight: .medium)).foregroundStyle(gold)
           .padding(.horizontal, 9).padding(.vertical, 4)
           .background(gold.opacity(0.14), in: Capsule())
       }
       Spacer()
       if page > 0 {
         Button(sample ? "看我的记录" : "看完整示例") { switchMode(!sample) }
-          .font(.system(size: 13, weight: .medium)).padding(.trailing, 13)
+          .font(.system(size: FontSize.text, weight: .medium)).padding(.trailing, 13)
       }
       Button(action: onClose) {
-        Image(systemName: "xmark").font(.system(size: 13, weight: .medium))
+        Image(systemName: "xmark").font(.system(size: FontSize.text, weight: .medium))
           .frame(width: 32, height: 32).background(.white.opacity(0.12), in: Circle())
       }.keyboardShortcut(.cancelAction).accessibilityLabel("关闭年度回顾")
     }
@@ -84,7 +84,7 @@ struct YearReviewExperience: View {
 
   private var invitation: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text(year).font(.system(size: 100, weight: .medium, design: .serif)).italic()
+      Text(year).font(.system(size: FontSize.reviewYear, weight: .medium, design: .serif)).italic()
         .tracking(-3).foregroundStyle(gold)
       headline("你的年度观影回顾")
       caption(review.seconds > 0 ? "还记得在这里按下播放的第一天吗？" : "等你看过第一部作品，这里就会有你的故事。")
@@ -97,7 +97,7 @@ struct YearReviewExperience: View {
       eyebrow("第一场放映  ·  " + firstDay)
       headline("从这一幕开始")
       if let favorite = data.favorites.first {
-        Text(favorite.title).font(.system(size: 23, weight: .semibold))
+        Text(favorite.title).font(.system(size: FontSize.reviewWork, weight: .semibold))
           .lineLimit(2).fixedSize(horizontal: false, vertical: true).foregroundStyle(gold)
       }
       caption("你在这部作品上停留了 " + time(data.seconds) + "。\n下次按下播放，我们再接着写。")
@@ -133,16 +133,16 @@ struct YearReviewExperience: View {
       headline("陪你最久的故事")
       ForEach(Array(data.favorites.prefix(3).enumerated()), id: \.offset) { index, item in
         HStack(spacing: 14) {
-          Text(String(format: "%02d", index + 1)).font(.system(size: 25, design: .serif)).italic()
+          Text(String(format: "%02d", index + 1)).font(.system(size: FontSize.reviewRank, design: .serif)).italic()
             .foregroundStyle(gold)
           VStack(alignment: .leading, spacing: 5) {
-            Text(item.title).font(.system(size: 17, weight: .medium)).lineLimit(1).help(item.title)
+            Text(item.title).font(.system(size: FontSize.reviewLead, weight: .medium)).lineLimit(1).help(item.title)
             if item.episodes > 0 {
-              Text("看过 " + String(item.episodes) + " 集").font(.system(size: 12)).opacity(0.68)
+              Text("看过 " + String(item.episodes) + " 集").font(.system(size: FontSize.body)).opacity(0.68)
             }
           }
           Spacer()
-          Text(time(item.seconds)).font(.system(size: 14, weight: .medium)).foregroundStyle(gold).fixedSize()
+          Text(time(item.seconds)).font(.system(size: FontSize.heading, weight: .medium)).foregroundStyle(gold).fixedSize()
         }.frame(width: 428, alignment: .leading)
       }
     }
@@ -163,10 +163,10 @@ struct YearReviewExperience: View {
       if page == 0 {
         primary(review.seconds > 0 ? "打开我的回顾" : "预览完整示例", icon: "play.fill", action: advance)
         if review.seconds > 0 {
-          Button("看完整示例") { switchMode(true) }.font(.system(size: 14, weight: .medium))
+          Button("看完整示例") { switchMode(true) }.font(.system(size: FontSize.heading, weight: .medium))
         }
         Spacer()
-        Button("稍后再看", action: onClose).font(.system(size: 13)).opacity(0.88)
+        Button("稍后再看", action: onClose).font(.system(size: FontSize.text)).opacity(0.88)
       } else {
         Button(action: back) {
           Image(systemName: "chevron.backward").frame(width: 40, height: 40)
@@ -191,22 +191,22 @@ struct YearReviewExperience: View {
   private func primary(_ text: String, icon: String, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       HStack(spacing: 9) {
-        Image(systemName: icon).font(.system(size: 12, weight: .bold))
-        Text(text).font(.system(size: 15, weight: .semibold))
+        Image(systemName: icon).font(.system(size: FontSize.body, weight: .bold))
+        Text(text).font(.system(size: FontSize.subtitle, weight: .semibold))
       }.foregroundStyle(Color(rgb: 0x19203D)).padding(.horizontal, 23)
         .frame(height: 43).background(gold, in: Capsule()).contentShape(Capsule())
     }.keyboardShortcut(.defaultAction)
   }
 
   private func headline(_ s: String) -> some View {
-    Text(s).font(.system(size: 41, weight: .semibold, design: .serif)).lineLimit(1)
+    Text(s).font(.system(size: FontSize.reviewTitle, weight: .semibold, design: .serif)).lineLimit(1)
       .minimumScaleFactor(0.65)
   }
   private func eyebrow(_ s: String) -> some View {
-    Text(s).font(.system(size: 14, weight: .semibold)).tracking(1.8).foregroundStyle(gold)
+    Text(s).font(.system(size: FontSize.heading, weight: .semibold)).tracking(1.8).foregroundStyle(gold)
   }
   private func caption(_ s: String) -> some View {
-    Text(s).font(.system(size: 16)).lineSpacing(7).foregroundStyle(.white.opacity(0.85))
+    Text(s).font(.system(size: FontSize.title)).lineSpacing(7).foregroundStyle(.white.opacity(0.85))
       .frame(maxWidth: 438, alignment: .leading)
   }
   private var firstDay: String {
@@ -222,7 +222,7 @@ struct YearReviewExperience: View {
     return String(h) + " 小时" + (m == 0 ? "" : " " + String(m) + " 分钟")
   }
 
-  private var motion: Animation? { reduceMotion ? nil : .easeInOut(duration: 0.35) }
+  private var motion: Animation? { reduceMotion ? nil : Motion.page }
   private func advance() {
     withAnimation(motion) {
       if page == 0 && review.seconds == 0 { sample = true }

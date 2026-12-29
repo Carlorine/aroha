@@ -8,7 +8,7 @@ import ArohaPluginSDK
 struct BangumiMark: View {
     var body: some View {
         Text("bgm")
-            .font(.system(size: 11.5, weight: .bold))
+            .font(.system(size: FontSize.footnote, weight: .bold))
             .foregroundStyle(Theme.accent)
             .lineLimit(1)
             .fixedSize()
@@ -74,11 +74,11 @@ struct BangumiSheet: View {
                             Group {
                                 if saving { ProgressView().controlSize(.small).tint(Theme.onAccent) } else { Text("连接") }
                             }
-                            .font(.system(size: 12.5, weight: .semibold))
+                            .font(.system(size: FontSize.control, weight: .semibold))
                             .foregroundStyle(Theme.onAccent)
                             .padding(.horizontal, 14)
                             .frame(height: 26)
-                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .background(Theme.accent, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                         }
                         .buttonStyle(.plain)
                         .opacity(canConnect ? 1 : 0.45)
@@ -86,7 +86,7 @@ struct BangumiSheet: View {
                     }
                 }
                 if let error {
-                    Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning)
                 }
             }
             .padding(20)
@@ -190,22 +190,22 @@ struct BangumiWatchingPage: View {
     private var connect: some View {
         VStack(spacing: 16) {
             Image(systemName: "star.square.on.square")
-                .font(.system(size: 40, weight: .medium))
+                .font(.system(size: FontSize.empty, weight: .medium))
                 .foregroundStyle(Theme.tertiaryText)
             Text("连接 Bangumi")
                 .font(.title2.weight(.semibold))
             Text("看完自动同步进度，追番列表直达媒体库。")
-                .font(.system(size: 13))
+                .font(.system(size: FontSize.text))
                 .foregroundStyle(Theme.tertiaryText)
             Button {
                 sheet = true
             } label: {
                 Text("连接 Bangumi…")
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: FontSize.row, weight: .semibold))
                     .foregroundStyle(Theme.onAccent)
                     .padding(.horizontal, 18)
                     .frame(height: 34)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
             }
             .buttonStyle(.plain)
         }
@@ -219,13 +219,13 @@ struct BangumiWatchingPage: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text("追番").font(.title.weight(.bold))
                     if !bgm.watching.isEmpty {
-                        Text("在看 \(bgm.watching.count) 部").font(.system(size: 13)).foregroundStyle(Theme.tertiaryText)
+                        Text("在看 \(bgm.watching.count) 部").font(.system(size: FontSize.text)).foregroundStyle(Theme.tertiaryText)
                     }
                     Spacer(minLength: 12)
                     if bgm.loadingWatching || index.loading {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
-                            Text(index.loading ? "正在整理媒体库…" : "正在同步…").font(.system(size: 12)).foregroundStyle(Theme.tertiaryText)
+                            Text(index.loading ? "正在整理媒体库…" : "正在同步…").font(.system(size: FontSize.body)).foregroundStyle(Theme.tertiaryText)
                         }
                     }
                     Button {
@@ -236,7 +236,7 @@ struct BangumiWatchingPage: View {
                             _ = await (a, b)
                         }
                     } label: {
-                        Label("刷新", systemImage: "arrow.clockwise").font(.system(size: 12.5, weight: .medium))
+                        Label("刷新", systemImage: "arrow.clockwise").font(.system(size: FontSize.control, weight: .medium))
                     }
                     .disabled(bgm.loadingWatching || index.loading)
                     Menu {
@@ -244,34 +244,34 @@ struct BangumiWatchingPage: View {
                         Divider()
                         Button("断开", role: .destructive) { bgm.disconnect() }
                     } label: {
-                        Label(bgm.nickname ?? bgm.user ?? "Bangumi", systemImage: "person.crop.circle").font(.system(size: 12.5, weight: .medium))
+                        Label(bgm.nickname ?? bgm.user ?? "Bangumi", systemImage: "person.crop.circle").font(.system(size: FontSize.control, weight: .medium))
                     }
                     .menuStyle(.button)
                     .fixedSize()
                 }
 
                 if bgm.hasWatching, let e = bgm.watchingError {
-                    Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
+                    Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning).font(.callout)
                 } else if index.failed {
-                    Label("媒体库暂时连不上，稍后点刷新再试", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
+                    Label("媒体库暂时连不上，稍后点刷新再试", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning).font(.callout)
                 }
                 if bgm.pendingCount > 0 {
                     Label("\(bgm.pendingCount) 集的观看记录等待同步到 Bangumi", systemImage: "clock.arrow.circlepath")
                         .font(.callout).foregroundStyle(Theme.tertiaryText)
                 }
                 if let message {
-                    Text(message).font(.callout).foregroundStyle(.orange)
+                    Text(message).font(.callout).foregroundStyle(Theme.warning)
                 }
 
                 if !bgm.hasWatching, let e = bgm.watchingError {
                     VStack(alignment: .leading, spacing: 10) {
-                        Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
+                        Label(e, systemImage: "exclamationmark.triangle.fill").foregroundStyle(Theme.warning).font(.callout)
                         Button("重试") { Task { await bgm.loadWatching(force: true) } }
                     }
                     .padding(.vertical, 40)
                 } else if bgm.hasWatching, bgm.watching.isEmpty, !bgm.loadingWatching {
                     Text("Bangumi 上还没有「在看」的动画")
-                        .font(.system(size: 13))
+                        .font(.system(size: FontSize.text))
                         .foregroundStyle(Theme.tertiaryText)
                         .padding(.vertical, 40)
                 } else {
@@ -343,15 +343,15 @@ struct BangumiWatchingCard: View {
                     ArtworkImage(subject.image.flatMap(URL.init(string:)), size: posterSize, symbol: "star.square.on.square")
                         .frame(width: width, height: width.map { $0 * 1.5 })
                         .aspectRatio(2 / 3, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.outline.opacity(0.6), lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: Radius.small, style: .continuous).strokeBorder(Theme.outline.opacity(0.6), lineWidth: 1))
                         .overlay {
                             if opening {
-                                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black.opacity(0.45))
-                                ProgressView().controlSize(.small).tint(.white)
+                                RoundedRectangle(cornerRadius: Radius.small, style: .continuous).fill(Theme.Artwork.shade.opacity(0.45))
+                                ProgressView().controlSize(.small).tint(Theme.Artwork.ink)
                             }
                         }
-                        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .contentShape(RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                 }
                 .buttonStyle(.plain)
                 .disabled(missing)
@@ -361,15 +361,15 @@ struct BangumiWatchingCard: View {
                         serverPickerOpen.toggle()
                     } label: {
                         HStack(spacing: 3) {
-                            Image(systemName: "server.rack").font(.system(size: 9, weight: .semibold))
-                            Text("\(hits.count)").font(.system(size: 10.5, weight: .bold).monospacedDigit())
+                            Image(systemName: "server.rack").font(.system(size: FontSize.mini, weight: .semibold))
+                            Text("\(hits.count)").font(.system(size: FontSize.tag, weight: .bold).monospacedDigit())
                         }
                         .foregroundStyle(Theme.onPrimary)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2.5)
-                        .background(Theme.primary, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        .shadow(color: .black.opacity(0.28), radius: 4, y: 1)
-                        .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        .background(Theme.primary, in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
+                        .shadow(color: Theme.Artwork.shade.opacity(0.28), radius: 4, y: 1)
+                        .contentShape(RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .padding(6)
@@ -377,8 +377,8 @@ struct BangumiWatchingCard: View {
                     .popover(isPresented: $serverPickerOpen, arrowEdge: .bottom) {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("选择媒体服务器")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.55))
+                                .font(.system(size: FontSize.caption, weight: .medium))
+                                .foregroundStyle(Theme.Panel.ink.opacity(0.55))
                                 .padding(.horizontal, 8)
                                 .padding(.bottom, 2)
                             ForEach(hits, id: \.self) { hit in
@@ -388,16 +388,16 @@ struct BangumiWatchingCard: View {
                                 } label: {
                                     HStack(spacing: 7) {
                                         Image(systemName: "server.rack")
-                                            .font(.system(size: 11.5))
-                                            .foregroundStyle(.white.opacity(0.75))
+                                            .font(.system(size: FontSize.footnote))
+                                            .foregroundStyle(Theme.Panel.ink.opacity(0.75))
                                         Text(BangumiOpen.serverName(hit.serverId))
-                                            .font(.system(size: 12.5, weight: .medium))
-                                            .foregroundStyle(.white)
+                                            .font(.system(size: FontSize.control, weight: .medium))
+                                            .foregroundStyle(Theme.Panel.ink)
                                         Spacer(minLength: 8)
                                     }
                                     .padding(.horizontal, 8)
                                     .frame(height: 28)
-                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .background(Theme.Panel.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
                                     .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
@@ -405,7 +405,7 @@ struct BangumiWatchingCard: View {
                         }
                         .padding(10)
                         .frame(minWidth: 168)
-                        .frostedPanel(cornerRadius: 12)
+                        .frostedPanel(cornerRadius: Radius.card)
                     }
                 }
             }
@@ -413,11 +413,11 @@ struct BangumiWatchingCard: View {
             Button { onOpen(nil) } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(subject.display)
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.system(size: FontSize.text, weight: .medium))
                         .foregroundStyle(Theme.onBackground)
                         .lineLimit(1)
                     Text(secondaryLine)
-                        .font(.system(size: 11.5))
+                        .font(.system(size: FontSize.footnote))
                         .foregroundStyle(Theme.tertiaryText)
                         .lineLimit(1)
                 }
@@ -498,21 +498,21 @@ struct BangumiDetailBadge: View {
                         BangumiMark()
                         if let s = info?.score, s > 0 {
                             Text(String(format: "%.1f", s))
-                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                                .font(.system(size: FontSize.body, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(Theme.onBackground)
                         }
                         if info == nil {
-                            Text("匹配").font(.system(size: 11.5, weight: .medium))
+                            Text("匹配").font(.system(size: FontSize.footnote, weight: .medium))
                         }
                         if let status = info?.status {
-                            Text(status).font(.system(size: 11.5, weight: .medium))
+                            Text(status).font(.system(size: FontSize.footnote, weight: .medium))
                                 .foregroundStyle(Theme.secondaryText)
                         }
                         if let info, let watched = info.watched {
                             Text("·")
                                 .foregroundStyle(Theme.tertiaryText)
                             Text(info.eps > 0 ? "\(watched)/\(info.eps)" : "\(watched)")
-                                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                                .font(.system(size: FontSize.footnote, weight: .medium).monospacedDigit())
                                 .foregroundStyle(Theme.secondaryText)
                         }
                     }
@@ -527,7 +527,7 @@ struct BangumiDetailBadge: View {
                 .accessibilityIdentifier("detail.bangumi")
                 .popover(isPresented: $popoverOpen, arrowEdge: .bottom) {
                     BangumiDetailPopover(item: item, ref: ref, info: info)
-                        .frostedPanel(cornerRadius: 16)
+                        .frostedPanel(cornerRadius: Radius.panel)
                 }
             }
         }
@@ -567,26 +567,26 @@ private struct BangumiDetailPopover: View {
                         HStack(spacing: 6) {
                             BangumiMark()
                             Text(info.title)
-                                .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(.white)
+                                .font(.system(size: FontSize.row, weight: .semibold))
+                                .foregroundStyle(Theme.Panel.ink)
                                 .lineLimit(2)
                         }
                         HStack(spacing: 8) {
                             if let s = info.score, s > 0 {
                                 Text(String(format: "评分 %.1f", s))
-                                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.84))
+                                    .font(.system(size: FontSize.body, weight: .medium).monospacedDigit())
+                                    .foregroundStyle(Theme.Panel.label)
                             }
                             if let r = info.rank, r > 0 {
                                 Text("排名 #\(r)")
-                                    .font(.system(size: 12).monospacedDigit())
-                                    .foregroundStyle(.white.opacity(0.58))
+                                    .font(.system(size: FontSize.body).monospacedDigit())
+                                    .foregroundStyle(Theme.Panel.ink.opacity(0.58))
                             }
                             let prog = progressLine(info)
                             if !prog.isEmpty {
                                 Text(prog)
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.white.opacity(0.58))
+                                    .font(.system(size: FontSize.body))
+                                    .foregroundStyle(Theme.Panel.ink.opacity(0.58))
                             }
                         }
                     }
@@ -595,21 +595,21 @@ private struct BangumiDetailPopover: View {
                         CommunityNav.openWeb("https://bgm.tv/subject/\(info.subject)")
                     } label: {
                         Image(systemName: "arrow.up.right")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .font(.system(size: FontSize.body, weight: .medium))
+                            .foregroundStyle(Theme.Panel.ink.opacity(0.75))
                             .frame(width: 26, height: 26)
-                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .background(Theme.Panel.fill, in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .help("在 Bangumi 打开")
                 }
 
                 if item.kind != .movie {
-                    Rectangle().fill(Color.white.opacity(0.09)).frame(height: 1)
+                    Rectangle().fill(Theme.Panel.divider).frame(height: 1)
                     if loadingEpisodes {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("正在加载剧集进度…").font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                            Text("正在加载剧集进度…").font(.system(size: FontSize.body)).foregroundStyle(Theme.Panel.ink.opacity(0.6))
                         }
                         .padding(.vertical, 8)
                     } else if !episodes.isEmpty {
@@ -620,11 +620,11 @@ private struct BangumiDetailPopover: View {
                                         toggle(e, subject: info.subject)
                                     } label: {
                                         Text("\(e.ep)")
-                                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                                            .font(.system(size: FontSize.footnote, weight: .semibold).monospacedDigit())
                                             .frame(width: 36, height: 26)
-                                            .background(e.watched ? Theme.accent : Color.white.opacity(0.08),
-                                                        in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                            .foregroundStyle(e.watched ? Theme.onAccent : .white.opacity(0.75))
+                                            .background(e.watched ? Theme.accent : Theme.Panel.fill,
+                                                        in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
+                                            .foregroundStyle(e.watched ? Theme.onAccent : Theme.Panel.ink.opacity(0.75))
                                             .opacity(busy == e.id ? 0.5 : 1)
                                     }
                                     .buttonStyle(.plain)
@@ -641,7 +641,7 @@ private struct BangumiDetailPopover: View {
 
             if item.kind != .movie {
                 if correcting || info == nil {
-                    Text("匹配第 \(ref.season) 季").font(.system(size: 12, weight: .medium))
+                    Text("匹配第 \(ref.season) 季").font(.system(size: FontSize.body, weight: .medium))
                     HStack {
                         TextField("Bangumi 条目 ID 或链接", text: $subjectInput)
                             .textFieldStyle(.roundedBorder)
@@ -669,7 +669,7 @@ private struct BangumiDetailPopover: View {
                         if corrected { Button("撤销校正") { Task { await bgm.undoCorrection(ref) } } }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(Theme.secondaryText)
                 }
             }
@@ -677,7 +677,7 @@ private struct BangumiDetailPopover: View {
         }
         .padding(16)
         .frame(width: 336)
-        .foregroundStyle(.white)
+        .foregroundStyle(Theme.Panel.ink)
         .tint(Theme.accent)
         .task(id: "\(info?.subject ?? 0)#\(bgm.user ?? "")#\(bgm.detailRevision)") {
             guard let sid = info?.subject, item.kind != .movie else { episodes = []; return }
@@ -741,7 +741,7 @@ struct BangumiConfigView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("账号")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: FontSize.body, weight: .medium))
                     .foregroundStyle(Theme.tertiaryText)
                     .padding(.leading, 4)
                 ArohaListBox {
@@ -749,7 +749,7 @@ struct BangumiConfigView: View {
                         HStack {
                             if bgm.connected {
                                 Text("已连接：\(bgm.nickname ?? bgm.user ?? "")")
-                                    .font(.system(size: 13, weight: .medium))
+                                    .font(.system(size: FontSize.text, weight: .medium))
                                     .foregroundStyle(Theme.onBackground)
                                 Spacer()
                                 Button("打开主页") { if let u = bgm.user { CommunityNav.openWeb("https://bgm.tv/user/\(u)") } }
@@ -758,29 +758,29 @@ struct BangumiConfigView: View {
                                     .controlSize(.small)
                             } else {
                                 Text(bgm.userError ?? "尚未连接 Bangumi 账号")
-                                    .font(.system(size: 12.5))
+                                    .font(.system(size: FontSize.control))
                                     .foregroundStyle(Theme.tertiaryText)
                                 Spacer()
                                 Button {
                                     sheet = true
                                 } label: {
                                     Text("连接 Bangumi…")
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(.system(size: FontSize.body, weight: .semibold))
                                         .foregroundStyle(Theme.onAccent)
                                         .padding(.horizontal, 11)
                                         .frame(height: 26)
-                                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: Radius.button, style: .continuous))
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
                         if let line = bgm.lastSync {
-                            Text(line).font(.system(size: 12)).foregroundStyle(Theme.tertiaryText)
+                            Text(line).font(.system(size: FontSize.body)).foregroundStyle(Theme.tertiaryText)
                         }
                         if bgm.pendingCount > 0 {
                             ArohaHairline()
                             HStack {
-                                Text("待同步 \(bgm.pendingCount) 集").font(.system(size: 12)).foregroundStyle(Theme.tertiaryText)
+                                Text("待同步 \(bgm.pendingCount) 集").font(.system(size: FontSize.body)).foregroundStyle(Theme.tertiaryText)
                                 Spacer()
                                 Button("立即重试") { Task { await bgm.flushPending() } }.controlSize(.small)
                             }
@@ -799,7 +799,7 @@ struct BangumiConfigView: View {
 
     private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
         HStack {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.onBackground)
+            Text(title).font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(Theme.onBackground)
             Spacer()
             Toggle("", isOn: isOn)
                 .toggleStyle(.switch)

@@ -291,7 +291,7 @@ struct LibraryMatchView: View {
                         .buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(Theme.accent)
                         .disabled(model.isBusy)
                 }
-                .font(.system(size: 12))
+                .font(.system(size: FontSize.body))
                 .padding(.horizontal, 18).frame(height: 36)
             }
         }
@@ -300,19 +300,19 @@ struct LibraryMatchView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Text(title).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.onBackground).lineLimit(1)
+            Text(title).font(.system(size: FontSize.heading, weight: .semibold)).foregroundStyle(Theme.onBackground).lineLimit(1)
             ArohaSegmentedPicker(options: [(true, "未识别"), (false, "全部")], selection: Binding(
                 get: { model.isOpen }, set: { isOpen in Task { await model.show(isOpen: isOpen, words: model.words) } }))
                 .fixedSize()
             Spacer(minLength: 0)
             HStack(spacing: 6) {
-                Image(systemName: "line.3.horizontal.decrease").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.tertiaryText)
-                TextField("筛选", text: $words).textFieldStyle(.plain).font(.system(size: 12.5))
+                Image(systemName: "line.3.horizontal.decrease").font(.system(size: FontSize.caption, weight: .medium)).foregroundStyle(Theme.tertiaryText)
+                TextField("筛选", text: $words).textFieldStyle(.plain).font(.system(size: FontSize.control))
                     .onChange(of: words) { Task { await model.show(isOpen: model.isOpen, words: words.trimmingCharacters(in: .whitespaces)) } }
             }
             .padding(.horizontal, 9).frame(width: 150, height: 28)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.outline))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.outline))
             Button(action: close) { Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(Theme.tertiaryText) }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
@@ -341,17 +341,17 @@ private struct LibraryMatchRow: View {
             Button { Task { await model.toggle(group) } } label: {
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(group.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.onBackground).lineLimit(1)
-                        Text(LibraryMatchText.detail(group)).font(.system(size: 11.5)).foregroundStyle(Theme.tertiaryText).lineLimit(1)
+                        Text(group.title).font(.system(size: FontSize.text, weight: .semibold)).foregroundStyle(Theme.onBackground).lineLimit(1)
+                        Text(LibraryMatchText.detail(group)).font(.system(size: FontSize.footnote)).foregroundStyle(Theme.tertiaryText).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     Text(LibraryMatchText.status(group.status))
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: FontSize.footnote, weight: .medium))
                         .foregroundStyle(group.isOpenQuestion ? Theme.accent : Theme.secondaryText)
                         .lineLimit(1)
                         .frame(maxWidth: 220, alignment: .trailing)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.tertiaryText)
+                        .font(.system(size: FontSize.mini, weight: .bold)).foregroundStyle(Theme.tertiaryText)
                         .rotationEffect(.degrees(isUnfolded ? 90 : 0))
                 }
                 .contentShape(Rectangle())
@@ -371,7 +371,7 @@ private struct LibraryMatchRow: View {
                 ForEach(Array(files.names.enumerated()), id: \.offset) { Text($0.element) }
                 if files.more > 0 { Text("还有 \(files.more) 个") }
             }
-            .font(.system(size: 11.5)).foregroundStyle(Theme.tertiaryText).lineLimit(1).truncationMode(.middle)
+            .font(.system(size: FontSize.footnote)).foregroundStyle(Theme.tertiaryText).lineLimit(1).truncationMode(.middle)
 
             if !choices.isEmpty {
                 ScrollView(.horizontal) {
@@ -384,16 +384,16 @@ private struct LibraryMatchRow: View {
                 .scrollIndicators(.never)
                 .disabled(model.isBusy)
             } else if model.found != nil {
-                Text("没有找到").font(.system(size: 12)).foregroundStyle(Theme.tertiaryText)
+                Text("没有找到").font(.system(size: FontSize.body)).foregroundStyle(Theme.tertiaryText)
             }
             if let problem = model.problem {
-                Text(problem).font(.system(size: 12)).foregroundStyle(Theme.error)
+                Text(problem).font(.system(size: FontSize.body)).foregroundStyle(Theme.error)
             }
 
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.tertiaryText)
-                    TextField("搜索作品", text: Bindable(model).query).textFieldStyle(.plain).font(.system(size: 12.5))
+                    Image(systemName: "magnifyingglass").font(.system(size: FontSize.caption, weight: .medium)).foregroundStyle(Theme.tertiaryText)
+                    TextField("搜索作品", text: Bindable(model).query).textFieldStyle(.plain).font(.system(size: FontSize.control))
                         .onSubmit { Task { await model.search() } }
                     if model.isSearching { ProgressView().controlSize(.mini) }
                 }
@@ -404,7 +404,7 @@ private struct LibraryMatchRow: View {
                         TextField("起始集", text: Bindable(model).start, prompt: .example("自动"))
                             .textFieldStyle(.plain).frame(width: 34)
                     }
-                    .font(.system(size: 12.5))
+                    .font(.system(size: FontSize.control))
                     .fixedSize()
                     .modifier(LibraryFieldBox())
                     .help("文件里的第几集是这部作品的第 1 集")
@@ -423,8 +423,8 @@ private struct LibraryFieldBox: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 9).frame(height: 28)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Theme.outline))
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous).strokeBorder(Theme.outline))
     }
 }
 
@@ -439,10 +439,10 @@ private struct LibraryChoice: View {
             VStack(alignment: .leading, spacing: 4) {
                 ArtworkImage(subject.cover, size: Self.size, title: subject.title)
                     .frame(width: Self.size.width, height: Self.size.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                Text(subject.title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.onBackground)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                Text(subject.title).font(.system(size: FontSize.footnote, weight: .medium)).foregroundStyle(Theme.onBackground)
                     .lineLimit(2).multilineTextAlignment(.leading)
-                Text(LibraryMatchText.detail(subject)).font(.system(size: 10.5)).foregroundStyle(Theme.tertiaryText).lineLimit(1)
+                Text(LibraryMatchText.detail(subject)).font(.system(size: FontSize.tag)).foregroundStyle(Theme.tertiaryText).lineLimit(1)
             }
             .frame(width: Self.size.width, alignment: .leading)
             .contentShape(Rectangle())

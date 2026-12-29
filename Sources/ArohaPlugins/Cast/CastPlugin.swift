@@ -173,9 +173,9 @@ final class CastController {
         codePanel?.close()
         codePanel = CastPanel(title: "投屏配对", size: CGSize(width: 300, height: 170)) {
             VStack(spacing: 10) {
-                Text("「\(sender)」想投屏到本机").font(.system(size: 13))
-                Text(code).font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit()).kerning(8)
-                Text("在对方 Mac 上输入这个配对码").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text("「\(sender)」想投屏到本机").font(.system(size: FontSize.text))
+                Text(code).font(.system(size: FontSize.empty, weight: .bold, design: .rounded).monospacedDigit()).kerning(8)
+                Text("在对方 Mac 上输入这个配对码").font(.system(size: FontSize.caption)).foregroundStyle(.secondary)
             }
             .padding(20)
         }
@@ -350,14 +350,14 @@ private struct CastPairingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(wrong ? "配对码不对，请重新输入" : "输入「\(receiver)」上显示的配对码")
-                .font(.system(size: 13.5, weight: .semibold))
+                .font(.system(size: FontSize.row, weight: .semibold))
                 .foregroundStyle(wrong ? Theme.error : Theme.onBackground)
             Text("4 位数字，显示在接收端屏幕上。")
-                .font(.system(size: 12))
+                .font(.system(size: FontSize.body))
                 .foregroundStyle(Theme.tertiaryText)
             TextField("0000", text: $code)
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 16, weight: .medium).monospacedDigit())
+                .font(.system(size: FontSize.title, weight: .medium).monospacedDigit())
                 .focused($focused)
                 .onSubmit {
                     let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -392,13 +392,13 @@ struct CastRemoteView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Image(systemName: "tv.and.mediabox")
-                Text("正在投屏到 \(controller.remoteName ?? "")").font(.system(size: 12, weight: .semibold))
+                Text("正在投屏到 \(controller.remoteName ?? "")").font(.system(size: FontSize.body, weight: .semibold))
                 Spacer()
                 Button("断开") { controller.disconnect() }.controlSize(.small)
             }
-            Text(status?.title ?? "等待接收端开始播放…").font(.system(size: 13)).lineLimit(1)
+            Text(status?.title ?? "等待接收端开始播放…").font(.system(size: FontSize.text)).lineLimit(1)
             if let error = controller.remoteError {
-                Text(error).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(2)
+                Text(error).font(.system(size: FontSize.caption)).foregroundStyle(Theme.warning).lineLimit(2)
             }
             let duration = max(status?.duration ?? 0, 1)
             Slider(value: Binding(get: { drag ?? status?.position ?? 0 }, set: { drag = $0 }), in: 0...duration) { editing in
@@ -407,7 +407,7 @@ struct CastRemoteView: View {
             .controlSize(.small)
             HStack(spacing: 18) {
                 Text(Self.time(status?.position ?? 0) + " / " + Self.time(status?.duration ?? 0))
-                    .font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+                    .font(.system(size: FontSize.caption).monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
                 Button { controller.remote(.command("seekBy", -10)) } label: { Image(systemName: "gobackward.10") }
                 Button { controller.remote(.command("toggle")) } label: {
@@ -417,7 +417,7 @@ struct CastRemoteView: View {
                 Button { controller.remote(.command("stop")) } label: { Image(systemName: "stop.fill") }
             }
             .buttonStyle(.plain)
-            .font(.system(size: 16))
+            .font(.system(size: FontSize.title))
         }
         .padding(16)
     }

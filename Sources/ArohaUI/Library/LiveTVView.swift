@@ -22,7 +22,7 @@ struct LiveTVView: View {
                 HStack(alignment: .center, spacing: 10) {
                     if !shown.isEmpty {
                         Text("\(shown.count) 个频道")
-                            .font(.system(size: 13, weight: .medium).monospacedDigit())
+                            .font(.system(size: FontSize.text, weight: .medium).monospacedDigit())
                             .foregroundStyle(Theme.tertiaryText)
                     }
                     if loading { ProgressView().controlSize(.small) }
@@ -67,15 +67,15 @@ struct LiveTVView: View {
                 ArtworkImage(Cards.artwork(ch, shape: .square, width: 44), size: CGSize(width: 44, height: 44),
                              symbol: "antenna.radiowaves.left.and.right", contentMode: .fit)
                     .frame(width: 44, height: 44)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                Text(ch.title).font(.system(size: 13, weight: .semibold)).lineLimit(1).frame(width: 160, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
+                Text(ch.title).font(.system(size: FontSize.text, weight: .semibold)).lineLimit(1).frame(width: 160, alignment: .leading)
                 VStack(alignment: .leading, spacing: 4) {
                     if let current {
                         HStack(spacing: 6) {
-                            Text("正在播出").font(.caption2.weight(.bold)).foregroundStyle(.white)
+                            Text("正在播出").font(.caption2.weight(.bold)).foregroundStyle(Theme.onLive)
                                 .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(Theme.live, in: RoundedRectangle(cornerRadius: 4))
-                            Text(current.title).font(.system(size: 13)).lineLimit(1)
+                                .background(Theme.live, in: RoundedRectangle(cornerRadius: Radius.tag))
+                            Text(current.title).font(.system(size: FontSize.text)).lineLimit(1)
                             Text("\(Format.time(current.start))–\(Format.time(current.end))").font(.caption.monospacedDigit()).foregroundStyle(Theme.tertiaryText)
                         }
                         let p = now.timeIntervalSince(current.start) / max(current.end.timeIntervalSince(current.start), 1)

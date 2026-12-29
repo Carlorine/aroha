@@ -40,7 +40,7 @@ public struct PlayerScreen: View {
         let model = PlayerModel.shared
         let host = PluginHost.shared
         ZStack {
-            Color.black
+            Theme.Panel.backdrop
             PlayerVideoView()
             overlays(host, .belowControls, model)
             // Explicit click layer strictly BELOW chrome and interactive overlays so buttons/HUDs always win clicks.
@@ -67,7 +67,7 @@ public struct PlayerScreen: View {
             overlays(host, .top, model)
             PlayerScreenshotToast(chrome: chrome)
             if chrome.screenshotFlash {
-                Color.white.opacity(0.68)
+                Theme.Panel.ink.opacity(0.68)
                     .ignoresSafeArea()
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -98,9 +98,9 @@ public struct PlayerScreen: View {
         .onChange(of: model.controlHolds) { old, new in
             if !new.isSubset(of: old) { chrome.activity() }
         }
-        .animation(.easeInOut(duration: 0.25), value: chrome.controlsVisible)
-        .animation(.easeInOut(duration: 0.2), value: chrome.showStats)
-        .animation(.easeOut(duration: 0.15), value: chrome.screenshotFlash)
+        .animation(Motion.chrome, value: chrome.controlsVisible)
+        .animation(Motion.notice, value: chrome.showStats)
+        .animation(Motion.tooltip, value: chrome.screenshotFlash)
         .preferredColorScheme(.dark)
     }
 

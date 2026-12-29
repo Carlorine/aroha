@@ -5,7 +5,7 @@ import ArohaCore
 import ArohaDesign
 import ArohaPlayer
 
-private let ink = Color(rgb: 0xF5F5F7)
+private let ink = Theme.Panel.text
 
 // MARK: - Connected views
 
@@ -208,7 +208,7 @@ private struct ChatLines: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(rows) { row in
                 ChatRowView(row: row).equatable()
-                    .transition(.opacity.animation(.easeInOut(duration: 0.25)))
+                    .transition(.opacity.animation(Motion.chrome))
             }
         }
         .padding(4)
@@ -327,12 +327,12 @@ private struct ChatRowView: View, Equatable {
                 Color.clear.frame(width: 24, height: 1)
             }
             Text(verbatim: row.text)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: FontSize.heading, weight: .medium))
                 .foregroundStyle(ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 // Dark enough for white text over a white picture.
-                .background(.black.opacity(0.58), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                .background(Theme.Panel.shade.opacity(0.58), in: RoundedRectangle(cornerRadius: Radius.bubble, style: .continuous))
                 .frame(maxWidth: 360, alignment: .leading)
         }
         .padding(.top, row.showsFace ? 8 : 3)
@@ -365,14 +365,14 @@ struct ChatField: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            Image(systemName: "return").font(.system(size: 11, weight: .semibold)).foregroundStyle(ink.opacity(0.5))
+            Image(systemName: "return").font(.system(size: FontSize.caption, weight: .semibold)).foregroundStyle(ink.opacity(0.5))
                 .accessibilityHidden(true)
         }
-        .font(.system(size: 13.5))
+        .font(.system(size: FontSize.row))
         .padding(.horizontal, 14)
         .frame(height: 34)
-        .background(Color(rgb: 0x111115, opacity: 0.76), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).strokeBorder(.white.opacity(0.11), lineWidth: 1))
+        .background(Theme.Panel.surface.opacity(0.76), in: RoundedRectangle(cornerRadius: Radius.entry, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.entry, style: .continuous).strokeBorder(Theme.Panel.ink.opacity(0.11), lineWidth: 1))
         .overlay {
             if !isOpen {
                 Button(action: open) { Color.clear.contentShape(Capsule()) }
@@ -396,7 +396,7 @@ struct TogetherReturnField: NSViewRepresentable {
         let field = ChatTextView.make()
         field.keepsText = true
         field.string = text
-        field.font = .systemFont(ofSize: 13)
+        field.font = .systemFont(ofSize: FontSize.text)
         field.textColor = .labelColor
         field.insertionPointColor = .labelColor
         field.markedTextAttributes = [.foregroundColor: NSColor.labelColor, .underlineStyle: NSUnderlineStyle.single.rawValue]
@@ -480,8 +480,8 @@ final class ChatTextView: NSTextView {
 
     static func make() -> ChatTextView {
         let text = ChatTextView(frame: NSRect(x: 0, y: 0, width: 200, height: 18))
-        let color = NSColor(srgbRed: 0xF5 / 255, green: 0xF5 / 255, blue: 0xF7 / 255, alpha: 1)
-        text.font = .systemFont(ofSize: 13.5)
+        let color = Theme.Panel.textNS
+        text.font = .systemFont(ofSize: FontSize.row)
         text.textColor = color
         text.insertionPointColor = color
         text.markedTextAttributes = [.foregroundColor: color, .underlineStyle: NSUnderlineStyle.single.rawValue]

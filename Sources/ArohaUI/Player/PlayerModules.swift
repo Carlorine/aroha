@@ -103,7 +103,7 @@ private struct PlayerModuleButton: View {
             .simultaneousGesture(
                 DragGesture(minimumDistance: 6, coordinateSpace: .named(PlayerModules.space))
                     .onChanged { modules.drag = .init(control: control, fromBar: isOnBar, location: $0.location) }
-                    .onEnded { _ in withAnimation(.snappy(duration: 0.2)) { modules.endDrag() } }
+                    .onEnded { _ in withAnimation(Motion.reorder) { modules.endDrag() } }
             )
             .contextMenu { PlayerModuleMenu(control: control) }
     }
@@ -138,8 +138,8 @@ struct PlayerPinnedModules: View {
                         .opacity(modules.drag?.control.id == control.id ? 0.35 : 1)
                 }
                 if showsSlot {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(.white.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+                    RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous)
+                        .strokeBorder(Theme.Panel.ink.opacity(0.55), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                         .frame(width: 28, height: 28)
                 }
                 PlayerBarDivider()
@@ -150,7 +150,7 @@ struct PlayerPinnedModules: View {
 
 struct PlayerBarDivider: View {
     var body: some View {
-        Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 14).padding(.horizontal, 2)
+        Rectangle().fill(Theme.Panel.ink.opacity(0.14)).frame(width: 1, height: 14).padding(.horizontal, 2)
     }
 }
 
@@ -161,7 +161,7 @@ struct PlayerModulesButton: View {
     var body: some View {
         let modules = PlayerModules.shared
         if !modules.all.isEmpty {
-            PlayerIconButton(symbol: "square.grid.2x2", tooltip: String(localized: "模块"), size: 14,
+            PlayerIconButton(symbol: "square.grid.2x2", tooltip: String(localized: "模块"), size: FontSize.heading,
                              active: chrome.showsModules || modules.showsFloatingBar, suppressTooltip: chrome.showsModules) {
                 if modules.showsFloatingBar {
                     modules.setFloats(false)
@@ -185,7 +185,7 @@ struct PlayerModulesPanel: View {
         let modules = PlayerModules.shared
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
-                Text("模块").font(.system(size: 13, weight: .semibold))
+                Text("模块").font(.system(size: FontSize.text, weight: .semibold))
                 if !modules.loose.isEmpty {
                     PlayerSmallButton(symbol: "arrow.up.right", title: String(localized: "悬浮显示")) {
                         chrome.showsModules = false
@@ -194,8 +194,8 @@ struct PlayerModulesPanel: View {
                 }
                 Spacer(minLength: 8)
                 Text(modules.isFull ? "控制栏最多放 \(PlayerModules.pinLimit) 个" : "按住可拖到控制栏")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .font(.system(size: FontSize.footnote))
+                    .foregroundStyle(Theme.Panel.ink.opacity(0.55))
             }
             .frame(height: 22)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
@@ -203,25 +203,25 @@ struct PlayerModulesPanel: View {
                     if modules.isPinned(control.id) {
                         // Its live button is on the control bar. A second one would open the same popover twice.
                         PlayerControlLabel(control.title) {
-                            Image(systemName: control.symbol).font(.system(size: 14, weight: .medium)).frame(width: 28, height: 28)
+                            Image(systemName: control.symbol).font(.system(size: FontSize.heading, weight: .medium)).frame(width: 28, height: 28)
                         }
                         .environment(\.playerControlStyle, .tile)
                         .opacity(0.38)
                         .contextMenu { PlayerModuleMenu(control: control) }
                     } else {
                         PlayerModuleButton(control: control, model: model, style: .tile)
-                            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(Theme.Panel.ink.opacity(0.06), in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
                     }
                 }
             }
         }
-        .foregroundStyle(Color(rgb: 0xF5F5F7))
+        .foregroundStyle(Theme.Panel.text)
         .padding(.horizontal, 14)
         .padding(.top, 10)
         .padding(.bottom, 14)
         .frame(width: 316)
-        .frostedPanel(cornerRadius: 16)
-        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .frostedPanel(cornerRadius: Radius.panel)
+        .contentShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .onTapGesture {}
         .onReceive(NotificationCenter.default.publisher(for: PlayerChrome.dismissIdlePopovers)) { _ in
             chrome.showsModules = false
@@ -238,10 +238,10 @@ private struct PlayerSmallButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(.white.opacity(hovering ? 1 : 0.72))
+                .font(.system(size: FontSize.caption, weight: .semibold))
+                .foregroundStyle(Theme.Panel.ink.opacity(hovering ? 1 : 0.72))
                 .frame(width: 22, height: 22)
-                .background(.white.opacity(hovering ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(Theme.Panel.ink.opacity(hovering ? 0.12 : 0), in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -275,7 +275,7 @@ struct PlayerFloatingModules: View {
                         }
                     }
                 }
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(Theme.Panel.ink.opacity(0.45))
                     .frame(width: 18, height: 28)
                     .contentShape(Rectangle())
                     .gesture(
@@ -306,7 +306,7 @@ struct PlayerFloatingModules: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 4)
             .fixedSize()
-            .frostedPanel(cornerRadius: 14)
+            .frostedPanel(cornerRadius: Radius.medium)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .offset(x: 20 + free.width * modules.position.x, y: top + free.height * modules.position.y)
         }
@@ -319,15 +319,15 @@ struct PlayerModuleDragPreview: View {
         let modules = PlayerModules.shared
         if let drag = modules.drag {
             HStack(spacing: 6) {
-                Image(systemName: drag.control.symbol).font(.system(size: 14, weight: .medium))
+                Image(systemName: drag.control.symbol).font(.system(size: FontSize.heading, weight: .medium))
                 Text(!drag.fromBar && modules.isFull ? "最多放 \(PlayerModules.pinLimit) 个" : drag.control.title)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.system(size: FontSize.body, weight: .medium))
             }
-            .foregroundStyle(Color(rgb: 0xF5F5F7))
+            .foregroundStyle(Theme.Panel.text)
             .padding(.horizontal, 12)
             .frame(height: 34)
             .fixedSize()
-            .frostedPanel(cornerRadius: 10)
+            .frostedPanel(cornerRadius: Radius.small)
             .position(x: drag.location.x, y: drag.location.y - 26)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

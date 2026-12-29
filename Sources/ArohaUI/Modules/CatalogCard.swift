@@ -23,7 +23,7 @@ struct CatalogCard: View {
         DiscoveryCard(manifest: manifest, featured: featured) {
             HStack(spacing: 7) {
                 Text(metadata(status))
-                    .font(.system(size: 11.5))
+                    .font(.system(size: FontSize.footnote))
                     .foregroundStyle(Theme.tertiaryText)
                     .lineLimit(1)
                     .help(metadata(status))

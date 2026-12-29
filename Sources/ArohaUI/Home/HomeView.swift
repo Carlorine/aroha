@@ -260,18 +260,18 @@ struct HomeEditButton: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: FontSize.footnote, weight: .medium))
                     Text("编辑首页")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.system(size: FontSize.body, weight: .medium))
                 }
                 .foregroundStyle(hoveredEdit || editingHome ? Theme.onBackground : Theme.tertiaryText)
                 .padding(.horizontal, 9)
                 .frame(height: 26)
                 .background(
                     (hoveredEdit || editingHome) ? Theme.surfaceHover : Color.clear,
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous)
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Radius.extraSmall, style: .continuous))
             }
             .buttonStyle(.plain)
             .onHover { hoveredEdit = $0 }
@@ -286,13 +286,13 @@ struct HomeEditButton: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("首页栏目")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: FontSize.text, weight: .semibold))
                     .foregroundStyle(Theme.onBackground)
                 Spacer()
                 if !hidden.isEmpty {
                     Button("全部显示") { hiddenSectionsRaw = "" }
                         .buttonStyle(.plain)
-                        .font(.system(size: 11.5, weight: .medium))
+                        .font(.system(size: FontSize.footnote, weight: .medium))
                         .foregroundStyle(Theme.accent)
                 }
             }
@@ -307,7 +307,7 @@ struct HomeEditButton: View {
                         let visible = !hidden.contains(opt.id)
                         HStack(spacing: 10) {
                             Text(opt.title)
-                                .font(.system(size: 12.5, weight: .medium))
+                                .font(.system(size: FontSize.control, weight: .medium))
                                 .foregroundStyle(visible ? Theme.onBackground : Theme.tertiaryText)
                                 .lineLimit(1)
                             Spacer(minLength: 8)

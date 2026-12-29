@@ -43,13 +43,13 @@ struct InstallConsentSheet: View {
             }
             if let warning {
                 Text(warning)
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(Theme.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if consent.plugin.source != nil {
                 Text("非官方模块，Aroha 没有审核")
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(Theme.tertiaryText)
             }
             HStack(spacing: 8) {
@@ -77,7 +77,7 @@ struct InstallConsentSheet: View {
             Text(title).foregroundStyle(Theme.tertiaryText).frame(width: 56, alignment: .leading)
             value().frame(maxWidth: .infinity, alignment: .leading)
         }
-        .font(.system(size: 12.5))
+        .font(.system(size: FontSize.control))
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
         .accessibilityElement(children: .contain)
@@ -94,7 +94,7 @@ struct AccentPill: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: FontSize.body, weight: .semibold))
                 .foregroundStyle(Theme.onAccent)
                 .frame(width: 60, height: 26)
                 .background(Theme.accent, in: Capsule())

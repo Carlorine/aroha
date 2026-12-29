@@ -90,26 +90,26 @@ struct TogetherFace: View {
                     }
                 }
                 .font(.system(size: size * 0.42, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Theme.Panel.ink)
             }
             .frame(width: size, height: size)
             .opacity(isFaded ? 0.4 : 1)
             // Keeps the edge of the circle visible on a white picture.
-            .shadow(color: .black.opacity(0.35), radius: 3)
+            .shadow(color: Theme.Panel.shade.opacity(0.35), radius: 3)
             .overlay {
                 if isSpeaking {
-                    Circle().strokeBorder(.white, lineWidth: 2)
+                    Circle().strokeBorder(Theme.Panel.ink, lineWidth: 2)
                         .padding(-4)
-                        .shadow(color: .black.opacity(0.55), radius: 2)
+                        .shadow(color: Theme.Panel.shade.opacity(0.55), radius: 2)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
                 if isMuted {
                     Image(systemName: "mic.slash.fill")
                         .font(.system(size: size * 0.24, weight: .bold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(Theme.Panel.ink)
                         .frame(width: size * 0.46, height: size * 0.46)
-                        .background(Color(rgb: 0x1C1C20), in: Circle())
+                        .background(Theme.Panel.badge, in: Circle())
                         .offset(x: size * 0.12, y: size * 0.09)
                 }
             }

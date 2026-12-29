@@ -19,7 +19,7 @@ struct TogetherControl: View {
         .help("一起看")
         .accessibilityLabel("一起看")
         .popover(isPresented: $room.isPanelOpen, arrowEdge: .top) {
-            TogetherPanel().togetherGlass(cornerRadius: 16)
+            TogetherPanel().togetherGlass(cornerRadius: Radius.panel)
         }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("aroha.player.dismissIdlePopovers"))) { _ in
             room.isPanelOpen = false
@@ -38,11 +38,11 @@ struct TogetherControlIcon: View {
 
     var body: some View {
         Image(systemName: "person.2.fill")
-            .font(.system(size: 14, weight: .medium))
+            .font(.system(size: FontSize.heading, weight: .medium))
             .foregroundStyle(TogetherLook.ink.opacity(isLit ? 1 : 0.9))
             .frame(width: 28, height: 28)
-            .background(.white.opacity(isLit ? 0.16 : isHovering ? 0.10 : 0),
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .background(Theme.Panel.ink.opacity(isLit ? 0.16 : isHovering ? 0.10 : 0),
+                        in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
             .contentShape(Rectangle())
     }
 }
@@ -56,7 +56,7 @@ extension View {
 
 enum TogetherLook {
     /// Text and icons on the dark glass.
-    static let ink = Color(rgb: 0xF5F5F7)
+    static let ink = Theme.Panel.text
 }
 
 /// The full-width button of the panel, the join window and the cards.
@@ -72,12 +72,12 @@ struct TogetherWideButton: View {
                 if let symbol { Image(systemName: symbol) }
                 Text(title)
             }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.system(size: FontSize.text, weight: .semibold))
             .foregroundStyle(isPrimary ? Theme.onPrimary : Theme.onBackground)
             .frame(maxWidth: .infinity)
             .frame(height: 36)
             .background(isPrimary ? Theme.primary : Theme.primary.opacity(0.1),
-                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -95,14 +95,14 @@ struct TogetherNameInput: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("朋友看到的名字").font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.secondaryText)
+            Text("朋友看到的名字").font(.system(size: FontSize.footnote, weight: .medium)).foregroundStyle(Theme.secondaryText)
             Group {
                 if joins {
                     TogetherReturnField(text: $text, submit: submit, cancel: cancel).frame(height: 18)
                 } else {
                     TextField("名字", text: $text)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 13))
+                        .font(.system(size: FontSize.text))
                         .foregroundStyle(Theme.onBackground)
                         .accessibilityLabel("朋友看到的名字")
                         .onSubmit(submit)
@@ -110,7 +110,7 @@ struct TogetherNameInput: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 32)
-            .background(Theme.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(Theme.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
         }
     }
 
@@ -191,13 +191,13 @@ struct TogetherShiftRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("我这边").font(.system(size: 12, weight: .medium))
+            Text("我这边").font(.system(size: FontSize.body, weight: .medium))
             Spacer(minLength: 0)
             step("minus", "画面晚 0.1 秒", -0.1)
-            Text(TogetherShiftWords.label(offset)).font(.system(size: 12, weight: .medium)).monospacedDigit().frame(width: 70)
+            Text(TogetherShiftWords.label(offset)).font(.system(size: FontSize.body, weight: .medium)).monospacedDigit().frame(width: 70)
             step("plus", "画面早 0.1 秒", 0.1)
             Button(action: reset) {
-                Text("还原").font(.system(size: 12, weight: .medium)).padding(.leading, 8).frame(height: 24).contentShape(Rectangle())
+                Text("还原").font(.system(size: FontSize.body, weight: .medium)).padding(.leading, 8).frame(height: 24).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .opacity(Int((offset * 10).rounded()) == 0 ? 0.35 : 0.8)
@@ -209,9 +209,9 @@ struct TogetherShiftRow: View {
     private func step(_ symbol: String, _ label: String, _ seconds: Double) -> some View {
         Button { shift(seconds) } label: {
             Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: FontSize.caption, weight: .semibold))
                 .frame(width: 24, height: 24)
-                .background(.white.opacity(0.12), in: Circle())
+                .background(Theme.Panel.ink.opacity(0.12), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -262,7 +262,7 @@ struct TogetherPanelContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(isInRoom && !people.isEmpty ? "一起看 · \(people.count) 人" : "一起看")
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: FontSize.subtitle, weight: .semibold))
             if isInRoom { room } else { invitation }
         }
         .foregroundStyle(TogetherLook.ink)
@@ -274,7 +274,7 @@ struct TogetherPanelContent: View {
 
     @ViewBuilder private var invitation: some View {
         Text("把链接发给朋友，点开就能一起看。最多 4 人，朋友那边也要有这一集。")
-            .font(.system(size: 13))
+            .font(.system(size: FontSize.text))
             .lineSpacing(3)
             .foregroundStyle(TogetherLook.ink.opacity(0.68))
             .fixedSize(horizontal: false, vertical: true)
@@ -285,7 +285,7 @@ struct TogetherPanelContent: View {
 
     @ViewBuilder private var room: some View {
         if people.isEmpty {
-            Text("正在连接…").font(.system(size: 13)).foregroundStyle(TogetherLook.ink.opacity(0.6)).padding(.top, 12)
+            Text("正在连接…").font(.system(size: FontSize.text)).foregroundStyle(TogetherLook.ink.opacity(0.6)).padding(.top, 12)
         } else {
             VStack(spacing: 16) {
                 ForEach(people) { row($0) }
@@ -297,14 +297,14 @@ struct TogetherPanelContent: View {
             copyButton.padding(.top, needsName ? 12 : 22)
         }
         Button(action: actions.leave) {
-            Text("离开").font(.system(size: 13, weight: .medium)).foregroundStyle(TogetherLook.ink.opacity(0.6))
+            Text("离开").font(.system(size: FontSize.text, weight: .medium)).foregroundStyle(TogetherLook.ink.opacity(0.6))
                 .frame(maxWidth: .infinity).frame(height: 24).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel("离开")
         .padding(.top, 9)
         Button { adjusts.toggle() } label: {
-            Text("和朋友对不上？").font(.system(size: 11)).foregroundStyle(TogetherLook.ink.opacity(0.45))
+            Text("和朋友对不上？").font(.system(size: FontSize.caption)).foregroundStyle(TogetherLook.ink.opacity(0.45))
                 .frame(maxWidth: .infinity).frame(height: 20).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -338,10 +338,10 @@ struct TogetherPanelContent: View {
             if person.isMe, editsName {
                 TextField("名字", text: nameText)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 13.5, weight: .medium))
+                    .font(.system(size: FontSize.row, weight: .medium))
                     .padding(.horizontal, 8)
                     .frame(height: 28)
-                    .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .background(Theme.Panel.fill, in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
                     .focused($nameFocused)
                     .onSubmit(endEditing)
                     .onChange(of: nameFocused) { if !nameFocused { endEditing() } }
@@ -349,25 +349,25 @@ struct TogetherPanelContent: View {
                     .accessibilityLabel("朋友看到的名字")
             } else if person.isMe {
                 Button { editsName = true } label: {
-                    Text("我").font(.system(size: 13.5, weight: .medium)).frame(height: 28).contentShape(Rectangle())
+                    Text("我").font(.system(size: FontSize.row, weight: .medium)).frame(height: 28).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("改名字")
                 .accessibilityLabel("改名字")
             } else {
-                Text(person.displayName).font(.system(size: 13.5, weight: .medium)).lineLimit(1)
+                Text(person.displayName).font(.system(size: FontSize.row, weight: .medium)).lineLimit(1)
             }
             if person.hasNoCopy { hint("没有这一集") }
             Spacer(minLength: 0)
             if person.isMe {
                 Image(systemName: person.isMuted ? "mic.slash.fill" : "mic.fill")
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(TogetherLook.ink.opacity(person.isMuted ? 0.45 : 0.85))
                     .accessibilityLabel(person.isMuted ? "已闭麦" : "麦克风开着")
             } else if person.link == .unreachable {
                 hint("语音连不上")
             } else if person.link == .connected {
-                Image(systemName: "speaker.wave.2.fill").font(.system(size: 10.5))
+                Image(systemName: "speaker.wave.2.fill").font(.system(size: FontSize.tag))
                     .foregroundStyle(TogetherLook.ink.opacity(0.6)).accessibilityHidden(true)
                 TogetherVolumeSlider(name: person.displayName, volume: person.volume) { actions.setVolume($0, person.seat) }
             }
@@ -376,7 +376,7 @@ struct TogetherPanelContent: View {
     }
 
     private func hint(_ text: String) -> some View {
-        Text(text).font(.system(size: 11.5)).foregroundStyle(TogetherLook.ink.opacity(0.5)).lineLimit(1).fixedSize()
+        Text(text).font(.system(size: FontSize.footnote)).foregroundStyle(TogetherLook.ink.opacity(0.5)).lineLimit(1).fixedSize()
     }
 
     private func endEditing() {

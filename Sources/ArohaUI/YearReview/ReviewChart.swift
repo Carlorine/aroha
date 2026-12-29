@@ -36,7 +36,7 @@ struct ReviewChart: View {
 
                 if hourly ? index.isMultiple(of: 4) || index == 23 : index.isMultiple(of: 3) || index == 11 {
                     Text(hourly ? String(format: "%02d:00", index) : "\(index + 1)月")
-                        .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
+                        .font(.system(size: FontSize.tag, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(lit ? cream : Color(rgb: 0xDDE6FF, opacity: 0.83))
                         .fixedSize()
                         .position(x: center(index), y: 121)
@@ -45,7 +45,7 @@ struct ReviewChart: View {
             }
             if let hovered, values.indices.contains(hovered) {
                 Text("\(period(hovered))  ·  \(duration(values[hovered]))")
-                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                    .font(.system(size: FontSize.footnote, weight: .semibold).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
                     .foregroundStyle(cream)
