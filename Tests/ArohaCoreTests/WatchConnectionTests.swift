@@ -27,19 +27,30 @@ final class LocalRoomServer: @unchecked Sendable {
         process.standardOutput = output
         try process.run()
         // The server writes the line at once. A thread that waits for it is lost to every other test, and there are only
-        // as many as cores.
+        // as many as cores. Without the lifeline the server ends, and the end of its output ends the wait too.
+        let limit = Task { [lifeline] in
+            try await Task.sleep(for: .seconds(20))
+            try? lifeline.fileHandleForWriting.close()
+        }
+        defer { limit.cancel() }
         let line = await withCheckedContinuation { started in
             output.fileHandleForReading.readabilityHandler = { handle in
                 handle.readabilityHandler = nil
                 started.resume(returning: String(decoding: handle.availableData, as: UTF8.self))
             }
         }
+        withExtendedLifetime(output) {}
         self.port = try #require(Int(line.split { $0 == ":" || $0.isNewline }.last ?? ""), "the server did not start")
     }
 
     func stop() {
         try? lifeline.fileHandleForWriting.close()
-        process.waitUntilExit()
+        // Not `waitUntilExit`, which has no limit: a test that hangs says nothing about itself.
+        let deadline = ContinuousClock.now + .seconds(10)
+        while process.isRunning, ContinuousClock.now < deadline { usleep(5000) }
+        guard process.isRunning else { return }
+        kill(process.processIdentifier, SIGKILL)
+        Issue.record("the room server did not end")
     }
 
     func invite() -> WatchInvite { WatchInvite(host: "127.0.0.1:\(port)")! }
@@ -63,6 +74,14 @@ actor EventLog {
     var downs: Int { events.count { if case .down = $0 { true } else { false } } }
     var bodies: [String] { events.compactMap { if case .message(let envelope) = $0 { envelope.body } else { nil } } }
     var offsets: [Double] { events.compactMap { if case .offset(let offset) = $0 { offset } else { nil } } }
+}
+
+/// Closes the socket when the test still waits for it after this time, which ends `receive`.
+func closing(_ socket: any WatchSocket, after seconds: Double = 20) -> Task<Void, any Error> {
+    Task {
+        try await Task.sleep(for: .seconds(seconds))
+        socket.close()
+    }
 }
 
 /// Polls instead of sleeping for a fixed time, so that a slow machine only makes the test slower.
@@ -240,6 +259,8 @@ struct WatchConnectionTests {
 
         // Around the connection's own pacing: straight through the socket.
         let socket = WatchURLTransport().open(invite.socketURL(member: randomToken()))
+        let limit = closing(socket)
+        defer { limit.cancel() }
         for number in 0..<61 { try? await socket.send(WatchUp.clock(number)) }
         var code: Int?
         while code == nil { do { _ = try await socket.receive() } catch { code = (error as? WatchSocketClosed)?.code } }

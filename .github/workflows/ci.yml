@@ -53,6 +53,10 @@ jobs:
           key: swiftpm-artifacts-${{ hashFiles('Package.swift', 'Package.resolved') }}
           restore-keys: swiftpm-artifacts-
       # One after the other: many tests measure time, and this machine has too few cores for all of them at once.
-      - run: bash Tools/test.sh --no-parallel
+      # Takes about 16 minutes. When it hangs, the log says where before the step is given up.
+      - run: |
+          (sleep 1500; for pid in $(pgrep -f swiftpm-testing-helper); do sample "$pid" 3; done) &
+          bash Tools/test.sh --no-parallel
+        timeout-minutes: 28
       - run: bash Tools/build.sh Debug
       - run: bash Tools/check-bundle.sh .dd/Build/Products/Debug/Aroha.app

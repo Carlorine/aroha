@@ -955,6 +955,8 @@ private final class RawClient: Sendable {
 
     /// True when the server passed this on, so that it is the message it keeps now.
     func hears(_ body: String) async -> Bool {
+        let limit = closing(socket)
+        defer { limit.cancel() }
         while let text = try? await socket.receive() {
             if case .message(let envelope) = WatchDown(text), envelope.body == body { return true }
         }
@@ -962,6 +964,8 @@ private final class RawClient: Sendable {
     }
 
     func welcome() async -> (seat: Int, last: WatchEnvelope?)? {
+        let limit = closing(socket)
+        defer { limit.cancel() }
         while let text = try? await socket.receive() {
             if case .welcome(let seat, _, _, let last) = WatchDown(text) { return (seat, last) }
         }
@@ -972,6 +976,8 @@ private final class RawClient: Sendable {
     func close() { socket.close() }
 
     func closeCode() async -> Int? {
+        let limit = closing(socket)
+        defer { limit.cancel() }
         while true {
             do { _ = try await socket.receive() } catch { return (error as? WatchSocketClosed)?.code }
         }
