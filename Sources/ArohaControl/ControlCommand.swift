@@ -14,7 +14,7 @@ public struct ControlFailure: Error, Equatable {
         case "invalid_argument", "invalid_request", "unavailable": 2
         case "module_disabled": 3
         case "not_running", "not_ready", "timeout", "busy": 4
-        case "not_found", "ambiguous", "episode_required", "episode_not_found", "no_next", "no_previous": 5
+        case "not_found", "ambiguous", "episode_required", "episode_not_found", "no_next", "no_previous", "no_track": 5
         case "server_unreachable": 6
         case "not_playing": 7
         case "history_not_allowed": 8
@@ -40,10 +40,14 @@ public struct ControlCommand {
       search <片名> [--limit N]
 
     控制
-      play | pause | toggle | next | previous
+      play | pause | toggle | next | previous | close
       seek <位置>                    秒数，或 12:30、1:02:03
       forward [秒] | back [秒]       不填为 10 秒
       speed <倍速>                   0.25 到 4
+      volume <音量>                  0 到 150，+10 或 -10 为增减
+      mute on|off
+      subtitles on|off
+      track subtitle|audio <编号>    编号见 status 的 states.track
       screenshot [--subtitles on|off]
       danmaku on|off | upscaling on|off | interpolation on|off
       window [窗口参数]
@@ -54,12 +58,13 @@ public struct ControlCommand {
 
     查询
       status | actions | history [--days N] [--limit N]
+      watch                          状态每次变化时输出一行，直到按 Ctrl+C
 
     其他
       run <动作> [名称=值 ...]       直接调用 actions 列出的动作
       help
 
-    结果是一个 JSON。成功时退出码为 0。
+    结果是一个 JSON，watch 每行一个。成功时退出码为 0。
     """
 
     public init(action: String, arguments: [String: Any] = [:]) { self.action = action; self.arguments = arguments }
@@ -69,7 +74,8 @@ public struct ControlCommand {
         var rest = try Words(Array(words.dropFirst()))
         var command: ControlCommand
         switch verb {
-        case "play" where rest.plain.isEmpty && rest.options.isEmpty, "pause", "toggle", "next", "previous", "status":
+        case "play" where rest.plain.isEmpty && rest.options.isEmpty, "pause", "toggle", "next", "previous", "close", "status",
+             ControlChannel.watch:
             command = ControlCommand(action: verb)
         case "play":
             command = ControlCommand(action: "open")
@@ -94,10 +100,16 @@ public struct ControlCommand {
             command = ControlCommand(action: "skip", arguments: ["seconds": verb == "back" ? -seconds : seconds])
         case "speed":
             command = ControlCommand(action: "speed", arguments: ["value": try number(try rest.word("倍速"), "倍速")])
+        case "volume":
+            let text = try rest.word("音量"), value = try number(text, "音量")
+            command = ControlCommand(action: verb, arguments: [text.hasPrefix("+") || text.hasPrefix("-") ? "by" : "value": value])
+        case "track":
+            let kind = try rest.word("subtitle 或 audio")
+            command = ControlCommand(action: verb, arguments: ["kind": kind, "id": try whole(try rest.word("编号"), "编号")])
         case "screenshot":
             command = ControlCommand(action: verb)
             if let subtitles = rest.take("subtitles") { command.arguments["subtitles"] = try flag(subtitles, "subtitles") }
-        case "danmaku", "upscaling", "interpolation":
+        case "danmaku", "upscaling", "interpolation", "mute", "subtitles":
             command = ControlCommand(action: verb, arguments: ["on": try flag(try rest.word("on 或 off"), verb)])
         case "window":
             command = ControlCommand(action: verb)

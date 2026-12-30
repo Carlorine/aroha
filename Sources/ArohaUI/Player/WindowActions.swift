@@ -21,7 +21,8 @@ enum WindowActions {
             ActionParameter("y", .number, help: "顶边离屏幕可用区域顶边的距离", range: -100_000...100_000),
             ActionParameter("place", .string, help: "位置", options: Place.allCases.map(\.rawValue)),
             ActionParameter("fullscreen", .bool, help: "是否全屏"),
-        ], state: { describe() }, run: perform)
+        ], phrases: [.init("全屏", ["fullscreen": .bool(true)]), .init("退出全屏", ["fullscreen": .bool(false)])],
+        state: { describe() }, run: perform)
         action.owner = owner
         PlayerActions.shared.register(action)
     }

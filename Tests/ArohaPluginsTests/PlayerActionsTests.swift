@@ -29,7 +29,7 @@ extension SharedPlayerTests {
 
         @Test func nothingOpenIsSaid() async {
             PlayerModel.shared.stop()
-            for name in ["play", "pause", "toggle", "next", "previous", "screenshot"] {
+            for name in ["play", "pause", "toggle", "next", "previous", "close", "screenshot"] {
                 #expect(await code { try await table.perform(name) } == "not_playing", "\(name)")
             }
             #expect(await code { try await table.perform("seek", ["position": .number(1)]) } == "not_playing")
@@ -43,6 +43,8 @@ extension SharedPlayerTests {
                 ("seek", ["position": .number(-1)]), ("seek", ["position": .number(1401)]), ("seek", ["position": .null]),
                 ("skip", ["seconds": .number(.infinity)]), ("speed", ["value": .number(0)]), ("speed", ["value": .number(4.1)]),
                 ("pause", ["now": .bool(true)]), ("screenshot", ["subtitles": .number(1)]),
+                ("volume", [:]), ("volume", ["value": .number(50), "by": .number(5)]), ("volume", ["value": .number(151)]),
+                ("track", ["kind": .string("video"), "id": .number(1)]), ("track", ["kind": .string("audio")]),
             ]
             for (name, arguments) in wrong {
                 #expect(await code { try await table.perform(name, arguments) } == "invalid_argument", "\(name) \(arguments)")
@@ -98,6 +100,92 @@ extension SharedPlayerTests {
             #expect(try await table.perform("status")["states"]?["test-switch"] == nil)
             context.add(PlayerAction("test-switch", summary: "") { _ in .null })
             #expect(!table.has("test-switch"))
+        }
+
+        @Test func soundGoesUpAndDown() async throws {
+            let model = pretend(), before = model.volume, wasMuted = model.isMuted
+            defer {
+                model.setVolume(before)
+                if model.isMuted != wasMuted { model.toggleMute() }
+                model.stop()
+            }
+            #expect(try await table.perform("volume", ["value": .number(50)])["volume"] == .number(50))
+            #expect(try await table.perform("volume", ["by": .number(-10)])["volume"] == .number(40))
+            #expect(try await table.perform("mute", ["on": .bool(true)])["on"] == .bool(true))
+            #expect(try await table.perform("mute", ["on": .bool(true)])["on"] == .bool(true))
+            // Turning it down keeps it silent, turning it up is meant to be heard.
+            #expect(try await table.perform("volume", ["by": .number(-10)])["muted"] == .bool(true))
+            #expect(try await table.perform("volume", ["by": .number(10)])["muted"] == .bool(false))
+            #expect(try await table.perform("volume", ["by": .number(-150)])["volume"] == .number(0))
+        }
+
+        @Test func subtitlesComeBackAsTheyWere() async throws {
+            let model = pretend()
+            defer { model.stop() }
+            #expect(await code { try await table.perform("subtitles", ["on": .bool(true)]) } == "no_track")
+            func track(_ id: Int, _ kind: Track.Kind, isDefault: Bool = false) -> Track {
+                Track(id: id, kind: kind, title: "\(id)", language: nil, codec: nil, isExternal: false, isSelected: false, isDefault: isDefault)
+            }
+            model.tracks = [track(1, .subtitle), track(2, .subtitle, isDefault: true), track(3, .subtitle), track(1, .audio), track(2, .audio)]
+            _ = try await table.perform("subtitles", ["on": .bool(true)])
+            #expect(model.selectedSubtitle?.id == 2)
+            _ = try await table.perform("track", ["kind": .string("subtitle"), "id": .number(3)])
+            _ = try await table.perform("track", ["kind": .string("audio"), "id": .number(2)])
+            #expect(model.selectedSubtitle?.id == 3 && model.selectedAudio?.id == 2)
+            #expect(try await table.perform("subtitles", ["on": .bool(false)])["on"] == .bool(false))
+            #expect(model.selectedSubtitle == nil)
+            _ = try await table.perform("subtitles", ["on": .bool(true)])
+            #expect(model.selectedSubtitle?.id == 3)
+            #expect(await code { try await table.perform("track", ["kind": .string("audio"), "id": .number(3)]) } == "no_track")
+        }
+
+        @Test func closingEndsPlayback() async throws {
+            let model = pretend()
+            // A film that can't be played can still be closed.
+            model.phase = .failed("")
+            _ = try await table.perform("close")
+            #expect(!model.isActive)
+        }
+
+        /// What a listener goes by: every phrase has to be something the action takes, and what ends the film needs certainty.
+        @Test func phrasesFitTheirActions() async throws {
+            var seen: Set<String> = []
+            for action in table.list {
+                for phrase in action.phrases {
+                    #expect(throws: Never.self, "\(phrase.text)") { try action.check(phrase.arguments) }
+                    #expect(seen.insert(phrase.text).inserted, "\(phrase.text) twice")
+                }
+            }
+            #expect(Set(table.list.filter { $0.certainty == .high }.map(\.name)).isSuperset(of: ["next", "previous", "close"]))
+            for name in ["pause", "screenshot", "skip", "seek"] { #expect(table.list.first { $0.name == name }?.certainty == .usual, "\(name)") }
+            let listed = try await table.perform("list")["actions"]?.array?.first { $0["name"] == .string("close") }
+            #expect(listed?["certainty"] == .string("high") && listed?["phrases"]?.array?.isEmpty == false)
+        }
+
+        @Test func changesAreToldAndTimeIsNot() async throws {
+            let model = pretend()
+            defer { model.stop() }
+            var changes: AsyncStream<ActionValue>? = table.changes()
+            var next = changes?.makeAsyncIterator()
+            #expect(await next?.next()?["paused"] == .bool(true))
+            for second in 101...105 {
+                model.position = Double(second)
+                await Task.yield()
+            }
+            model.isPaused = false
+            let told = await next?.next()
+            #expect(told?["paused"] == .bool(false) && told?["position"] == .number(105))
+            // A jump changes nothing but the position, and counts.
+            model.position = 700
+            model.emit(.seeked(700))
+            #expect(await next?.next()?["position"] == .number(700))
+            model.stop()
+            #expect(await next?.next()?["playing"] == .bool(false))
+            next = nil
+            changes = nil
+            let end = ContinuousClock.now + .seconds(5)
+            while table.watcherCount > 0, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(table.watcherCount == 0)
         }
     }
 }

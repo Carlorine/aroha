@@ -117,18 +117,47 @@ public struct ActionParameter: Sendable {
 /// Something the app can be told to do by name.
 public struct PlayerAction {
     public typealias Arguments = [String: ActionValue]
+
+    /// How sure a listener has to be before it does this. For whoever turns speech into actions; a command that was typed
+    /// is always meant.
+    public enum Certainty: String, Sendable {
+        /// Easily undone: do it at once.
+        case usual
+        /// Takes the viewer away from what is playing: only when there is no doubt.
+        case high
+    }
+
+    /// What somebody says when they want this, with the arguments it stands for.
+    public struct Phrase: Sendable, ExpressibleByStringLiteral {
+        public let text: String
+        public let arguments: Arguments
+        public init(_ text: String, _ arguments: Arguments) { self.text = text; self.arguments = arguments }
+        public init(stringLiteral text: String) { self.init(text, [:]) }
+    }
+
     public let name: String
     public let summary: String
     public let parameters: [ActionParameter]
+    public let certainty: Certainty
+    /// Examples for a listener to choose by, not a complete list. Empty: not something to say.
+    public let phrases: [Phrase]
     /// Who registered it; it goes when they go.
     public var owner = ""
     /// What `status` says about it.
     public let state: (@MainActor () -> ActionValue)?
     let run: @MainActor (Arguments) async throws -> ActionValue
 
-    public init(_ name: String, summary: String, parameters: [ActionParameter] = [], state: (@MainActor () -> ActionValue)? = nil,
+    public init(_ name: String, summary: String, parameters: [ActionParameter] = [], certainty: Certainty = .usual,
+                phrases: [Phrase] = [], state: (@MainActor () -> ActionValue)? = nil,
                 run: @escaping @MainActor (Arguments) async throws -> ActionValue) {
-        self.name = name; self.summary = summary; self.parameters = parameters; self.state = state; self.run = run
+        self.name = name; self.summary = summary; self.parameters = parameters; self.certainty = certainty
+        self.phrases = phrases; self.state = state; self.run = run
+    }
+
+    var described: ActionValue {
+        .object(["name": .string(name), "summary": .string(summary), "parameters": .array(parameters.map(\.described)),
+                 "certainty": .string(certainty.rawValue),
+                 "phrases": .array(phrases.map { .object(["text": .string($0.text), "arguments": .object($0.arguments)]) })])
     }
 
     func check(_ arguments: Arguments) throws {
@@ -151,6 +180,9 @@ public struct PlayerAction {
 public final class PlayerActions {
     public static let shared = PlayerActions()
     private var actions: [String: PlayerAction] = [:]
+    /// The subtitle that was switched off by name, to come back to while the same film is open.
+    private var hiddenSubtitle: (load: Int, id: Int)?
+    private var watchers: [UUID: Watcher] = [:]
 
     init() { for action in Self.basics(self) { actions[action.name] = action } }
 
@@ -159,12 +191,15 @@ public final class PlayerActions {
     public func register(_ action: PlayerAction) -> Bool {
         if let known = actions[action.name], known.owner != action.owner { return false }
         actions[action.name] = action
+        watchers.values.forEach { $0.look() }
         return true
     }
 
     public func remove(owner: String) {
         guard !owner.isEmpty else { return }
+        guard actions.values.contains(where: { $0.owner == owner }) else { return }
         actions = actions.filter { $0.value.owner != owner }
+        watchers.values.forEach { $0.look() }
     }
 
     public var list: [PlayerAction] { actions.values.sorted { $0.name < $1.name } }
@@ -185,6 +220,51 @@ public final class PlayerActions {
         }
         return action
     }
+
+    /// What `status` says, now and after every change, for whoever would otherwise keep asking. Playing on is no change, a
+    /// jump is. Somebody slow gets the newest state, not all of them. Costs nothing while nobody listens.
+    public func changes() -> AsyncStream<ActionValue> {
+        let (stream, out) = AsyncStream.makeStream(of: ActionValue.self, bufferingPolicy: .bufferingNewest(1))
+        let id = UUID(), watcher = Watcher(self, out)
+        watchers[id] = watcher
+        let jumps = PlayerModel.shared.addObserver { if case .seeked = $0 { watcher.tell() } }
+        out.onTermination = { [weak self] _ in
+            Task { @MainActor in
+                self?.watchers[id] = nil
+                PlayerModel.shared.removeObserver(jumps)
+            }
+        }
+        watcher.look()
+        return stream
+    }
+
+    var watcherCount: Int { watchers.count }
+
+    @MainActor
+    private final class Watcher {
+        private unowned let table: PlayerActions
+        private let out: AsyncStream<ActionValue>.Continuation
+        private var last: ActionValue?
+        /// Of the newest look. Older ones still report once, which no longer matters.
+        private var number = 0
+
+        init(_ table: PlayerActions, _ out: AsyncStream<ActionValue>.Continuation) { self.table = table; self.out = out }
+
+        func look() {
+            number += 1
+            let number = number
+            // Without the position, which would report every moment of the film.
+            let state = withObservationTracking { table.status(position: false) } onChange: { [weak self] in
+                // It is told before the value changes, and several often change together.
+                Task { @MainActor in if let self, self.number == number { self.look() } }
+            }
+            guard state != last else { return }
+            last = state
+            tell()
+        }
+
+        func tell() { out.yield(table.status()) }
+    }
 }
 
 // MARK: - The player's own
@@ -192,12 +272,12 @@ public final class PlayerActions {
 private extension PlayerActions {
     static func basics(_ table: PlayerActions) -> [PlayerAction] {
         [
-            PlayerAction("play", summary: "继续播放") { _ in try steer { $0.play() } },
-            PlayerAction("pause", summary: "暂停") { _ in try steer { $0.pause() } },
+            PlayerAction("play", summary: "继续播放", phrases: ["继续", "继续播放", "接着放"]) { _ in try steer { $0.play() } },
+            PlayerAction("pause", summary: "暂停", phrases: ["暂停", "停一下", "先停"]) { _ in try steer { $0.pause() } },
             PlayerAction("toggle", summary: "在播放和暂停之间切换") { _ in try steer { $0.togglePause() } },
             PlayerAction("seek", summary: "跳到某处", parameters: [
                 ActionParameter("position", .number, isRequired: true, help: "位置，单位秒", range: 0...1e7),
-            ]) { arguments in
+            ], phrases: [Phrase("从头开始", ["position": .number(0)]), Phrase("跳到十分钟", ["position": .number(600)])]) { arguments in
                 let position = arguments["position"]?.number ?? 0
                 return try steer(started: true) { model in
                     if model.duration > 0, position > model.duration {
@@ -208,23 +288,72 @@ private extension PlayerActions {
             },
             PlayerAction("skip", summary: "向前或向后跳", parameters: [
                 ActionParameter("seconds", .number, isRequired: true, help: "秒数，负数向后跳", range: -1e7...1e7),
+            ], phrases: [
+                Phrase("快进", ["seconds": .number(10)]), Phrase("往前跳三十秒", ["seconds": .number(30)]),
+                Phrase("后退", ["seconds": .number(-10)]), Phrase("倒回去五秒", ["seconds": .number(-5)]),
             ]) { arguments in
                 try steer(started: true) { $0.seek(by: arguments["seconds"]?.number ?? 0) }
             },
             PlayerAction("speed", summary: "设置倍速", parameters: [
                 ActionParameter("value", .number, isRequired: true, help: "倍速，1 为原速", range: 0.25...4),
-            ]) { arguments in
+            ], phrases: [Phrase("一点五倍速", ["value": .number(1.5)]), Phrase("恢复原速", ["value": .number(1)])]) { arguments in
                 try steer(started: true) { $0.setSpeed(arguments["value"]?.number ?? 1) }
             },
-            PlayerAction("next", summary: "播放下一集") { _ in
+            PlayerAction("next", summary: "播放下一集", certainty: .high, phrases: ["下一集", "放下一集"]) { _ in
                 try await move(1, PlaybackLauncher.shared.hasNext, "no_next", "没有下一集")
             },
-            PlayerAction("previous", summary: "播放上一集") { _ in
+            PlayerAction("previous", summary: "播放上一集", certainty: .high, phrases: ["上一集", "回到上一集"]) { _ in
                 try await move(-1, PlaybackLauncher.shared.hasPrevious, "no_previous", "没有上一集")
+            },
+            PlayerAction("close", summary: "关闭当前播放的内容", certainty: .high, phrases: ["关闭播放", "关掉不看了"]) { _ in
+                try open().stop()
+                return .object([:])
+            },
+            PlayerAction("volume", summary: "设置或增减音量，value 和 by 填一个", parameters: [
+                ActionParameter("value", .number, help: "音量，100 为原始音量", range: 0...150),
+                ActionParameter("by", .number, help: "增减多少，负数调小", range: -150...150),
+            ], phrases: [
+                Phrase("大声点", ["by": .number(10)]), Phrase("小声点", ["by": .number(-10)]), Phrase("音量调到五十", ["value": .number(50)]),
+            ], state: { ActionValue(PlayerModel.shared.volume) }) { arguments in
+                let value = arguments["value"]?.number, by = arguments["by"]?.number
+                guard (value == nil) != (by == nil) else { throw ActionError.invalid("value 和 by 要填一个，只能填一个") }
+                let model = try open(started: true)
+                let wanted = value ?? model.volume + (by ?? 0)
+                // As with the slider: whoever turns it up wants to hear something.
+                if model.isMuted, wanted > 0, (by ?? 1) > 0 { model.toggleMute() }
+                model.setVolume(wanted)
+                return .object(["volume": ActionValue(model.volume), "muted": .bool(model.isMuted)])
+            },
+            PlayerAction("mute", summary: "打开或关闭静音", parameters: [
+                ActionParameter("on", .bool, isRequired: true, help: "true 静音，false 恢复声音"),
+            ], phrases: [Phrase("静音", ["on": .bool(true)]), Phrase("取消静音", ["on": .bool(false)])],
+            state: { .bool(PlayerModel.shared.isMuted) }) { arguments in
+                let model = try open(started: true)
+                if arguments["on"]?.bool != model.isMuted { model.toggleMute() }
+                return .object(["on": .bool(model.isMuted)])
+            },
+            PlayerAction("subtitles", summary: "显示或关闭字幕", parameters: [
+                ActionParameter("on", .bool, isRequired: true, help: "true 显示，false 关闭"),
+            ], phrases: [Phrase("打开字幕", ["on": .bool(true)]), Phrase("关掉字幕", ["on": .bool(false)])],
+            state: { .bool(PlayerModel.shared.selectedSubtitle != nil) }) { [unowned table] arguments in
+                try table.showSubtitles(arguments["on"]?.bool == true)
+            },
+            PlayerAction("track", summary: "换一条字幕或音轨，编号见 status 的 states.track", parameters: [
+                ActionParameter("kind", .string, isRequired: true, help: "subtitle 字幕，audio 音轨", options: ["subtitle", "audio"]),
+                ActionParameter("id", .integer, isRequired: true, help: "轨道编号", range: 0...100_000),
+            ], state: { tracks(PlayerModel.shared) }) { arguments in
+                let model = try open(started: true)
+                let kind: Track.Kind = arguments["kind"]?.string == "audio" ? .audio : .subtitle
+                let id = Int(arguments["id"]?.number ?? 0)
+                guard model.tracks.contains(where: { $0.kind == kind && $0.id == id }) else {
+                    throw ActionError("no_track", "没有这条\(kind == .audio ? "音轨" : "字幕")", details: ["tracks": tracks(model)])
+                }
+                model.selectTrack(kind, id: id)
+                return .object(["tracks": tracks(model)])
             },
             PlayerAction("screenshot", summary: "截取当前画面，存到截图文件夹", parameters: [
                 ActionParameter("subtitles", .bool, help: "是否包含字幕，不填时按应用的设置"),
-            ]) { arguments in
+            ], phrases: ["截图", "截一下", "截个图"]) { arguments in
                 let model = try open(started: true)
                 let file = if let subtitles = arguments["subtitles"]?.bool {
                     await model.screenshot(includeSubtitles: subtitles)
@@ -240,12 +369,35 @@ private extension PlayerActions {
             },
             PlayerAction("status", summary: "查询当前状态") { [unowned table] _ in table.status() },
             PlayerAction("list", summary: "列出现在能用的动作") { [unowned table] _ in
-                .object(["actions": .array(table.list.map { action in
-                    .object(["name": .string(action.name), "summary": .string(action.summary),
-                             "parameters": .array(action.parameters.map(\.described))])
-                })])
+                .object(["actions": .array(table.list.map(\.described))])
             },
         ]
+    }
+
+    typealias Phrase = PlayerAction.Phrase
+
+    /// Both kinds a viewer can choose from. Titles as in the menu.
+    static func tracks(_ model: PlayerModel) -> ActionValue {
+        .array(model.tracks.filter { $0.kind != .video }.map { track in
+            .object(["kind": .string(track.kind.rawValue), "id": ActionValue(track.id), "title": .string(track.displayTitle),
+                     "selected": .bool(track.isSelected)])
+        })
+    }
+
+    func showSubtitles(_ on: Bool) throws -> ActionValue {
+        let model = try Self.open(started: true), load = model.session.loadToken
+        if on, model.selectedSubtitle == nil {
+            let choices = model.tracks.filter { $0.kind == .subtitle && $0.id != model.secondarySubtitleId }
+            let last = hiddenSubtitle.flatMap { hidden in hidden.load == load ? choices.first { $0.id == hidden.id } : nil }
+            guard let track = last ?? choices.first(where: \.isDefault) ?? choices.first else {
+                throw ActionError("no_track", "这部影片没有可以显示的字幕")
+            }
+            model.selectTrack(.subtitle, id: track.id)
+        } else if !on, let shown = model.selectedSubtitle {
+            hiddenSubtitle = (load, shown.id)
+            model.selectTrack(.subtitle, id: nil)
+        }
+        return .object(["on": .bool(model.selectedSubtitle != nil)])
     }
 
     static func open(started: Bool = false) throws -> PlayerModel {
@@ -279,7 +431,7 @@ private extension PlayerActions {
         return .object(["sentToRoom": .bool(opening == .room)])
     }
 
-    func status() -> ActionValue {
+    func status(position: Bool = true) -> ActionValue {
         let model = PlayerModel.shared
         var out: [String: ActionValue] = ["playing": .bool(model.isActive), "inRoom": .bool(model.room != nil)]
         var states: [String: ActionValue] = [:]
@@ -293,7 +445,7 @@ private extension PlayerActions {
         out["season"] = ActionValue(isEpisode ? item?.parentIndex : nil)
         out["episode"] = ActionValue(isEpisode ? item?.index : nil)
         out["episodeTitle"] = ActionValue(isEpisode ? item?.title : nil)
-        out["position"] = ActionValue(model.position)
+        if position { out["position"] = ActionValue(model.position) }
         out["duration"] = model.duration > 0 ? ActionValue(model.duration) : .null
         out["paused"] = .bool(model.isPaused)
         out["speed"] = ActionValue(model.speed)

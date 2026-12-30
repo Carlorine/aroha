@@ -76,7 +76,8 @@ final class QualityPlugin: BuiltinPlugin {
     private func addActions(to context: PluginContext) {
         context.add(PlayerAction("upscaling", summary: "打开或关闭超分", parameters: [
             ActionParameter("on", .bool, isRequired: true, help: "true 打开，false 使用原画"),
-        ], state: { [state] in .bool(!state.compare && state.tier != "base") }) { [state] arguments in
+        ], phrases: [.init("打开超分", ["on": .bool(true)]), .init("关掉超分", ["on": .bool(false)])],
+        state: { [state] in .bool(!state.compare && state.tier != "base") }) { [state] arguments in
             let on = arguments["on"]?.bool == true
             state.compare = false
             if on != (state.tier != "base") { state.tier = on ? "auto" : "base" }
@@ -84,7 +85,8 @@ final class QualityPlugin: BuiltinPlugin {
         })
         context.add(PlayerAction("interpolation", summary: "打开或关闭补帧", parameters: [
             ActionParameter("on", .bool, isRequired: true, help: "true 打开，false 使用原帧"),
-        ], state: { [state] in .bool(!state.compare && state.interpolation) }) { [state] arguments in
+        ], phrases: [.init("打开补帧", ["on": .bool(true)]), .init("关掉补帧", ["on": .bool(false)])],
+        state: { [state] in .bool(!state.compare && state.interpolation) }) { [state] arguments in
             let on = arguments["on"]?.bool == true
             state.compare = false
             if on != state.interpolation { state.setInterpMode(on ? 1 : 0) }

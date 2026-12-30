@@ -54,7 +54,7 @@ struct ControlActions {
                 ActionParameter("episode", .integer, help: "第几集", range: 0...100_000),
                 ActionParameter("position", .number, help: "从第几秒开始，不填时按应用的续播设置", range: 0...1e7),
                 ActionParameter("timeout", .number, help: "最多等待的秒数，默认 60", range: 1...600),
-            ] + Self.windowParameters, run: open),
+            ] + Self.windowParameters, certainty: .high, run: open),
             PlayerAction("search", summary: "按片名查找片源库和媒体服务器里的内容", parameters: [
                 ActionParameter("title", .string, isRequired: true, help: "片名"),
                 ActionParameter("limit", .integer, help: "最多返回几个，默认 20", range: 1...100),

@@ -2,10 +2,12 @@ import Foundation
 import ArohaControl
 import ArohaPlayer
 
-/// Listens on a socket file only this user can open. One request and one answer per connection. Reading and writing
-/// happen off the main thread with a time limit, so a client that hangs holds up nobody.
+/// Listens on a socket file only this user can open. One request and one answer per connection, except for `watch`, which
+/// is answered with a line for every change until one side hangs up. Reading and writing happen off the main thread with a
+/// time limit, so a client that hangs holds up nobody.
 final class ControlServer: @unchecked Sendable {
     typealias Handler = @Sendable (String, [String: ActionValue]) async throws -> ActionValue
+    typealias Changes = @Sendable () async -> AsyncStream<ActionValue>
 
     enum Failure: LocalizedError, Equatable {
         case pathTooLong, inUse, unsafeFolder, system(Int32)
@@ -31,8 +33,11 @@ final class ControlServer: @unchecked Sendable {
     }
 
     private static let mostClients = 16
+    /// Fewer than clients: whoever watches must not keep commands out.
+    private static let mostWatchers = 4
     private let file: URL
     private let patience: Double
+    private let changes: Changes?
     private let handler: Handler
     private let accepting = DispatchQueue(label: "aroha.control.accept")
     private let clients = DispatchQueue(label: "aroha.control.clients", attributes: .concurrent)
@@ -41,10 +46,11 @@ final class ControlServer: @unchecked Sendable {
     private var source: (any DispatchSourceRead)?
     private var identity: (dev_t, ino_t)?
     private var running: [UUID: (socket: Int32, task: Task<Void, Never>?)] = [:]
+    private var watchers = 0
 
     /// `patience`: seconds a client has to send its request, and later to take the answer.
-    init(file: URL, patience: Double = 5, handler: @escaping Handler) {
-        self.file = file; self.patience = patience; self.handler = handler
+    init(file: URL, patience: Double = 5, changes: Changes? = nil, handler: @escaping Handler) {
+        self.file = file; self.patience = patience; self.changes = changes; self.handler = handler
     }
 
     deinit { stop() }
@@ -157,6 +163,7 @@ final class ControlServer: @unchecked Sendable {
         case .tooLong: return finish(id, socket, Self.reply(ActionError("invalid_request", "请求太长")))
         case .late, .broken: return finish(id, socket, nil)
         }
+        if request.action == ControlChannel.watch, let changes { return follow(id, socket, changes) }
         let task = Task { [handler, clients] in
             let answer: Data
             do {
@@ -168,12 +175,51 @@ final class ControlServer: @unchecked Sendable {
             }
             clients.async { self.finish(id, socket, answer) }
         }
-        let isGone = lock.withLock {
-            guard running[id] != nil, source != nil else { return true }
+        if !keep(task, for: id) { task.cancel() }
+    }
+
+    /// False: the server has stopped meanwhile.
+    private func keep(_ task: Task<Void, Never>, for id: UUID) -> Bool {
+        lock.withLock {
+            guard running[id] != nil, source != nil else { return false }
             running[id]?.task = task
-            return false
+            return true
         }
-        if isGone { task.cancel() }
+    }
+
+    /// Keeps this thread until the client hangs up, stops reading, or the server stops.
+    private func follow(_ id: UUID, _ socket: Int32, _ changes: @escaping Changes) {
+        let isTaken = lock.withLock {
+            guard watchers < Self.mostWatchers else { return false }
+            watchers += 1
+            return true
+        }
+        guard isTaken else { return finish(id, socket, Self.reply(ActionError("busy", "同时订阅状态的程序太多"))) }
+        let ended = DispatchSemaphore(value: 0)
+        let task = Task { [clients, patience] in
+            for await state in await changes() {
+                let isSent = await withCheckedContinuation { sent in
+                    clients.async { sent.resume(returning: ControlChannel.writeLine(socket, Self.reply(state), seconds: patience)) }
+                }
+                guard isSent else { break }
+            }
+            // Wakes the thread below when it was not the client who ended this.
+            shutdown(socket, SHUT_RDWR)
+            ended.signal()
+        }
+        if keep(task, for: id) {
+            reading: while true {
+                switch ControlChannel.readLine(socket, limit: ControlChannel.largestRequest, seconds: 3600) {
+                case .line, .late: continue
+                case .tooLong, .broken: break reading
+                }
+            }
+        }
+        task.cancel()
+        // The number of the socket stays taken until nothing writes to it any more.
+        ended.wait()
+        lock.withLock { watchers -= 1 }
+        finish(id, socket, nil)
     }
 
     private func finish(_ id: UUID, _ socket: Int32, _ answer: Data?) {

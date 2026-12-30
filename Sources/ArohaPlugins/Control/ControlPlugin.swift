@@ -36,7 +36,8 @@ final class ControlPlugin: BuiltinPlugin {
     func activate(_ context: PluginContext) async {
         for action in ControlActions().all { context.add(action) }
         let id = Bundle.main.bundleIdentifier ?? "win.aroha.player2"
-        let server = ControlServer(file: ControlChannel.socket(bundleID: id, support: ArohaPaths.appSupport)) { name, arguments in
+        let file = ControlChannel.socket(bundleID: id, support: ArohaPaths.appSupport)
+        let server = ControlServer(file: file, changes: { await PlayerActions.shared.changes() }) { name, arguments in
             try await PlayerActions.shared.perform(name, arguments)
         }
         do {

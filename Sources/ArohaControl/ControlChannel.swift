@@ -1,10 +1,13 @@
 import Foundation
 
-/// What the app and the command line tool agree on: one line of JSON each way over a socket file.
+/// What the app and the command line tool agree on: one line of JSON each way over a socket file. `watch` is answered with
+/// as many lines as there are changes.
 public enum ControlChannel {
     public static let moduleID = "aroha.control"
     /// Starts the app straight into the player.
     public static let openDirectly = "--open-directly"
+    /// Asks for the state now and after every change, instead of an action.
+    public static let watch = "watch"
     public static let largestRequest = 64 << 10
     static let largestReply = 8 << 20
     public static let defaultTimeout = 60.0

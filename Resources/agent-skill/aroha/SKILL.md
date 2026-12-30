@@ -1,6 +1,6 @@
 ---
 name: aroha
-description: 用 aroha 命令控制这台 Mac 上的 Aroha 播放器：在后台打开用户片源库或媒体服务器里的指定影片、集数和位置，暂停、跳转、倍速、换集、截图、开关弹幕和超分补帧、调整窗口，以及查询播放状态。用户要看某部番或电影，或要控制正在播放的内容时使用。
+description: 用 aroha 命令控制这台 Mac 上的 Aroha 播放器：在后台打开用户片源库或媒体服务器里的指定影片、集数和位置，暂停、跳转、倍速、音量、换集、换字幕和音轨、截图、开关弹幕和超分补帧、调整窗口、关闭播放，以及查询和订阅播放状态。用户要看某部番或电影，或要控制正在播放的内容时使用。
 ---
 
 # Aroha 播放控制
@@ -90,6 +90,11 @@ aroha search "片名" --limit 20
 | 命令 | 作用 | 返回 |
 |---|---|---|
 | `aroha screenshot --subtitles on` | 截图，不填时按应用的设置决定要不要字幕。播放窗口被完全遮住、最小化或不在当前桌面时可能无法截图，返回 `screenshot_failed` | `file` 图片路径 |
+| `aroha volume 50` `aroha volume +10` | 设置或增减音量，0 到 150。静音时调大会恢复声音 | `volume` `muted` |
+| `aroha mute on` | 开关静音 | `on` |
+| `aroha subtitles off` | 开关字幕。再打开时回到刚才那条。没有字幕时返回 `no_track` | `on` |
+| `aroha track subtitle 2` | 换字幕或音轨（`audio`），编号见 `status` 的 `states.track`。没有这一条时返回 `no_track` | `tracks` |
+| `aroha close` | 关闭正在播放的内容 | |
 | `aroha danmaku on` | 开关弹幕 | `on` |
 | `aroha upscaling off` | 开关超分 | `on` |
 | `aroha interpolation on` | 开关补帧 | `on` |
@@ -124,9 +129,19 @@ aroha window --fullscreen on
 | `title` `season` `episode` `episodeTitle` `id` | 正在播放的内容，没有时为 `null` |
 | `position` `duration` | 单位秒 |
 | `paused` `speed` `hasNext` `hasPrevious` | |
-| `states` | `window` 是窗口的位置和大小。开着的模块也在这里，如 `danmaku` `upscaling` `interpolation` |
+| `states` | `window` 是窗口的位置和大小，`volume` `mute` `subtitles` 是当前的设置，`track` 是全部字幕和音轨：`[{"kind":"subtitle","id":1,"title":"简体中文","selected":true}]`。开着的模块也在这里，如 `danmaku` `upscaling` `interpolation` |
 
 没有打开内容时，只有 `playing`、`inRoom` 和 `states`。
+
+## 订阅状态
+
+```bash
+aroha watch
+```
+
+先输出一行当前状态，之后每次变化再输出一行，格式和 `status` 一样，直到结束这条命令或 Aroha 退出。要陪用户看、或等某件事发生时用它，不要反复调用 `status`。
+
+正常播放时位置前进不算变化，跳转算。两行之间的位置用 `position` 加上经过的时间乘以 `speed` 推算。变化很快时只保证送到最新的状态。窗口被拖动不会单独通知。最多同时有 4 个程序订阅，再多返回 `busy`。
 
 ## 观看记录
 
@@ -138,7 +153,14 @@ aroha history --days 30 --limit 50
 
 ## 其他动作
 
-`aroha actions` 列出现在能用的动作和参数。其中没有单独命令的，这样调用：
+`aroha actions` 列出现在能用的动作和参数，每个动作还有：
+
+| 字段 | 说明 |
+|---|---|
+| `phrases` | 用户可能怎么说，以及对应的参数，如 `{"text":"大声点","arguments":{"by":10}}`。只是例子，不是全部说法 |
+| `certainty` | 从语音判断用户意图时要多确定。`usual` 可以直接执行，`high` 会换片或关闭播放，听得很确定才执行 |
+
+其中没有单独命令的动作，这样调用：
 
 ```bash
 aroha run 动作 名称=值
@@ -153,7 +175,7 @@ aroha run 动作 名称=值
 | 2 | `invalid_argument` 参数不对，`invalid_request` 请求无效，`unavailable` 没有这个动作或模块没有开启 |
 | 3 | `module_disabled` 用户没有打开「终端与 Agent 控制」 |
 | 4 | `not_running` Aroha 没有运行，`not_ready` 还没准备好，`timeout` 超时，`busy` 命令太多 |
-| 5 | `not_found` 没有找到，或者已经不在了，`ambiguous` 不能确定是哪一个，`episode_required` 没说第几集，`episode_not_found` 没有这一集，`no_next` `no_previous` 没有下一集、上一集 |
+| 5 | `not_found` 没有找到，或者已经不在了，`ambiguous` 不能确定是哪一个，`episode_required` 没说第几集，`episode_not_found` 没有这一集，`no_next` `no_previous` 没有下一集、上一集，`no_track` 没有这条字幕或音轨 |
 | 6 | `server_unreachable` 有服务器连不上，或者登录失效 |
 | 7 | `not_playing` 没有正在播放的内容 |
 | 8 | `history_not_allowed` 用户没有允许读取观看记录 |

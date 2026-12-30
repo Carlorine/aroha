@@ -57,6 +57,8 @@ AI 服务是 ArohaCore 里的 `AIService`，支持 OpenAI 和接口相同的服�
 
 播放、跳转、换集、截图、查询状态等操作都可以按名称调用，入口是 ArohaPlayer 里的 `PlayerActions`。它只是一张表，没人调用时不运行任何东西。窗口的动作由 ArohaUI 登记，弹幕、超分和补帧的动作由各自的模块通过 `PluginContext` 登记，模块关闭时一起移除。在一起看的房间里，动作和按钮一样先交给房间。
 
+每个动作带有几句口语说法和对应的参数，以及执行前要多确定（`certainty`）：暂停、截图、跳转这类可以直接执行，换片和关闭要很确定。它们给以后的语音控制和选择器用，应用自己还不听声音。`PlayerActions.changes()` 在状态变化时送出新的状态，没人订阅时不运行。
+
 「终端与 Agent 控制」模块让用户自己的程序调用这张表。它在应用数据文件夹的 `control` 里建一个只有当前用户能访问的套接字文件，不使用网络端口，模块关闭或应用退出时删除。命令行工具在 `Aroha.app/Contents/Helpers/aroha`，源码在 Sources/aroha-cli 和 Sources/ArohaControl，用法见[给 Agent 的说明](../Resources/agent-skill/aroha/SKILL.md)。
 
 ## 跨平台

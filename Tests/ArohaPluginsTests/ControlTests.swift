@@ -330,6 +330,68 @@ private final class Shelf: MediaServerClient, @unchecked Sendable {
         for await isCancelled in ended { #expect(isCancelled); break }
     }
 
+    /// A server that tells `states`, and how often somebody stopped listening.
+    private func watched() -> (ControlServer, AsyncStream<ActionValue>.Continuation, AsyncStream<Void>) {
+        let (states, tell) = AsyncStream.makeStream(of: ActionValue.self)
+        let (left, leave) = AsyncStream.makeStream(of: Void.self)
+        tell.onTermination = { _ in leave.yield() }
+        return (ControlServer(file: file, patience: 1, changes: { states }) { name, _ in .string(name) }, tell, left)
+    }
+
+    private func line(_ socket: Int32) -> String? {
+        guard case .line(let line) = ControlChannel.readLine(socket, limit: 1 << 20, seconds: 5) else { return nil }
+        return String(decoding: line, as: UTF8.self)
+    }
+
+    @Test func whoWatchesIsToldUntilTheyLeave() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (server, tell, left) = watched()
+        try server.start()
+        defer { server.stop() }
+        let socket = try ControlChannel.connect(file.path).get()
+        ControlChannel.writeLine(socket, Data(#"{"action":"watch"}"#.utf8), seconds: 1)
+        tell.yield(.number(1))
+        #expect(line(socket) == #"{"ok":true,"result":1}"#)
+        // Longer than a command may take to be sent, and commands still get through.
+        try await Task.sleep(for: .milliseconds(1200))
+        #expect(try ask(Data(#"{"action":"pause"}"#.utf8), at: file)["result"] as? String == "pause")
+        tell.yield(.number(2))
+        #expect(line(socket) == #"{"ok":true,"result":2}"#)
+        close(socket)
+        for await _ in left { break }
+    }
+
+    @Test func stoppingHangsUpOnWhoWatches() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (server, tell, left) = watched()
+        try server.start()
+        let socket = try ControlChannel.connect(file.path).get()
+        defer { close(socket) }
+        ControlChannel.writeLine(socket, Data(#"{"action":"watch"}"#.utf8), seconds: 1)
+        tell.yield(.number(1))
+        #expect(line(socket) != nil)
+        server.stop()
+        #expect(ControlChannel.readLine(socket, limit: 10, seconds: 5) == .broken)
+        for await _ in left { break }
+    }
+
+    @Test func watchersLeaveRoomForCommands() throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let server = ControlServer(file: file, changes: { AsyncStream { $0.yield(.null) } }) { name, _ in .string(name) }
+        try server.start()
+        defer { server.stop() }
+        var sockets: [Int32] = []
+        defer { sockets.forEach { close($0) } }
+        for _ in 0..<4 {
+            let socket = try ControlChannel.connect(file.path).get()
+            sockets.append(socket)
+            ControlChannel.writeLine(socket, Data(#"{"action":"watch"}"#.utf8), seconds: 1)
+            #expect(line(socket) != nil)
+        }
+        #expect(code(try ask(Data(#"{"action":"watch"}"#.utf8), at: file)) == "busy")
+        #expect(try ask(Data(#"{"action":"pause"}"#.utf8), at: file)["ok"] as? Bool == true)
+    }
+
     @Test func aFileLeftByACrashIsReplacedButNotALiveOne() throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -371,6 +433,12 @@ private final class Shelf: MediaServerClient, @unchecked Sendable {
         #expect(try parsed("forward", "5") == ("skip", ["seconds": 5.0]))
         #expect(try parsed("seek", "1:02:03") == ("seek", ["position": 3723.0]))
         #expect(try parsed("danmaku", "off") == ("danmaku", ["on": false]))
+        #expect(try parsed("volume", "50") == ("volume", ["value": 50.0]))
+        #expect(try parsed("volume", "+10") == ("volume", ["by": 10.0]))
+        #expect(try parsed("volume", "-10") == ("volume", ["by": -10.0]))
+        #expect(try parsed("track", "audio", "2") == ("track", ["kind": "audio", "id": 2]))
+        #expect(try parsed("subtitles", "off") == ("subtitles", ["on": false]))
+        #expect(try parsed("close") == ("close", [:]))
         #expect(try parsed("run", "x", "a=1", "b=true", "c=d=e") == ("x", ["a": 1.0, "b": true, "c": "d=e"]))
         // Only opening something is a reason to start the app.
         #expect(try ControlCommand.parse(["play", "片名"]).launches)
@@ -379,7 +447,7 @@ private final class Shelf: MediaServerClient, @unchecked Sendable {
 
     @Test(arguments: [[], ["dance"], ["play", "a", "b"], ["play", "a", "--episod", "1"], ["play", "a", "--episode"], ["play", "a", "--episode", "x"],
                       ["seek"], ["seek", "1:99"], ["seek", "nan"], ["speed", "inf"], ["danmaku", "maybe"], ["pause", "now"],
-                      ["play", "a", "--at", "1", "--at", "2"], ["back", "-5"], ["run", "x", "y"]])
+                      ["play", "a", "--at", "1", "--at", "2"], ["back", "-5"], ["run", "x", "y"], ["volume"], ["track", "audio"], ["watch", "x"]])
     func mistakesAreNamed(_ words: [String]) {
         #expect(throws: ControlFailure.self) { try ControlCommand.parse(words) }
     }

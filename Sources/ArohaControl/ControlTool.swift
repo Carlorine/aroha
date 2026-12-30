@@ -31,9 +31,7 @@ public struct ControlTool {
 
     /// The app's answer, as it came.
     public func run(_ command: ControlCommand) throws -> Data {
-        guard isEnabled else {
-            throw ControlFailure("module_disabled", "「终端与 Agent 控制」没有开启，请先在 Aroha 的「模块」页打开")
-        }
+        try requireModule()
         let end = ContinuousClock.now + .seconds(command.timeout)
         let path = ControlChannel.socket(bundleID: bundleID).path
         let socket = try connect(path, launching: command.launches, until: end)
@@ -51,6 +49,39 @@ public struct ControlTool {
         case .late: throw ControlFailure("timeout", "Aroha 没有在限定时间内答复")
         case .tooLong, .broken: throw ControlFailure("not_running", "Aroha 没有答复就断开了")
         }
+    }
+
+    /// Passes on what the app says, line by line, until it hangs up. Returns the exit status.
+    func watch() throws -> Int32 {
+        try requireModule()
+        let socket = try connect(ControlChannel.socket(bundleID: bundleID).path, launching: false, until: .now)
+        defer { close(socket) }
+        ControlChannel.writeLine(socket, Data(#"{"action":"\#(ControlChannel.watch)"}"#.utf8), seconds: 5)
+        var first = Data(), isFirst = true, chunk = [UInt8](repeating: 0, count: 16 << 10)
+        while true {
+            let count = recv(socket, &chunk, chunk.count, 0)
+            if count < 0, errno == EINTR { continue }
+            guard count > 0 else { break }
+            let data = Data(chunk[..<count])
+            // Not `print`: that keeps lines back when the output is a pipe.
+            try FileHandle.standardOutput.write(contentsOf: data)
+            guard isFirst else { continue }
+            first += data.prefix { $0 != 10 }
+            isFirst = !data.contains(10)
+        }
+        guard !first.isEmpty else { throw ControlFailure("not_running", "Aroha 没有答复就断开了") }
+        return Self.status(of: first)
+    }
+
+    private func requireModule() throws {
+        guard isEnabled else {
+            throw ControlFailure("module_disabled", "「终端与 Agent 控制」没有开启，请先在 Aroha 的「模块」页打开")
+        }
+    }
+
+    private static func status(of reply: Data) -> Int32 {
+        guard let answer = try? JSONSerialization.jsonObject(with: reply) as? [String: Any], answer["ok"] as? Bool != true else { return 0 }
+        return ControlFailure.status((answer["error"] as? [String: Any])?["code"] as? String ?? "")
     }
 
     private func connect(_ path: String, launching: Bool, until end: ContinuousClock.Instant) throws -> Int32 {
@@ -91,10 +122,11 @@ public struct ControlTool {
             return 0
         }
         do {
-            let reply = try ControlTool(executable: executable).run(ControlCommand.parse(words))
+            let tool = try ControlTool(executable: executable), command = try ControlCommand.parse(words)
+            if command.action == ControlChannel.watch { return try tool.watch() }
+            let reply = try tool.run(command)
             print(String(decoding: reply, as: UTF8.self))
-            guard let answer = try? JSONSerialization.jsonObject(with: reply) as? [String: Any], answer["ok"] as? Bool != true else { return 0 }
-            return ControlFailure.status((answer["error"] as? [String: Any])?["code"] as? String ?? "")
+            return status(of: reply)
         } catch {
             let failure = error as? ControlFailure ?? ControlFailure("failed", "命令没有完成")
             let data = (try? JSONSerialization.data(withJSONObject: failure.json, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
