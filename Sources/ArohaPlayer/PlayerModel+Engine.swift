@@ -580,6 +580,9 @@ extension PlayerModel {
             ("demuxer-max-bytes", "200MiB"),
             ("demuxer-max-back-bytes", "60MiB"),
             ("cache-pause-wait", "1"),
+            // A jump asks the server anew. Without these one lost connection or 502 loses the jump, and the film goes on
+            // from where it was. Waits 0, 1 and 3 seconds; also what a server that is really gone costs before the error.
+            ("stream-lavf-o", "reconnect_on_network_error=1,reconnect_on_http_error=[502,503,504],reconnect_delay_max=3"),
             ("screenshot-directory", PlayerModel.screenshotFolder.path),
             ("screenshot-format", "png"),
             // Music: cover art isn't shown as video (no video output opens for an audio file).

@@ -23,6 +23,8 @@ final class LocalWeb: @unchecked Sendable {
         var stalls = false
         /// Hangs up half-way.
         var isCut = false
+        /// Hangs up without a word.
+        var hangsUp = false
 
         static func json(_ object: Any, status: Int = 200, headers: [String: String] = [:]) -> Answer {
             Answer(status: status, headers: headers, body: try! JSONSerialization.data(withJSONObject: object))
@@ -109,6 +111,7 @@ final class LocalWeb: @unchecked Sendable {
     private func reply(_ request: Request, _ connection: NWConnection) {
         lock.withLock { seen.append(request) }
         let answer = answer(request)
+        if answer.hangsUp { return connection.cancel() }
         var head = "HTTP/1.1 \(answer.status) X\r\nContent-Length: \(answer.body.count)\r\nConnection: close\r\n"
         for (name, value) in answer.headers { head += "\(name): \(value)\r\n" }
         let body = answer.stalls || answer.isCut ? answer.body.prefix(answer.body.count / 2) : answer.body

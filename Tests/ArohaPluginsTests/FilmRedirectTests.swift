@@ -116,6 +116,34 @@ extension SharedPlayerTests {
             #expect(gotNoSecret(dav.moved) && dav.moved.allSatisfy { $0.target == "/moved?sign=a%2Fb%3D" })
         }
 
+        /// The film would go on from where it was, as if nobody had asked.
+        @Test(arguments: [LocalWeb.Answer(status: 502), .init(hangsUp: true)])
+        func aJumpSurvivesOneFailedRequest(failure: LocalWeb.Answer) async throws {
+            let data = try Data(contentsOf: ToneFilms.wav("long.wav", seconds: 600, loud: []))
+            let failures = OSAllocatedUnfairLock(initialState: 0)
+            let web = try await LocalWeb { request in
+                let isFar = (request.headers["range"]?.firstMatch(of: /\d+/).flatMap { Int($0.output) } ?? 0) > data.count / 2
+                let fails = isFar && failures.withLock { $0 += 1; return $0 == 1 }
+                return fails ? failure : .file(data, for: request)
+            }
+            let player = PlayerModel.shared
+            defer { player.stop(); web.stop() }
+            player.stop()
+            // Else the whole film is there before anyone seeks.
+            let engine = player.ensureEngine()
+            engine.setProperty("demuxer-max-bytes", string: "1MiB")
+            await play(try Self.request(web.address + "/film", nil))
+            player.seek(to: 550)
+            var place = 0.0
+            for _ in 0..<100 where !(551...565).contains(place) {
+                try await Task.sleep(for: .milliseconds(100))
+                // The place it aims at is told at once, without any data. Only a film that plays goes past it.
+                place = await withCheckedContinuation { done in engine.getProperty("time-pos") { done.resume(returning: $0.flatMap(Double.init) ?? 0) } }
+            }
+            #expect((551...565).contains(place), "\(place)")
+            #expect(failures.withLock { $0 } > 1)
+        }
+
         @Test func filesBesideTheFilm() async throws {
             let data = try Data(contentsOf: ToneFilms.wav("beside.wav", seconds: 20, loud: []))
             let dav = try await Dav(data, .basic), other = try await LocalWeb { .file(data, for: $0) }
