@@ -190,6 +190,7 @@ extension ScriptPlugin {
                 }.value
                 guard !Task.isCancelled, self?.jsContext != nil else { return }
                 try await PlaybackLauncher.shared.play(item)
+                PlayerModel.shared.bringForward()
             } catch {
                 guard !Task.isCancelled else { return }
                 host.toast = "无法播放：\(error.localizedDescription)"

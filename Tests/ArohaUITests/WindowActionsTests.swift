@@ -36,52 +36,18 @@ import ArohaPlayer
         #expect(corner.maxX == visible.maxX && corner.maxY == visible.maxY)
     }
 
-    /// A window that is never shown.
-    private func window() throws -> (NSWindow, WindowConfigurator.WindowObserver) {
-        let screen = try #require(NSScreen.main).visibleFrame
-        let place = NSRect(x: screen.minX + 40, y: screen.minY + 30, width: 700, height: 500)
-        let window = NSWindow(contentRect: place, styleMask: [.titled, .resizable, .closable, .fullSizeContentView], backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
-        let view = WindowConfigurator.WindowObserver()
-        window.contentView?.addSubview(view)
-        return (window, view)
-    }
-
-    private func until(_ isTrue: () -> Bool) async -> Bool {
-        for _ in 0..<100 {
-            if isTrue() { return true }
-            try? await Task.sleep(for: .milliseconds(20))
+    /// Commands wait for this action to know that the app has a window.
+    @Test func thereAsLongAsAnyWindowIs() {
+        let windows = (0..<2).map { _ in NSWindow(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: true) }
+        let views = windows.map { window in
+            let view = WindowConfigurator.WindowObserver()
+            window.isReleasedWhenClosed = false
+            window.contentView?.addSubview(view)
+            return view
         }
-        return isTrue()
-    }
-
-    @Test func closingASecondWindowLeavesTheFirstInCharge() throws {
-        let (first, one) = try window(), (second, two) = try window()
-        #expect(WindowActions.observer === two)
-        two.removeFromSuperview()
-        #expect(WindowActions.observer === one && PlayerActions.shared.has("window"))
-        one.removeFromSuperview()
+        views[1].removeFromSuperview()
+        #expect(PlayerActions.shared.has("window"))
+        views[0].removeFromSuperview()
         #expect(!PlayerActions.shared.has("window"))
-        withExtendedLifetime((first, second)) {}
-    }
-
-    @Test func theWindowComesBackAndOnlyItsOwnPlaceIsSaved() async throws {
-        let (window, view) = try window()
-        defer { view.removeFromSuperview() }
-        let own = window.frame
-        view.playingVideo = true
-        view.scheduleUpdate()
-        #expect(await until { view.hasSnapshot })
-        window.saveFrame(usingName: "ArohaMain")
-        let saved = UserDefaults.standard.string(forKey: "NSWindow Frame ArohaMain")
-        view.move(to: NSRect(x: own.minX + 100, y: own.minY + 60, width: own.width + 80, height: own.height + 40))
-        view.move(to: NSRect(x: own.minX + 120, y: own.minY + 60, width: own.width + 90, height: own.height + 40))
-        #expect(window.frame != own)
-        // What a crash would leave behind.
-        #expect(UserDefaults.standard.string(forKey: "NSWindow Frame ArohaMain") == saved)
-        view.playingVideo = false
-        view.scheduleUpdate()
-        #expect(await until { !view.hasSnapshot })
-        #expect(window.frame == own && window.frameAutosaveName == "ArohaMain")
     }
 }

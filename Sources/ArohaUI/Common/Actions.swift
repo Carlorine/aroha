@@ -31,16 +31,7 @@ final class UserStateOverrides {
 
     private init() {
         let updates = WorkStore.shared.updates()
-        Task {
-            for await _ in updates {
-                // The full-window player covers every card, and it saves its position every ten seconds.
-                if !PlayerScreen.shouldPresentFullScreen || PlayerModel.shared.phase == .ended { self.refresh() }
-            }
-        }
-        // Catch up on what was skipped, once every observer has handled the end. The server may answer much later.
-        PlayerModel.shared.addObserver { event in
-            if case .ended = event { Task { UserStateOverrides.shared.refresh() } }
-        }
+        Task { for await _ in updates { self.refresh() } }
     }
 
     private func refresh() {
@@ -131,6 +122,7 @@ enum Actions {
         defer { if overrides.starting == item.ref { overrides.starting = nil } }
         do {
             try await PlaybackLauncher.shared.play(item, resume: resume)
+            PlayerModel.shared.bringForward()
         } catch {
             AppState.shared.toast("无法播放：\(error.localizedDescription)")
         }
@@ -139,6 +131,7 @@ enum Actions {
     static func play(queue: [MediaItem], startAt index: Int) async {
         do {
             try await PlaybackLauncher.shared.play(queue: queue, startAt: index)
+            PlayerModel.shared.bringForward()
         } catch {
             AppState.shared.toast("无法播放：\(error.localizedDescription)")
         }

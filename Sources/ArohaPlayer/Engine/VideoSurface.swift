@@ -169,6 +169,7 @@ final class VideoSurface: NSView {
                 windowLayer.addSublayer(holder)
             }
             endedLayers = holder
+            ParkedPictures.add()
         }
         pictureInPicture.stop()
     }
@@ -178,6 +179,7 @@ final class VideoSurface: NSView {
         guard let endedLayers else { return }
         self.endedLayers = nil
         withoutAnimation { endedLayers.removeFromSuperlayer() }
+        ParkedPictures.remove()
     }
 
     private func installWakeObservers() {
@@ -265,5 +267,25 @@ final class VideoSurface: NSView {
         CATransaction.setDisableActions(true)
         changes()
         CATransaction.commit()
+    }
+}
+
+/// The layers of ended playbacks that are still in their window. It stays open until they are gone.
+@MainActor
+public enum ParkedPictures {
+    private static var count = 0
+    private static var waiting: [CheckedContinuation<Void, Never>] = []
+
+    static func add() { count += 1 }
+
+    static func remove() {
+        count -= 1
+        guard count == 0 else { return }
+        waiting.forEach { $0.resume() }
+        waiting = []
+    }
+
+    public static func gone() async {
+        if count > 0 { await withCheckedContinuation { waiting.append($0) } }
     }
 }

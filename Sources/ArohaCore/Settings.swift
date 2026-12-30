@@ -55,6 +55,8 @@ public enum SettingKey: String, CaseIterable, Sendable {
     case aiSpeechAddress = "ai.speechAddress"
     case aiLocalText = "ai.localText"                   // Bool: translated by macOS
     case aiLocalSpeech = "ai.localSpeech"               // Bool: recognised on this Mac
+    case aiDecisionAddress = "ai.decisionAddress"
+    case aiDecisionModel = "ai.decisionModel"
 }
 
 public enum Settings {

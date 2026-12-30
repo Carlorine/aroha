@@ -1,19 +1,31 @@
 import AppKit
 import ArohaPlayer
 
-/// Size, place and full screen of the main window as one action. There as long as the window is. It never brings the app
-/// to the front, and the window goes back to its own place when playback ends.
+/// Size, place and full screen of the film's window as one action. There as long as the app has a window. It never brings
+/// the app to the front, and the window opens at its own place again for the next film.
 @MainActor
 enum WindowActions {
     private static let owner = "window"
-    private struct Entry { weak var view: WindowConfigurator.WindowObserver? }
-    /// Of all main windows, the newest last.
+    private struct Entry { weak var view: NSView? }
+    /// One view of each window with the pages.
     private static var entries: [Entry] = []
-    static var observer: WindowConfigurator.WindowObserver? { entries.last { $0.view?.window != nil }?.view }
 
-    static func attach(_ view: WindowConfigurator.WindowObserver) {
+    static func attach(_ view: NSView) {
         entries.removeAll { $0.view == nil || $0.view === view }
         entries.append(Entry(view: view))
+        update()
+    }
+
+    static func detach(_ view: NSView) {
+        entries.removeAll { $0.view == nil || $0.view === view }
+        update()
+    }
+
+    static func update() {
+        guard PlayerWindow.shared.isShown || entries.contains(where: { $0.view?.window != nil }) else {
+            return PlayerActions.shared.remove(owner: owner)
+        }
+        guard !PlayerActions.shared.has("window") else { return }
         var action = PlayerAction("window", summary: "调整播放窗口的大小和位置，或进出全屏", parameters: [
             ActionParameter("width", .number, help: "宽度，单位点", range: 1...100_000),
             ActionParameter("height", .number, help: "高度，单位点。只填宽或高时按画面比例算出另一边", range: 1...100_000),
@@ -25,11 +37,6 @@ enum WindowActions {
         state: { describe() }, run: perform)
         action.owner = owner
         PlayerActions.shared.register(action)
-    }
-
-    static func detach(_ view: WindowConfigurator.WindowObserver) {
-        entries.removeAll { $0.view == nil || $0.view === view }
-        if observer == nil { PlayerActions.shared.remove(owner: owner) }
     }
 
     enum Place: String, CaseIterable {
@@ -75,7 +82,7 @@ enum WindowActions {
 
     private static func perform(_ arguments: PlayerAction.Arguments) async throws -> ActionValue {
         guard PlayerScreen.isPlaybackActive else { throw ActionError.notPlaying }
-        // Music plays at the foot of the user's own window, which stays where it is.
+        // Music has no window of its own.
         guard PlayerScreen.shouldPresentFullScreen else { throw ActionError("window_failed", "播放音乐时不能调整窗口") }
         let wish = Wish(width: arguments["width"]?.number, height: arguments["height"]?.number, x: arguments["x"]?.number,
                         y: arguments["y"]?.number, place: arguments["place"]?.string.flatMap(Place.init))
@@ -83,7 +90,7 @@ enum WindowActions {
         guard wish.changesFrame || wantsFull != nil else { throw ActionError.invalid("至少填一个窗口参数") }
         if wish.changesFrame, wantsFull == true { throw ActionError.invalid("全屏时不能再指定大小和位置") }
 
-        var (observer, window) = try await settled()
+        var window = try await settled()
         // A size only means something outside full screen.
         let full = wantsFull ?? false
         if window.styleMask.contains(.fullScreen) != full {
@@ -91,7 +98,7 @@ enum WindowActions {
             // The transition is announced a moment after it was asked for.
             let end = ContinuousClock.now + .seconds(5)
             while window.styleMask.contains(.fullScreen) != full, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(50)) }
-            (observer, window) = try await settled()
+            window = try await settled()
             guard window.styleMask.contains(.fullScreen) == full else { throw ActionError("window_failed", "无法切换全屏") }
         }
         if wish.changesFrame {
@@ -100,24 +107,25 @@ enum WindowActions {
                                  height: max(window.minSize.height, window.contentMinSize.height))
             let video = PlayerModel.shared.video
             let aspect = video.width > 0 && video.height > 0 ? Double(video.width) / Double(video.height) : 16.0 / 9
-            observer.move(to: frame(wish, current: window.frame, visible: visible, minimum: minimum, aspect: aspect))
+            PlayerWindow.shared.move(to: frame(wish, current: window.frame, visible: visible, minimum: minimum, aspect: aspect))
         }
         return describe()
     }
 
-    /// The window once nothing moves it and the player has noted where it was before.
-    private static func settled() async throws -> (WindowConfigurator.WindowObserver, NSWindow) {
+    /// The film's window once it is there and nothing moves it.
+    private static func settled() async throws -> NSWindow {
         let end = ContinuousClock.now + .seconds(5)
         while true {
-            guard let observer, let window = observer.window else { throw ActionError("not_ready", "Aroha 的窗口还没有打开") }
-            if !observer.isTransitioning, observer.hasSnapshot { return (observer, window) }
+            let player = PlayerWindow.shared
+            if player.isShown, !player.isTransitioning, let window = player.window { return window }
             guard ContinuousClock.now < end else { throw ActionError("not_ready", "窗口正在切换，请稍后再试") }
             try await Task.sleep(for: .milliseconds(20))
         }
     }
 
     private static func describe() -> ActionValue {
-        guard let window = observer?.window, let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return .null }
+        guard PlayerWindow.shared.isShown, let window = PlayerWindow.shared.window,
+              let visible = (window.screen ?? NSScreen.main)?.visibleFrame else { return .null }
         let frame = window.frame
         return .object(["width": ActionValue(Double(frame.width)), "height": ActionValue(Double(frame.height)),
                         "x": ActionValue(Double(frame.minX - visible.minX)), "y": ActionValue(Double(visible.maxY - frame.maxY)),

@@ -22,7 +22,6 @@ public struct RootView: View {
 
     public var body: some View {
         let app = AppState.shared
-        let playingFullScreen = PlayerScreen.shouldPresentFullScreen
         let hasServer = !ServerManager.shared.accounts.isEmpty
         let isWelcome = Entry.isWelcome(app.page, hasServer: hasServer, hasInstalledPages: PluginHost.shared.hasInstalledPages,
                                         isInside: app.isInside)
@@ -30,8 +29,6 @@ public struct RootView: View {
             Group {
                 if PlaybackLauncher.shared.opensDirectly { OpeningView() } else if isWelcome { WelcomeView() } else { AppShell(app: app) }
             }
-            .disabled(playingFullScreen)
-            .allowsHitTesting(!playingFullScreen)
             // Audio plays in the bar docked at the window's foot (the player's `MiniPlayerBar`).
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if PlayerScreen.shouldPresentMiniPlayer {
@@ -39,12 +36,10 @@ public struct RootView: View {
                 }
             }
             .animation(Motion.toast, value: PlayerScreen.shouldPresentMiniPlayer)
-            if playingFullScreen {
-                PlayerScreen()
-                    .transition(.opacity)
-                    .zIndex(10)
+            // While a film plays they are in its window, see `PlayerWindow`.
+            if !PlayerScreen.shouldPresentFullScreen {
+                ForEach(PluginHost.shared.windowOverlays) { $0.content().zIndex(15) }
             }
-            ForEach(PluginHost.shared.windowOverlays) { $0.content().zIndex(15) }
             ToastHost().zIndex(20)
         }
         .background(Theme.background.ignoresSafeArea())
@@ -52,18 +47,20 @@ public struct RootView: View {
         .environment(\.dimens, Dimens(density: PosterDensity(rawValue: density) ?? .regular))
         .environment(\.showsWatchedBadges, watchedBadges)
         .frame(minWidth: 960, minHeight: 600)
-        .background(WindowConfigurator(playingVideo: playingFullScreen, reviews: reviews))
-        .background(SystemTranslationHost())
+        .background(WindowConfigurator(reviews: reviews))
+        .background { if !PlayerScreen.shouldPresentFullScreen { SystemTranslationHost() } }
         .modifier(YearReviewHost(presenter: reviews))
         .onOpenURL { url in
             if url.isFileURL {
                 PlaybackLauncher.shared.playFile(url)
+                PlayerModel.shared.bringForward()
             } else if PluginHost.shared.urlHandlers.contains(where: { $0(url) }) {
                 reviews.sheet = nil
                 // The join window would wait unseen behind this sheet.
                 app.addingServer = false
                 // Whoever follows an invitation came for the film, not to sign in.
                 app.isInside = true
+                PlayerModel.shared.bringForward()
             } else {
                 app.openCatalog(url)
                 if app.pendingCatalogPluginID != nil { reviews.sheet = nil }
@@ -73,7 +70,10 @@ public struct RootView: View {
             guard let p = providers.first else { return false }
             _ = p.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
-                Task { @MainActor in PlaybackLauncher.shared.playFile(url) }
+                Task { @MainActor in
+                    PlaybackLauncher.shared.playFile(url)
+                    PlayerModel.shared.bringForward()
+                }
             }
             return true
         }
@@ -201,12 +201,10 @@ struct AppShell: View {
             ShellEventMonitor.install()
         }
         .onReceive(NotificationCenter.default.publisher(for: LibraryLocation.openRequest)) { note in
-            // Music in the mini player leaves the window free.
-            guard !PlayerScreen.shouldPresentFullScreen,
-                  let info = note.userInfo, let serverId = info["serverId"] as? String, let itemId = info["itemId"] as? String
+            guard let info = note.userInfo, let serverId = info["serverId"] as? String, let itemId = info["itemId"] as? String
             else { return }
             NSApp.activate(ignoringOtherApps: true)
-            NSApp.windows.first { $0.isVisible && $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+            ShellEventMonitor.showPages()
             let stub = MediaItem(ref: ItemRef(serverId: serverId, itemId: itemId), kind: .unknown, title: "")
             app.push(.itemInSeason(stub, seasonId: info["seasonId"] as? String))
         }
@@ -322,7 +320,7 @@ struct AppShell: View {
             if let page = PluginHost.shared.sidebarPages.first(where: { $0.id == id }) {
                 page.content()
                     .environment(\.pageRefresh, app.refreshTick)
-                    .environment(\.pageCovered, !app.path.isEmpty || PlayerScreen.shouldPresentFullScreen)
+                    .environment(\.pageCovered, !app.path.isEmpty)
                     .id(id)
                     .navigationTitle("")
                     .transition(.opacity)
@@ -481,7 +479,6 @@ final class WindowChromeMetrics {
 
 /// Transparent title bar with full-size content under it; window remembers its frame and keeps traffic lights visible.
 struct WindowConfigurator: NSViewRepresentable {
-    let playingVideo: Bool
     let reviews: YearReviewPresenter
 
     func makeNSView(context: Context) -> WindowObserver {
@@ -490,29 +487,10 @@ struct WindowConfigurator: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: WindowObserver, context: Context) {
-        view.playingVideo = playingVideo
-        view.scheduleUpdate()
-    }
+    func updateNSView(_ view: WindowObserver, context: Context) { view.scheduleUpdate() }
 
-    /// Lives with the window, including the time after PlayerScreen has disappeared
-    /// while AppKit is still completing a full-screen transition.
     final class WindowObserver: NSView {
-        private struct Snapshot {
-            let frame: NSRect
-            let fullscreen: Bool
-            let toolbarVisible: Bool?
-        }
-
-        var playingVideo = false
         weak var reviews: YearReviewPresenter?
-        private var snapshot: Snapshot?
-        private(set) var isTransitioning = false
-        /// The window's own place is noted, so it may be moved for the film.
-        var hasSnapshot: Bool { snapshot != nil }
-        /// Where the window was before a command moved it, until it is back there.
-        private var ownFrame: NSRect?
-        private static let autosaveName = "ArohaMain"
         private var updatePending = false
 
         override func viewDidMoveToWindow() {
@@ -527,24 +505,14 @@ struct WindowConfigurator: NSViewRepresentable {
                 Task { @MainActor [weak self] in self?.reviews?.considerInvitation() }
             }
             ShellEventMonitor.mainWindow = window
-            window.setFrameAutosaveName(Self.autosaveName)
-            for name in [NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification] {
-                center.addObserver(self, selector: #selector(willTransition), name: name, object: window)
-            }
+            window.setFrameAutosaveName("ArohaMain")
             for name in [NSWindow.didEnterFullScreenNotification, NSWindow.didExitFullScreenNotification] {
                 center.addObserver(self, selector: #selector(didTransition), name: name, object: window)
             }
             scheduleUpdate()
         }
 
-        @objc private func willTransition(_ note: Notification) {
-            isTransitioning = true
-        }
-
-        @objc private func didTransition(_ note: Notification) {
-            isTransitioning = false
-            scheduleUpdate()
-        }
+        @objc private func didTransition(_ note: Notification) { scheduleUpdate() }
 
         func scheduleUpdate() {
             guard !updatePending else { return }
@@ -552,60 +520,11 @@ struct WindowConfigurator: NSViewRepresentable {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.updatePending = false
-                self.applyWindowState()
+                guard let window = self.window else { return }
+                WindowConfigurator.configureChrome(on: window)
+                WindowConfigurator.restoreTrafficLights(on: window)
+                WindowChromeMetrics.shared.measure(window: window)
             }
-        }
-
-        /// For this film only. Nothing of it is saved, so that the window opens at its own place again even after a crash.
-        func move(to frame: NSRect) {
-            guard let window else { return }
-            if ownFrame == nil {
-                // In full screen the snapshot has the frame of the screen; by now the window has left it.
-                if let snapshot, !snapshot.fullscreen { ownFrame = snapshot.frame } else { ownFrame = window.frame }
-                window.setFrameAutosaveName("")
-            }
-            window.setFrame(frame, display: true)
-        }
-
-        private func restore(_ frame: NSRect, of window: NSWindow) {
-            // Do not strand the window on an external screen that was unplugged during playback.
-            guard window.frame != frame,
-                  let screen = NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: frame.midX, y: frame.midY)) }) else { return }
-            window.setFrame(window.constrainFrameRect(frame, to: screen), display: true)
-        }
-
-        private func applyWindowState() {
-            guard let window, !isTransitioning else { return }
-            WindowConfigurator.configureChrome(on: window)
-            let fullscreen = window.styleMask.contains(.fullScreen)
-            if playingVideo {
-                if snapshot == nil {
-                    snapshot = Snapshot(frame: window.frame, fullscreen: fullscreen, toolbarVisible: window.toolbar?.isVisible)
-                    window.makeFirstResponder(nil)
-                }
-                if window.toolbar?.isVisible == true { window.toolbar?.isVisible = false }
-                return
-            }
-
-            if !fullscreen, let own = ownFrame {
-                ownFrame = nil
-                // Taking the name again can bring back what is saved under it.
-                window.setFrameAutosaveName(Self.autosaveName)
-                restore(own, of: window)
-            }
-            if let snapshot {
-                if fullscreen != snapshot.fullscreen {
-                    window.toggleFullScreen(nil)
-                    return // Finish from didEnter/Exit, never setFrame during a Space transition.
-                }
-                self.snapshot = nil
-                if let visible = snapshot.toolbarVisible, window.toolbar?.isVisible != visible {
-                    window.toolbar?.isVisible = visible
-                }
-                if !fullscreen { restore(snapshot.frame, of: window) }
-            }
-            WindowConfigurator.restoreTrafficLights(on: window)
-            WindowChromeMetrics.shared.measure(window: window)
         }
     }
 
@@ -631,17 +550,23 @@ struct WindowConfigurator: NSViewRepresentable {
 /// Mouse button 4 ("back"), `⌘K`/`⌘F` global search focus, and Escape key navigation when browsing.
 @MainActor
 enum ShellEventMonitor {
+    /// The window with the pages, the newest if there are several.
     static weak var mainWindow: NSWindow?
     private static var mouseMonitor: Any?
     private static var keyMonitor: Any?
+
+    static func showPages() {
+        guard let mainWindow else { return }
+        if mainWindow.isMiniaturized { mainWindow.deminiaturize(nil) }
+        mainWindow.makeKeyAndOrderFront(nil)
+    }
 
     static func install() {
         if mouseMonitor == nil {
             mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { event in
                 if event.buttonNumber == 3 {
                     let handled = MainActor.assumeIsolated { () -> Bool in
-                        guard !PlayerScreen.shouldPresentFullScreen else { return false }
-                        if let main = mainWindow, event.window !== main { return false }
+                        guard let main = mainWindow, event.window === main else { return false }
                         guard !AppState.shared.path.isEmpty else { return false }
                         AppState.shared.back()
                         return true
@@ -654,9 +579,7 @@ enum ShellEventMonitor {
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 let handled = MainActor.assumeIsolated { () -> Bool in
-                    guard !PlayerScreen.shouldPresentFullScreen else { return false }
-                    guard let win = event.window else { return false }
-                    if let main = mainWindow, win !== main { return false }
+                    guard let win = event.window, win === mainWindow else { return false }
                     guard win.attachedSheet == nil else { return false }
 
                     let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
@@ -706,23 +629,32 @@ public struct ArohaCommands: Commands {
             Divider()
             Button("刷新") { AppState.shared.refreshAll() }
                 .keyboardShortcut("r", modifiers: .command)
-            Button("搜索") { AppState.shared.focusSearch() }
+            Button("搜索") { Self.search() }
                 .keyboardShortcut("f", modifiers: .command)
                 .disabled(ServerManager.shared.accounts.isEmpty)
-            Button("快速搜索") { AppState.shared.focusSearch() }
+            Button("快速搜索") { Self.search() }
                 .keyboardShortcut("k", modifiers: .command)
                 .disabled(ServerManager.shared.accounts.isEmpty)
             Button("返回") { AppState.shared.back() }
                 .keyboardShortcut("[", modifiers: .command)
             Divider()
-            Button("首页") { AppState.shared.selection = .home }
+            Button("首页") {
+                AppState.shared.selection = .home
+                ShellEventMonitor.showPages()
+            }
                 .keyboardShortcut("1", modifiers: .command)
             Button("模块") {
                 AppState.shared.path = []
                 AppState.shared.selection = .modules
+                ShellEventMonitor.showPages()
             }
                 .keyboardShortcut("2", modifiers: .command)
         }
+    }
+
+    @MainActor private static func search() {
+        ShellEventMonitor.showPages()
+        AppState.shared.focusSearch()
     }
 
     @MainActor static func openFile() {
@@ -735,6 +667,7 @@ public struct ArohaCommands: Commands {
         panel.prompt = "播放"
         if panel.runModal() == .OK, let url = panel.url {
             PlaybackLauncher.shared.playFile(url)
+            PlayerModel.shared.bringForward()
         }
     }
 }

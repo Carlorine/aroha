@@ -16,6 +16,7 @@ ax action PID LABEL NAME [N]  perform NAME (AXShowMenu, AXIncrement, AXConfirm, 
 ax actions PID LABEL          list the actions of elements with that exact label
 ax menu PID TITLE [SUB...]    press a menu bar item, e.g. menu PID Aroha 设置…
 ax resize PID W H | move PID X Y
+ax close PID TITLE            press the close button of the window with exactly that title
 ax quit PID                   ordinary Quit (runs applicationShouldTerminate)
 ax cancel PID                 close open menus
 """
@@ -159,6 +160,10 @@ case "tree":
             return depth + 1
         }
     }
+case "close":
+    guard let window = windows.first(where: { text($0, kAXTitleAttribute) == arg(2) }), let button = value(window, kAXCloseButtonAttribute)
+    else { die("no such window, titles: \(windows.map { text($0, kAXTitleAttribute) })") }
+    perform(button as! AXUIElement, kAXPressAction, 1)
 case "fields":
     for (n, e) in all({ fieldRoles.contains(role($0)) }).enumerated() {
         let row: [String: Any] = ["n": n, "role": role(e), "secure": isSecure(e), "placeholder": text(e, kAXPlaceholderValueAttribute),

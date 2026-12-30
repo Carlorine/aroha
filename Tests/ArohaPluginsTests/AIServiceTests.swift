@@ -29,6 +29,7 @@ import Testing
         (" api.openai.com/ ", "https://api.openai.com/v1"),
         ("https://api.example.com/v1/", "https://api.example.com/v1"),
         ("https://api.example.com/v1/chat/completions", "https://api.example.com/v1"),
+        ("https://api.typesafe.ai/v1/systemone", "https://api.typesafe.ai/v1"),
         ("https://open.example.cn/api/paas/v4", "https://open.example.cn/api/paas/v4"),
         ("https://x.example.com/v1beta/openai/", "https://x.example.com/v1beta/openai"),
         ("https://openrouter.example/api", "https://openrouter.example/api/v1"),
@@ -69,6 +70,8 @@ import Testing
         #expect(AIProvider.of("") == .openAI && AIProvider.of("api.deepseek.com/")?.id == "deepseek")
         #expect(AIProvider.of("https://") == nil && AIProvider.of("https://api.example.com/v1") == nil)
         #expect(AIProvider.offering(.speech).map(\.id) == ["openai", "groq"])
+        #expect(AIProvider.offering(.decision).map(\.id) == ["typesafe", "openrouter"])
+        #expect(AIProvider.of(AIProvider.typeSafe.address) == .typeSafe)
     }
 
     /// 2.3.0 stored one address and key for both, and only whether speech has its own.
@@ -132,20 +135,67 @@ import Testing
         #expect(AIService.fitting(["b", "a"], .speech) == ["a", "b"])
     }
 
+    // MARK: Decisions
+
+    private static func decider(_ address: String, model: String = "jev-latest") -> AIService {
+        var settings = AISettings()
+        (settings.decisionAddress, settings.decisionKey, settings.decisionModel) = (address, "sk-jev", model)
+        return AIService(settings: { [settings] in settings }, pause: .milliseconds(5))
+    }
+
+    @Test func decisionsNeedAKeyAndKnowTheirModel() {
+        var settings = AISettings()
+        #expect(!settings.isFilledIn(.decision))
+        settings.decisionKey = "k"
+        #expect(settings.endpoint(.decision) == AIEndpoint(base: URL(string: AIProvider.typeSafe.address)!, key: "k", model: "jev-latest"))
+        settings.decisionAddress = "https://openrouter.ai/api/v1"
+        #expect(settings.endpoint(.decision)?.model == "~typesafe/jev-latest")
+        settings.decisionAddress = "https://api.example.com/v1"
+        #expect(settings.endpoint(.decision) == nil)
+    }
+
+    @Test func decisionTest() async throws {
+        let web = try await LocalWeb { request in
+            request.json["model"] as? String == "jev-latest"
+                ? .json(["answers": ["ok": ["type": "noul", "noul": 0.99]]]) : .json(["detail": ["message": "Unknown model: jev"]], status: 400)
+        }
+        defer { web.stop() }
+        #expect(await Self.decider(web.address).test(.decision) == nil)
+        let request = try #require(web.requests.first)
+        #expect(request.target == "/v1/systemone" && request.headers["authorization"] == "Bearer sk-jev")
+        #expect((request.json["questions"] as? [String: [String: String]])?["ok"]?["type"] == "noul")
+        #expect(await Self.decider(web.address, model: "jev").test(.decision) == AIProblem.notFound.errorDescription)
+    }
+
+    @Test(arguments: [(401, AIProblem.key), (529, .broken), (200, .unreadable)])
+    func decisionProblems(status: Int, problem: AIProblem) async throws {
+        let web = try await LocalWeb { _ in .json(["detail": "no"], status: status) }
+        defer { web.stop() }
+        #expect(await Self.decider(web.address).test(.decision) == problem.errorDescription)
+    }
+
+    /// TypeSafe lists names under "models".
+    @Test func decisionModels() async throws {
+        let web = try await LocalWeb { _ in .json(["models": [["name": "jev-latest"], ["name": "jev-1.16"], ["name": "other"]]]) }
+        defer { web.stop() }
+        #expect(try await Self.decider(web.address).models(.decision) == ["jev-1.16", "jev-latest"])
+    }
+
     /// The keys are in `Credentials` alone. Test homes are empty, so nothing of the user's is touched.
     @MainActor @Test func keysStayOutOfSettingsAndExport() throws {
         var settings = AISettings()
         settings.address = "https://me:pass-in-address@api.example.com/v1?key=key-in-address"
         settings.key = "sk-very-secret"
         settings.speechKey = "sk-other-secret"
+        settings.decisionKey = "sk-jev-secret"
         settings.chatModel = "m"
         settings.save()
         defer { AISettings().save() }
-        #expect(AISettings.load().key == "sk-very-secret" && AISettings.load().speechKey == "sk-other-secret")
+        #expect(AISettings.load().key == "sk-very-secret" && AISettings.load().speechKey == "sk-other-secret" && AISettings.load().decisionKey == "sk-jev-secret")
         let export = String(decoding: try SettingsBackup.exportJSON(includeServers: true), as: UTF8.self)
         let stored = "\(UserDefaults.standard.dictionaryRepresentation())"
         #expect(export.contains("api.example.com"))
-        for secret in ["sk-very-secret", "sk-other-secret", "pass-in-address", "key-in-address"] {
+        for secret in ["sk-very-secret", "sk-other-secret", "sk-jev-secret", "pass-in-address", "key-in-address"] {
             #expect(!export.contains(secret) && !stored.contains(secret))
         }
         AISettings().save()

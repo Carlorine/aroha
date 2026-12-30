@@ -1,3 +1,4 @@
+import ArohaPlayer
 import Testing
 @testable import ArohaPlugins
 
@@ -21,6 +22,13 @@ import Testing
                      State(identifier: second, isTabbed: true)] {
             #expect(!TogetherWindows.closesLastMain(main, others: [open, settings]))
         }
+    }
+
+    /// The film and the pages are two windows: either one keeps the room.
+    @Test func theFilmsWindowCountsToo() {
+        let film = State(identifier: PlayerModel.windowIdentifier, isVisible: true)
+        #expect(!TogetherWindows.closesLastMain(main, others: [film]) && !TogetherWindows.closesLastMain(film, others: [main]))
+        #expect(TogetherWindows.closesLastMain(film, others: [settings, other]))
     }
 
     @Test func closingAnythingElseStays() {

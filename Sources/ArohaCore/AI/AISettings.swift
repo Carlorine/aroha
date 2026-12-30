@@ -1,7 +1,7 @@
 import Foundation
 
-/// What the user chose: one service for text, one for speech. The addresses and models are ordinary settings; the
-/// keys are only in `Credentials`.
+/// What the user chose: one service for text, one for speech, one for decisions. The addresses and models are ordinary
+/// settings; the keys are only in `Credentials`.
 public struct AISettings: Sendable, Equatable {
     /// Text is translated by macOS itself. As with speech, the service below is kept.
     public var isTextLocal = false
@@ -13,13 +13,17 @@ public struct AISettings: Sendable, Equatable {
     public var speechAddress = ""
     public var speechKey: String?
     public var speechModel = ""
+    /// Jev or another decision model. For modules to come; nothing asks it yet.
+    public var decisionAddress = AIProvider.typeSafe.address
+    public var decisionKey: String?
+    public var decisionModel = ""
 
     public init() {}
 
     /// Whether this macOS can translate.
     public static var canTranslateLocally: Bool { if #available(macOS 15, *) { true } else { false } }
 
-    private static let keyName = "ai.key", speechKeyName = "ai.speechKey"
+    private static let keyName = "ai.key", speechKeyName = "ai.speechKey", decisionKeyName = "ai.decisionKey"
 
     public static func load() -> AISettings {
         var settings = AISettings()
@@ -27,6 +31,9 @@ public struct AISettings: Sendable, Equatable {
         settings.chatModel = Settings.string(.aiChatModel, default: "")
         settings.speechModel = Settings.string(.aiSpeechModel, default: "")
         settings.key = Credentials.secret(keyName)
+        settings.decisionAddress = Settings.string(.aiDecisionAddress, default: AIProvider.typeSafe.address)
+        settings.decisionModel = Settings.string(.aiDecisionModel, default: "")
+        settings.decisionKey = Credentials.secret(decisionKeyName)
         if Settings.bool(.aiSeparateSpeech, default: false) {
             settings.speechAddress = Settings.string(.aiSpeechAddress, default: "")
             settings.speechKey = Credentials.secret(speechKeyName)
@@ -48,7 +55,9 @@ public struct AISettings: Sendable, Equatable {
         Settings.set(.aiLocalText, isTextLocal)
         Settings.set(.aiLocalSpeech, isSpeechLocal)
         Settings.set(.aiSpeechAddress, Self.withoutAccount(speechAddress))
-        for (name, key) in [(Self.keyName, key), (Self.speechKeyName, speechKey)] {
+        Settings.set(.aiDecisionAddress, Self.withoutAccount(decisionAddress))
+        Settings.set(.aiDecisionModel, decisionModel)
+        for (name, key) in [(Self.keyName, key), (Self.speechKeyName, speechKey), (Self.decisionKeyName, decisionKey)] {
             let key = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if key != Credentials.secret(name) ?? "" { Credentials.setSecret(name, key.isEmpty ? nil : key) }
         }
@@ -74,26 +83,38 @@ public struct AISettings: Sendable, Equatable {
         switch use {
         case .chat: !isTextLocal && endpoint(.chat) != nil
         case .speech: isSpeechLocal || endpoint(.speech) != nil
+        case .decision: endpoint(.decision) != nil
         }
     }
 
     /// The speech model that is used when none is typed in. nil: only the user knows what this service calls its own.
     public var knownSpeechModel: String? { AIProvider.of(speechAddress)?.speechModel }
+    /// The same for decisions.
+    public var knownDecisionModel: String? { AIProvider.of(decisionAddress)?.decisionModel }
+
+    private func typed(_ use: AIService.Use) -> (address: String, key: String?, model: String, known: String?) {
+        switch use {
+        case .chat: (address, key, chatModel, nil)
+        case .speech: (speechAddress, speechKey, speechModel, knownSpeechModel)
+        case .decision: (decisionAddress, decisionKey, decisionModel, knownDecisionModel)
+        }
+    }
 
     /// Where a request goes, nil while something is missing.
     func endpoint(_ use: AIService.Use) -> AIEndpoint? {
-        var model = (use == .chat ? chatModel : speechModel).trimmingCharacters(in: .whitespacesAndNewlines)
-        if model.isEmpty, use == .speech { model = knownSpeechModel ?? "" }
+        let typed = typed(use)
+        var model = typed.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if model.isEmpty { model = typed.known ?? "" }
         return model.isEmpty ? nil : service(use, model: model)
     }
 
     /// The service itself, whatever the model.
     func service(_ use: AIService.Use, model: String = "") -> AIEndpoint? {
-        let typed = (use == .chat ? address : speechAddress).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let base = Self.base(typed.isEmpty ? AIProvider.openAI.address : typed) else { return nil }
-        let key = (use == .chat ? key : speechKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let typed = typed(use), address = typed.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let base = Self.base(address.isEmpty ? AIProvider.openAI.address : address) else { return nil }
+        let key = typed.key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         // A service at home often has none.
-        if key.isEmpty, base.host == "api.openai.com" { return nil }
+        if key.isEmpty, ["api.openai.com", "api.typesafe.ai"].contains(base.host) { return nil }
         // It becomes a header.
         guard key.utf8.allSatisfy({ (0x21...0x7E).contains($0) }) else { return nil }
         return AIEndpoint(base: base, key: key.isEmpty ? nil : key, model: model)
@@ -117,7 +138,8 @@ public struct AISettings: Sendable, Equatable {
         parts.fragment = nil
         func trim() { while parts.path.hasSuffix("/") { parts.path.removeLast() } }
         trim()
-        for call in ["/chat/completions", "/audio/transcriptions", "/models"] where parts.path.hasSuffix(call) { parts.path.removeLast(call.count) }
+        let calls = ["/chat/completions", "/audio/transcriptions", "/systemone", "/decisions", "/models"]
+        for call in calls where parts.path.hasSuffix(call) { parts.path.removeLast(call.count) }
         trim()
         if !parts.path.split(separator: "/").contains(where: { $0.contains(/^v\d/) }) { parts.path += "/v1" }
         return parts.url

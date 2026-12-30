@@ -40,6 +40,10 @@ struct AIServiceSettings: View {
                                 isLocal: $settings.isSpeechLocal,
                                 example: settings.knownSpeechModel ?? "模型名，需要能返回时间", outcome: outcomes[.speech])
             }
+            SettingsSection("判断模型（Jev）· 给以后的语音控制用，现在还没有功能用到") {
+                AIServiceFields(use: .decision, address: $settings.decisionAddress, key: $settings.decisionKey, model: $settings.decisionModel,
+                                example: settings.knownDecisionModel ?? "模型名", outcome: outcomes[.decision])
+            }
         }
         .onChange(of: settings) {
             settings.save()
@@ -50,8 +54,10 @@ struct AIServiceSettings: View {
         .onDisappear { test?.cancel() }
     }
 
-    /// What this Mac does itself needs no test.
-    private var tested: [AIService.Use] { (settings.isTextLocal ? [] : [.chat]) + (settings.isSpeechLocal ? [] : [.speech]) }
+    /// What this Mac does itself needs no test, nor does the decision model while it isn't used.
+    private var tested: [AIService.Use] {
+        (settings.isTextLocal ? [] : [.chat]) + (settings.isSpeechLocal ? [] : [.speech]) + (settings.isFilledIn(.decision) ? [.decision] : [])
+    }
 
     private func runTest() {
         settings.save()
@@ -60,7 +66,8 @@ struct AIServiceSettings: View {
         test = Task {
             async let chat = tested.contains(.chat) ? Self.outcome(.chat, settings) : nil
             async let speech = tested.contains(.speech) ? Self.outcome(.speech, settings) : nil
-            let found = await [AIService.Use.chat: chat, .speech: speech].compactMapValues { $0 }
+            async let decision = tested.contains(.decision) ? Self.outcome(.decision, settings) : nil
+            let found = await [AIService.Use.chat: chat, .speech: speech, .decision: decision].compactMapValues { $0 }
             guard !Task.isCancelled else { return }
             outcomes = found
             test = nil

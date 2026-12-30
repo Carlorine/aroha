@@ -6,7 +6,7 @@ import ArohaDesign
 import ArohaPlayer
 import ArohaPluginSDK
 
-/// CONTRACT: the full-window player (video + plugin overlays + controls + menus). RootView shows it over everything
+/// CONTRACT: the player (video + plugin overlays + controls + menus). Fills the film's own window, see `PlayerWindow`,
 /// while `PlayerModel.shared.isActive`.
 ///
 /// Layers, bottom to top: video, plugin overlays `.belowControls`, transparent video click layer (single-click pause
@@ -16,7 +16,7 @@ import ArohaPluginSDK
 public struct PlayerScreen: View {
     public init() {}
 
-    /// Show the full-window player: something plays and it isn't audio-only (music gets `MiniPlayerBar`).
+    /// A film is on, in its own window: something plays and it isn't audio-only (music gets `MiniPlayerBar`).
     @MainActor public static var shouldPresentFullScreen: Bool {
         PlayerModel.shared.isActive && !PlayerModel.shared.isAudioOnly
     }
@@ -520,11 +520,10 @@ private struct PlayerVideoClickLayer: NSViewRepresentable {
     }
 }
 
-// MARK: - Window bridge (NSTrackingArea, close-button interception, traffic light hiding, scroll wheel)
+// MARK: - Window bridge (NSTrackingArea, traffic light hiding, scroll wheel)
 
 /// Hit-test transparent AppKit bridge hosted behind `PlayerScreen`:
 /// - `NSTrackingArea` with `.mouseMoved` + `.activeAlways` wakes controls even while cursor is hidden.
-/// - Intercepts the window's red close button so clicking it closes the player back to Home instead of quitting.
 /// - Sets `button.isHidden = !visible` on traffic lights so hidden buttons never steal clicks.
 /// - Passes clicks through collapsed `NSToolbarFullScreenWindow` in full screen.
 /// - Handles vertical scroll-wheel volume and horizontal/Shift/Option scroll-wheel seek over the video.
@@ -557,15 +556,8 @@ private struct PlayerWindowBridge: NSViewRepresentable {
 
         private static let buttonKinds: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
 
-        private struct SavedCloseAction {
-            weak var target: AnyObject?
-            let action: Selector?
-        }
-
         private weak var attachedWindow: NSWindow?
         private var titleBarButtons: [NSButton] = []
-        private weak var interceptedCloseButton: NSButton?
-        private var savedCloseAction: SavedCloseAction?
         private var savedAcceptsMouseMovedEvents: Bool?
         private var titleVisibilityObs: NSKeyValueObservation?
         private var titlebarTransparentObs: NSKeyValueObservation?
@@ -635,7 +627,6 @@ private struct PlayerWindowBridge: NSViewRepresentable {
             }
 
             titleBarButtons = Self.buttonKinds.compactMap { window.standardWindowButton($0) }
-            interceptCloseButton(window.standardWindowButton(.closeButton))
 
             let center = NotificationCenter.default
             observers = [
@@ -653,7 +644,6 @@ private struct PlayerWindowBridge: NSViewRepresentable {
                         self.chrome?.isFullscreen = false
                         self.releaseTitleBarWindows()
                         self.titleBarButtons = Self.buttonKinds.compactMap { win.standardWindowButton($0) }
-                        self.interceptCloseButton(win.standardWindowButton(.closeButton))
                         self.updateTitleBarButtons()
                     }
                 },
@@ -687,7 +677,6 @@ private struct PlayerWindowBridge: NSViewRepresentable {
             if window.titleVisibility != .hidden {
                 window.titleVisibility = .hidden
             }
-            // WindowConfigurator owns toolbar visibility and the pre-playback window frame.
         }
 
         func restore() {
@@ -695,7 +684,6 @@ private struct PlayerWindowBridge: NSViewRepresentable {
             scrollMonitor = nil
             titleVisibilityObs = nil
             titlebarTransparentObs = nil
-            restoreCloseButton()
             observers.forEach(NotificationCenter.default.removeObserver)
             observers = []
             releaseTitleBarWindows()
@@ -722,33 +710,6 @@ private struct PlayerWindowBridge: NSViewRepresentable {
                 if button.isHidden != hidden { button.isHidden = hidden }
                 if button.alphaValue != 1 { button.alphaValue = 1 }
             }
-            if let close = window.standardWindowButton(.closeButton) {
-                interceptCloseButton(close)
-            }
-        }
-
-        private func interceptCloseButton(_ button: NSButton?) {
-            guard let button else { return }
-            if interceptedCloseButton !== button {
-                restoreCloseButton()
-                interceptedCloseButton = button
-                savedCloseAction = SavedCloseAction(target: button.target, action: button.action)
-            }
-            button.target = self
-            button.action = #selector(handleCloseButton(_:))
-        }
-
-        private func restoreCloseButton() {
-            if let button = interceptedCloseButton, let saved = savedCloseAction {
-                button.target = saved.target
-                button.action = saved.action
-            }
-            interceptedCloseButton = nil
-            savedCloseAction = nil
-        }
-
-        @objc private func handleCloseButton(_ sender: Any?) {
-            chrome?.close()
         }
 
         // MARK: Fullscreen toolbar window passthrough

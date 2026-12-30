@@ -8,7 +8,7 @@ import ArohaCore
 /// The translation that is part of macOS 15 and later: free, and the text stays on this Mac.
 ///
 /// macOS hands out its session only to a view in a window, which also shows the question whether to download a language.
-/// So requests wait here, and `SystemTranslationHost` in the main window works them off one after the other.
+/// So requests wait here, and `SystemTranslationHost` works them off one after the other.
 @MainActor @Observable
 final class SystemTranslation {
     static let shared = SystemTranslation()
@@ -60,7 +60,7 @@ final class SystemTranslation {
     private final class Place: @unchecked Sendable { var value: UUID? }
 }
 
-/// Belongs in the main window, once.
+/// Belongs in one window at a time: the film's while one plays, else the one with the pages.
 public struct SystemTranslationHost: View {
     public init() {}
 

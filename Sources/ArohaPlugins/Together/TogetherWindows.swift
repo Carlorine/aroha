@@ -1,7 +1,8 @@
 import AppKit
+import ArohaPlayer
 
-/// Leaves the room when the last main window closes. With Settings still open the app does not quit,
-/// and nothing would be left to close the microphone with.
+/// Leaves the room when the last window of the app itself closes: the pages and the film. With Settings still open the
+/// app does not quit, and nothing would be left to close the microphone with.
 @MainActor
 final class TogetherWindows: NSObject {
     static let shared = TogetherWindows()
@@ -15,7 +16,7 @@ final class TogetherWindows: NSObject {
         var isTabbed = false
 
         /// SwiftUI names the windows of `WindowGroup(id: "main")` "main-AppWindow-1", "-2" and so on.
-        var isMain: Bool { identifier?.hasPrefix("main-AppWindow") == true }
+        var isMain: Bool { identifier?.hasPrefix("main-AppWindow") == true || identifier == PlayerModel.windowIdentifier }
         /// A closed window can stay in `NSApp.windows`, and is none of these.
         var isOpen: Bool { isVisible || isMiniaturized || isTabbed }
     }

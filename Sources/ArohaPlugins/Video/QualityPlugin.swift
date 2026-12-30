@@ -113,8 +113,8 @@ final class QualityPlugin: BuiltinPlugin {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
-        guard let player = context?.player, player.isActive else { return false }
-        if event.window?.firstResponder is NSText { return false }
+        guard let player = context?.player, player.isActive, let window = event.window, window === player.window else { return false }
+        if window.firstResponder is NSText { return false }
         let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
         guard mods.isEmpty, event.charactersIgnoringModifiers?.lowercased() == "c" else { return false }
         state.compare.toggle()

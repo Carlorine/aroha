@@ -35,7 +35,7 @@ flowchart TD
 | ArohaControl | 应用和 `aroha` 命令行工具之间的约定，不引用其他模块 |
 | ArohaPlayer | libmpv 封装、视频画面、播放状态、进度回报、读取字幕和对白。libmpv 只在自己的串行队列上调用，不占用主线程 |
 | ArohaPluginSDK | 模块协议、模块清单、扩展位置、脚本运行环境 |
-| ArohaUI | 主窗口、首页、媒体库、详情、搜索、设置、模块页、播放界面 |
+| ArohaUI | 主窗口、首页、媒体库、详情、搜索、设置、模块页，以及单独的播放窗口 |
 | ArohaPlugins | 内置模块：超分与补帧、弹幕、Bangumi 追番、离线预补帧、离线下载、一起看、终端与 Agent 控制 |
 | App/ | 装配以上模块，接入应用内更新 |
 
@@ -47,7 +47,9 @@ flowchart TD
 
 AI 服务是 ArohaCore 里的 `AIService`，支持 OpenAI 和接口相同的服务。模块通过它提问，拿不到地址和密钥。识别语音还可以由本机完成，见 `LocalSpeech`：引擎是 [TinyASR](https://github.com/asashiki/tinyasr/tree/aroha)，随应用一起编译，模型在第一次用到时从它的 Release 下载并核对 sha256。
 
-翻译还可以交给 macOS 15 起自带的翻译，见 ArohaPluginSDK 里的 `SystemTranslation`。系统只把翻译会话交给窗口里的视图，也由它询问要不要下载语言包，所以主窗口里放着一个 `SystemTranslationHost`，请求排队逐个处理。
+翻译还可以交给 macOS 15 起自带的翻译，见 ArohaPluginSDK 里的 `SystemTranslation`。系统只把翻译会话交给窗口里的视图，也由它询问要不要下载语言包，所以窗口里放着一个 `SystemTranslationHost`，请求排队逐个处理。
+
+影片在自己的窗口里播放（`PlayerWindow`），主窗口照常可用，关掉它也不影响播放。所有影片共用这一个窗口，关掉它就停止播放；音乐仍在主窗口底部播放。`SystemTranslationHost`、一起看的邀请等只能有一份的界面，放片时在播放窗口，其余时候在主窗口。模块的快捷键如果是给影片用的，要先确认按键来自 `PlayerModel.window`。
 
 颜色、字号、圆角和动画集中在 ArohaDesign，按用途命名，界面和内置模块从 `Theme`、`Radius`、`FontSize`、`Motion` 取用，不直接写数值。播放器和它的面板固定为深色，颜色单独放在 `Theme.Panel`。字幕、弹幕、年度回顾的画面和模块的代表色除外。
 

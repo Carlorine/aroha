@@ -28,6 +28,7 @@ enum CommunityNav {
             let choice = (Rewatch.current(in: merged) ?? EpisodeContinuation.next(in: merged, suggested: suggested))?.ref
             guard let next = episodes.first(where: { $0.ref == choice }) ?? episodes.first else { return "没有可播放的剧集" }
             try await PlaybackLauncher.shared.play(next)
+            PlayerModel.shared.bringForward()
             return nil
         } catch {
             return error.localizedDescription

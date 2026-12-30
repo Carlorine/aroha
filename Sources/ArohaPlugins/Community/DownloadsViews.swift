@@ -10,8 +10,10 @@ import ArohaPluginSDK
 private func playDownloaded(_ record: DownloadRecord) {
     if let item = record.item {
         PlaybackLauncher.shared.playFile(record.fileURL, of: item)
+        PlayerModel.shared.bringForward()
     } else {
         PlaybackLauncher.shared.playFile(record.fileURL)
+        PlayerModel.shared.bringForward()
     }
 }
 

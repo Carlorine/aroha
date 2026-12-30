@@ -30,6 +30,7 @@ import SwiftUI
 @MainActor final class TestDelegate: NSObject, NSApplicationDelegate {
   let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"]!)
   func applicationDidFinishLaunching(_ n: Notification) {
+    PlayerWindow.start()
     Task { @MainActor in
       NSApp.appearance = NSAppearance(named: .darkAqua)
       NSApp.activate(ignoringOtherApps: true)
@@ -75,27 +76,24 @@ import SwiftUI
     checkButtons(w)
     model.load(PlaybackRequest(url: dir.appendingPathComponent("sample.mp4"), title: "窗口播放测试"))
     await rest(900)
-    await shot("windowPlayer", w)
+    guard let p = model.window, p !== w, p.isVisible, w.isVisible else { print("no window of its own"); exit(7) }
+    await shot("windowPlayer", p)
+    checkButtons(p)
+    p.standardWindowButton(.closeButton)?.performClick(nil)
+    await rest(1500)
+    guard !model.isActive, !p.isVisible, w.isVisible else { print("red button did not close the film"); exit(7) }
     checkButtons(w)
-    w.standardWindowButton(.closeButton)?.performClick(nil)
-    await rest(700)
-    guard !model.isActive, w.isVisible else { print("red button did not exit player"); exit(7) }
-    checkButtons(w)
-    if !w.styleMask.contains(.fullScreen) { w.toggleFullScreen(nil) }
-    await rest(1450)
-    NSApp.activate(ignoringOtherApps: true)
-    w.makeKeyAndOrderFront(nil)
-    await shot("before", w)
-    await focus(w)
     model.load(
       PlaybackRequest(url: dir.appendingPathComponent("sample.mp4"), title: "Aroha 全屏播放测试"))
     await rest(950)
-    await shot("playing", w)
+    if !p.styleMask.contains(.fullScreen) { p.toggleFullScreen(nil) }
+    await rest(1450)
+    await focus(p)
+    await shot("playing", p)
     guard model.phase == .playing else { exit(3) }
-    await focus(w)
     if let key = NSEvent.keyEvent(
       with: .keyDown, location: .zero, modifierFlags: [],
-      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: p.windowNumber, context: nil,
       characters: "s", charactersIgnoringModifiers: "s", isARepeat: false, keyCode: 1)
     {
       NSApp.postEvent(key, atStart: true)
@@ -106,24 +104,22 @@ import SwiftUI
       $0.hasPrefix("Aroha") && $0.hasSuffix(".png")
     }
     guard shots.count == 1 else {
-      print("S screenshot count", shots.count, "active", NSApp.isActive, "key", w.isKeyWindow,
-        "responder", w.firstResponder?.className ?? "-", "message", model.osdMessage ?? "-")
+      print("S screenshot count", shots.count, "active", NSApp.isActive, "key", p.isKeyWindow,
+        "responder", p.firstResponder?.className ?? "-", "message", model.osdMessage ?? "-")
       exit(4)
     }
     // Click the real in-player back arrow in window coordinates.
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
       let event = NSEvent.mouseEvent(
-        with: type, location: NSPoint(x: 33, y: w.frame.height - 31), modifierFlags: [],
-        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil,
+        with: type, location: NSPoint(x: 33, y: p.frame.height - 31), modifierFlags: [],
+        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: p.windowNumber, context: nil,
         eventNumber: 1, clickCount: 1, pressure: 1)!
       NSApp.postEvent(event, atStart: false)
     }
-    await rest(1300)
+    await rest(2600)
     await shot("after", w)
-    guard !model.isActive, state.path.count == 1, w.styleMask.contains(.fullScreen),
-      w.toolbar?.isVisible != true
-    else {
-      print("wrong window or toolbar after playback")
+    guard !model.isActive, state.path.count == 1, !p.isVisible, !w.styleMask.contains(.fullScreen) else {
+      print("wrong window after playback")
       exit(5)
     }
     await model.flushViewingHistory()

@@ -1,18 +1,23 @@
 import Foundation
 
-/// A service whose address the settings know. All of them take OpenAI's requests; only the address differs.
+/// A service whose address the settings know. For text and speech all of them take OpenAI's requests; only the address
+/// differs. Decision models such as Jev have a request of their own (System One).
 public struct AIProvider: Identifiable, Hashable, Sendable {
     public let id: String
     public let name: String
     public let address: String
     /// Its model that returns times, which subtitles need. nil: it has none.
     public let speechModel: String?
+    /// Its name for the newest Jev. nil: it has none.
+    public let decisionModel: String?
 
-    private init(_ id: String, _ name: String, _ address: String, speech: String? = nil) {
-        self.id = id; self.name = name; self.address = address; speechModel = speech
+    private init(_ id: String, _ name: String, _ address: String, speech: String? = nil, decision: String? = nil) {
+        self.id = id; self.name = name; self.address = address; speechModel = speech; decisionModel = decision
     }
 
     public static let openAI = AIProvider("openai", "OpenAI", "https://api.openai.com/v1", speech: "whisper-1")
+    /// Only makes decisions, so it is not among `all`.
+    public static let typeSafe = AIProvider("typesafe", "TypeSafe（Jev 官方）", "https://api.typesafe.ai/v1", decision: "jev-latest")
 
     public static let all = [
         openAI,
@@ -26,19 +31,25 @@ public struct AIProvider: Identifiable, Hashable, Sendable {
         AIProvider("hunyuan", "腾讯混元", "https://api.hunyuan.cloud.tencent.com/v1"),
         AIProvider("minimax", "MiniMax", "https://api.minimaxi.com/v1"),
         AIProvider("siliconflow", "硅基流动", "https://api.siliconflow.cn/v1"),
-        AIProvider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1"),
+        AIProvider("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", decision: "~typesafe/jev-latest"),
         AIProvider("xai", "xAI（Grok）", "https://api.x.ai/v1"),
         AIProvider("groq", "Groq", "https://api.groq.com/openai/v1", speech: "whisper-large-v3"),
         AIProvider("ollama", "Ollama（本机）", "http://localhost:11434/v1"),
     ]
 
-    public static func offering(_ use: AIService.Use) -> [AIProvider] { use == .chat ? all : all.filter { $0.speechModel != nil } }
+    public static func offering(_ use: AIService.Use) -> [AIProvider] {
+        switch use {
+        case .chat: all
+        case .speech: all.filter { $0.speechModel != nil }
+        case .decision: [typeSafe] + all.filter { $0.decisionModel != nil }
+        }
+    }
 
     /// Whose address this is, nil for any other service. Nothing typed in stands for OpenAI.
     public static func of(_ address: String) -> AIProvider? {
         let typed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return openAI }
         guard let base = AISettings.base(typed) else { return nil }
-        return all.first { $0.address == base.absoluteString }
+        return (all + [typeSafe]).first { $0.address == base.absoluteString }
     }
 }

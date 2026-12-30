@@ -1,13 +1,14 @@
 import Foundation
 
 /// The AI services chosen under 设置 → AI 服务: one for text (translating), one for speech recognition, which has to
-/// return times. Any address that speaks OpenAI's interface, and for speech also this Mac itself.
+/// return times, and one for decisions (Jev). The first two are any address that speaks OpenAI's interface, and for
+/// speech also this Mac itself.
 ///
 /// Nothing here hands out the address or the key, and no error names them.
 public final class AIService: Sendable {
     public static let shared = AIService()
 
-    public enum Use: String, Sendable, CaseIterable { case chat, speech }
+    public enum Use: String, Sendable, CaseIterable { case chat, speech, decision }
 
     public struct Message: Codable, Sendable, Equatable {
         public var role: String
@@ -201,6 +202,22 @@ public final class AIService: Sendable {
         return Transcript(segments: found, seconds: seconds)
     }
 
+    // MARK: Decisions
+
+    /// The smallest question a decision model takes, for the test.
+    private func decide(timeout: Double) async throws {
+        guard let endpoint = settings().endpoint(.decision) else { throw AIProblem.notSetUp }
+        var request = endpoint.request("systemone", timeout: timeout)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "model": endpoint.model, "state": "OK", "questions": ["ok": ["type": "noul", "instructions": "The text says OK"]],
+        ])
+        let (data, status) = try await send(request)
+        try Self.check(status, data)
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let answers = object["answers"] as? [String: Any], answers["ok"] != nil else { throw AIProblem.unreadable }
+    }
+
     // MARK: Setting it up
 
     /// The names of the service's models that may fit, for the user to pick from.
@@ -215,12 +232,16 @@ public final class AIService: Sendable {
             request.setValue(service.key, forHTTPHeaderField: "x-api-key")
             request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         }
+        if use == .decision, service.base.host == "openrouter.ai" {
+            // Left out of the list otherwise.
+            request.url?.append(queryItems: [URLQueryItem(name: "output_modalities", value: "decisions")])
+        }
         let (data, status) = try await send(request)
         try Self.check(status, data)
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let list = object["data"] as? [[String: Any]] else { throw AIProblem.unreadable }
-        // Gemini writes "models/" in front.
-        return Self.fitting(list.compactMap { ($0["id"] as? String).map { $0.replacing(/^models\//, with: "") } }, use)
+              let list = (object["data"] ?? object["models"]) as? [[String: Any]] else { throw AIProblem.unreadable }
+        // Gemini writes "models/" in front. TypeSafe calls the list and the names in it differently.
+        return Self.fitting(list.compactMap { (($0["id"] ?? $0["name"]) as? String).map { $0.replacing(/^models\//, with: "") } }, use)
     }
 
     /// Services list everything they have. All of it when no name tells what it is for.
@@ -228,7 +249,13 @@ public final class AIService: Sendable {
         let names = Set(names).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
         let speech = /(?i)whisper|transcri|\basr\b|speech-to-text/
         let other = /(?i)whisper|transcri|\basr\b|speech|\btts\b|embed|rerank|moderation|image|dall-e|realtime|\baudio\b|video|\bveo\b|sora|ocr/
-        let fitting = names.filter { use == .speech ? $0.contains(speech) : !$0.contains(other) }
+        let fitting = names.filter {
+            switch use {
+            case .chat: !$0.contains(other)
+            case .speech: $0.contains(speech)
+            case .decision: $0.contains(/(?i)\bjev\b/)
+            }
+        }
         return fitting.isEmpty ? names : fitting
     }
 
@@ -238,6 +265,7 @@ public final class AIService: Sendable {
             switch use {
             case .chat: _ = try await chat([Message(role: "user", content: "Reply with: OK")], timeout: 60)
             case .speech: _ = try await transcribe([Int16](repeating: 0, count: WaveFile.rate), timeout: 60)
+            case .decision: try await decide(timeout: 60)
             }
             return nil
         } catch {
