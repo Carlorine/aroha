@@ -354,8 +354,6 @@ struct PlayerPlayButton: View {
 struct PlayerVolumeControl: View {
     let model: PlayerModel
     let chrome: PlayerChrome
-    @State private var hovering = false
-    @State private var expanded = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -370,38 +368,25 @@ struct PlayerVolumeControl: View {
                 model.osdMessage = nextMuted ? "静音" : "取消静音"
                 chrome.activity()
             }
-            if expanded {
-                ArohaSlider(
-                    value: Binding(
-                        get: { model.isMuted ? 0 : min(model.volume, 100) },
-                        set: { v in
-                            if model.isMuted, v > 0 { model.toggleMute() }
-                            model.setVolume(v)
-                            chrome.activity()
-                        }
-                    ),
-                    in: 0...100
-                )
-                .frame(width: 82)
-                .help("音量 \(Int(model.isMuted ? 0 : model.volume))% (↑ / ↓)")
+            ArohaSlider(
+                value: Binding(
+                    get: { model.isMuted ? 0 : min(model.volume, 100) },
+                    set: { v in
+                        if model.isMuted, v > 0 { model.toggleMute() }
+                        model.setVolume(v)
+                        chrome.activity()
+                    }
+                ),
+                in: 0...100
+            )
+            .frame(width: 82)
+            .help("音量 \(Int(model.isMuted ? 0 : model.volume))% (↑ / ↓)")
 
-                Text("\(Int(model.isMuted ? 0 : model.volume))%")
-                    .font(.system(size: FontSize.caption, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Theme.Panel.ink.opacity(0.62))
-                    .frame(width: 34, alignment: .leading)
-            }
+            Text("\(Int(model.isMuted ? 0 : model.volume))%")
+                .font(.system(size: FontSize.caption, weight: .medium).monospacedDigit())
+                .foregroundStyle(Theme.Panel.ink.opacity(0.62))
+                .frame(width: 34, alignment: .leading)
         }
-        .contentShape(Rectangle())
-        .onHover { hovering = $0 }
-        .task(id: hovering) {
-            if hovering { expanded = true; return }
-            // The pointer may leave the slider while it drags the knob.
-            repeat {
-                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-            } while NSEvent.pressedMouseButtons & 1 != 0
-            expanded = false
-        }
-        .animation(Motion.tooltip, value: expanded)
     }
 
     private var volumeSymbol: String {
