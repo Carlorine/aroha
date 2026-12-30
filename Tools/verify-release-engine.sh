@@ -4,10 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 engine_revision=a6a1ed51d6bd0bbf616f81953991fd4c8c6a0130
-archive_sha=7d84a58e7e6072a1663c939b44d50d81f19018ea6f5f91eccfb9b82fd2d743bd
+archive_sha=373c4eff929fb6caebc278960d978915b8bd69dc2634268e8610e814a2ba8f0e
 engine=.dd/aroha-anime-engine
 packages=.dd/SourcePackages
-archive="$packages/artifacts/mpv-build/Libmpv/Libmpv.xcframework/macos-arm64_x86_64/Libmpv.framework/Libmpv"
+archive="$packages/artifacts/mpv-build/Libmpv/Libmpv.xcframework/macos-arm64/Libmpv.framework/Libmpv"
 linked=.dd/Build/Products/Release/Libmpv.framework/Libmpv
 map=.dd/Build/Intermediates.noindex/Aroha.build/Release/Aroha.build/Aroha-arm64.map
 app=.dd/Build/Products/Release/Aroha.app
