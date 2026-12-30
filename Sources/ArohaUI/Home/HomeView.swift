@@ -251,7 +251,6 @@ struct HomeEditButton: View {
     @AppStorage(SettingKey.homeHiddenSections.rawValue) private var hiddenSectionsRaw = ""
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         let _ = PluginHost.shared.settingsVersion
         let options = HomeModel.shared.availableOptions()
         if !options.isEmpty {
@@ -345,7 +344,6 @@ struct HomeView: View {
     private var app: AppState { AppState.shared }
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         let _ = PluginHost.shared.settingsVersion
         let plugin = PluginHost.shared.homeShelves
         let accounts = ServerManager.shared.accounts

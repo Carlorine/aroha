@@ -411,9 +411,9 @@ private struct PagePartView: View {
             .overlay(alignment: .bottomLeading) {
                 if let badge = part.badge {
                     Text(badge)
-                        .font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(.white).lineLimit(1)
+                        .font(.system(size: 11, weight: .semibold)).monospacedDigit().foregroundStyle(Theme.Artwork.ink).lineLimit(1)
                         .padding(.horizontal, 8).frame(height: 22)
-                        .background(.black.opacity(0.7), in: Capsule())
+                        .background(Theme.Artwork.shade.opacity(0.7), in: Capsule())
                         .padding(8)
                 }
             }
@@ -449,7 +449,7 @@ private struct PagePartView: View {
                 }
                 .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.onBackground)
                 .padding(.horizontal, 10).frame(height: 28)
-                .background(Theme.onBackground.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .background(Theme.onBackground.opacity(0.08), in: RoundedRectangle(cornerRadius: Theme.cornerRadius, style: .continuous))
                 .contentShape(Rectangle())
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
@@ -633,7 +633,7 @@ private struct PageBars: View {
                 VStack(spacing: 8) {
                     Group {
                         if let value = values[i] {
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            RoundedRectangle(cornerRadius: Radius.key, style: .continuous)
                                 .fill(i == peak ? Theme.accent : Theme.surfaceHighest)
                                 .frame(height: value <= 0 ? 3 : max(8, height * value / top))
                         } else {

@@ -52,7 +52,7 @@ public struct SkeletonShelf: View {
     public init(shape: CardShape = .poster, count: Int = 8) { self.shape = shape; self.count = count }
     public var body: some View {
         VStack(alignment: .leading, spacing: dimens.headingGap) {
-            RoundedRectangle(cornerRadius: 4).fill(Theme.surfaceHigh.opacity(0.7)).frame(width: 140, height: 18)
+            RoundedRectangle(cornerRadius: Radius.tag).fill(Theme.surfaceHigh.opacity(0.7)).frame(width: 140, height: 18)
                 .padding(.horizontal, dimens.screenPadding)
             HStack(alignment: .top, spacing: dimens.gutter) {
                 ForEach(0..<count, id: \.self) { _ in BlankCard(shape: shape) }

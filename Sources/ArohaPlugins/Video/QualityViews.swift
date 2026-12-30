@@ -97,7 +97,6 @@ struct QualityPopover: View {
     }
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Text("画面")
@@ -449,7 +448,6 @@ struct QualityHud: View {
     }
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         if state.debugHud && player.isActive {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 8) {

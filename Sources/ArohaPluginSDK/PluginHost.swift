@@ -1,6 +1,7 @@
 import SwiftUI
 import Observation
 import ArohaCore
+import ArohaDesign
 import ArohaPlayer
 
 /// Handed to a plugin on activation. Everything registered here is torn down when the plugin is switched off.
@@ -51,6 +52,11 @@ public final class PluginContext {
         var action = action
         action.owner = pluginId
         if !PlayerActions.shared.register(action) { Log.warn("plugins", "action \(action.name) is taken, \(pluginId) can't have it") }
+    }
+    /// A skin to choose in the settings while the module is on.
+    public func add(_ skin: Skin) {
+        guard !isInvalidated else { return }
+        if !ThemeState.shared.add(skin, owner: pluginId) { Log.warn("plugins", "skin \(skin.id) is taken, \(pluginId) can't have it") }
     }
 
     // MARK: Player hooks
@@ -128,6 +134,7 @@ public final class PluginContext {
         playerObservers = []; trackProviders = []; propertyObservers = []
         requestRewriters = []; controlHolds = []; tasks = [:]
         PlayerActions.shared.remove(owner: pluginId)
+        ThemeState.shared.remove(owner: pluginId)
         host.removeContributions(of: pluginId)
     }
 }

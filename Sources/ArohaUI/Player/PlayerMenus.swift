@@ -112,8 +112,6 @@ private struct PopoverDivider: View {
 
 /// Built-in native AirPlay / audio output route picker embedded cleanly inside glass popovers.
 private struct BuiltinAirPlayPicker: NSViewRepresentable {
-    let accent: ThemeAccent
-
     func makeNSView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.isRoutePickerButtonBordered = false
@@ -127,12 +125,7 @@ private struct BuiltinAirPlayPicker: NSViewRepresentable {
 
     private func applyColors(_ view: AVRoutePickerView) {
         view.setRoutePickerButtonColor(Theme.Panel.route, for: .normal)
-        let activeColor: NSColor = switch accent {
-        case .monochrome: Theme.Panel.routeMonochrome
-        case .azure: Theme.Panel.routeAzure
-        case .amber: Theme.Panel.routeAmber
-        }
-        view.setRoutePickerButtonColor(activeColor, for: .active)
+        view.setRoutePickerButtonColor(Theme.Panel.routeActive, for: .active)
     }
 }
 
@@ -140,7 +133,6 @@ private struct PopoverAirPlayRow: View {
     let title: String
 
     var body: some View {
-        let accent = ThemeState.shared.accent
         HStack(spacing: 8) {
             Image(systemName: "airplayaudio")
                 .font(.system(size: FontSize.control, weight: .medium))
@@ -151,7 +143,7 @@ private struct PopoverAirPlayRow: View {
                 .foregroundStyle(Theme.Panel.rowText)
                 .lineLimit(1)
             Spacer(minLength: 4)
-            BuiltinAirPlayPicker(accent: accent)
+            BuiltinAirPlayPicker()
                 .frame(width: 24, height: 24)
                 .help("选择隔空播放 / 音频输出设备")
         }
@@ -183,7 +175,6 @@ private struct PlayerAudioTracks: View {
     @Namespace private var audioNS
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         let tracks = model.tracks.filter { $0.kind == .audio }
         VStack(alignment: .leading, spacing: 8) {
             if tracks.isEmpty {
@@ -265,7 +256,6 @@ private struct PlayerSubtitlePopover: View {
     private var shownPanel: SubtitlePanel? { panels.first { $0.id == panel } }
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 HStack(spacing: 2) {
@@ -504,7 +494,6 @@ private struct PlayerSpeedSection: View {
     @Namespace private var speedNS
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("播放速度")
@@ -1043,7 +1032,6 @@ struct PlayerSubtitleStyleContent: View {
     ]
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         let style = model.subtitleStyle
         VStack(alignment: .leading, spacing: 12) {
             sliderRow("大小", value: String(format: "%.0f%%", style.scale * 100)) {

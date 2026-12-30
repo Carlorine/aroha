@@ -115,7 +115,7 @@ public struct CardArtwork: View, Equatable {
         } else if card.played, card.progress == nil, showsWatched {
             Image(systemName: "checkmark.circle.fill")
                 .symbolRenderingMode(.palette)
-                .foregroundStyle(.white, Color.black.opacity(0.55))
+                .foregroundStyle(Theme.Artwork.ink, Theme.Artwork.shade.opacity(0.55))
                 .font(.title3)
                 .padding(6)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -136,7 +136,7 @@ public struct ArtworkProgress: View {
                 LinearGradient(colors: [.black.opacity(0.62), .black.opacity(0)], startPoint: .bottom, endPoint: .top)
                     .frame(height: 44)
                 Capsule()
-                    .fill(Color.white.opacity(0.24))
+                    .fill(Theme.Artwork.ink.opacity(0.24))
                     .overlay(alignment: .leading) {
                         Capsule()
                             .fill(Theme.accent)
@@ -179,8 +179,8 @@ public struct BlankCard: View {
                 .frame(width: w, height: (w / shape.aspect).rounded())
             if showsCaption {
                 VStack(alignment: .leading, spacing: 5) {
-                    RoundedRectangle(cornerRadius: 3).fill(Theme.surfaceHigh.opacity(0.7)).frame(width: w * 0.7, height: 11)
-                    RoundedRectangle(cornerRadius: 3).fill(Theme.surfaceHigh.opacity(0.5)).frame(width: w * 0.4, height: 9)
+                    RoundedRectangle(cornerRadius: Radius.line).fill(Theme.surfaceHigh.opacity(0.7)).frame(width: w * 0.7, height: 11)
+                    RoundedRectangle(cornerRadius: Radius.line).fill(Theme.surfaceHigh.opacity(0.5)).frame(width: w * 0.4, height: 9)
                 }
                 .padding(.top, 3)
             }

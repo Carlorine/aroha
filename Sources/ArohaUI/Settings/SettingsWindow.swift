@@ -55,7 +55,6 @@ struct SettingsWindow: View {
     @Namespace private var sidebarNS
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         HStack(spacing: 0) {
             sidebar
             Rectangle().fill(Theme.divider).frame(width: 1)
@@ -756,6 +755,8 @@ struct AppearanceSettings: View {
                     )
                     .frame(width: 224)
                 }
+                ArohaHairline()
+                SettingsRow("皮肤") { SkinPicker() }
             }
 
             SettingsSection("海报与图片") {
@@ -802,6 +803,35 @@ struct AppearanceSettings: View {
             }
         }
         .onChange(of: appearanceMode) { _, mode in applyAppAppearance(mode) }
+    }
+}
+
+/// A small window in every skin's colours.
+private struct SkinPicker: View {
+    var body: some View {
+        let state = ThemeState.shared
+        HStack(alignment: .top, spacing: 12) {
+            ForEach(state.skins) { skin in
+                let isChosen = skin.id == state.skin.id
+                Button {
+                    withAnimation(Motion.appear) { state.choose(skin.id) }
+                } label: {
+                    VStack(spacing: 6) {
+                        SkinPreview(skin: skin)
+                            .padding(3)
+                            .overlay(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                                .strokeBorder(isChosen ? Theme.accent : .clear, lineWidth: 2))
+                        Text(skin.name)
+                            .font(.system(size: FontSize.caption, weight: isChosen ? .semibold : .regular))
+                            .foregroundStyle(isChosen ? Theme.onBackground : Theme.tertiaryText)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(skin.name)
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
+            }
+        }
     }
 }
 
@@ -1257,6 +1287,7 @@ struct StorageSettings: View {
             let data = try Data(contentsOf: url)
             let summary = try SettingsBackup.importJSON(data)
             applyAppAppearance(Settings.string(.appearanceMode, default: "system"))
+            ThemeState.shared.reload()
             PlayerModel.shared.setSubtitleStyle(.load())
             ArtworkPipeline.updateCacheLimit(megabytes: Settings.int(.artworkCacheMB, default: 1024))
             LibraryStore.shared.reloadPreferences()

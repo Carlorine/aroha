@@ -58,7 +58,6 @@ struct ModulesPage: View {
     }
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         let _ = host.settingsVersion
         ZStack {
             ScrollViewReader { proxy in
@@ -361,7 +360,6 @@ struct ModuleCard: View {
     @State private var hovering = false
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         let host = PluginHost.shared
         let isOn = host.isEnabled(manifest.id)
         let active = host.isActive(manifest.id)

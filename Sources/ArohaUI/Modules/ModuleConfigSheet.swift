@@ -11,7 +11,6 @@ struct ModuleConfigSheet: View {
     @State private var uninstallFailed = false
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         let host = PluginHost.shared
         if let m = host.manifest(pluginId) {
             let isOn = host.isEnabled(pluginId)

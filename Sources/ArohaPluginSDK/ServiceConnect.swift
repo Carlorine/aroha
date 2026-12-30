@@ -46,7 +46,7 @@ struct ServiceConnectSheet: View {
             }
             if let problem {
                 Text(problem)
-                    .font(.system(size: 12))
+                    .font(.system(size: FontSize.body))
                     .foregroundStyle(Theme.error)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -68,7 +68,7 @@ struct ServiceConnectSheet: View {
 
     private func field<Input: View>(_ title: String, @ViewBuilder _ input: () -> Input) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.secondaryText)
+            Text(title).font(.system(size: FontSize.control, weight: .medium)).foregroundStyle(Theme.secondaryText)
             input().accessibilityLabel(title)
         }
     }

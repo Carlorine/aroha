@@ -2,40 +2,46 @@ import SwiftUI
 import Observation
 import ArohaCore
 
-/// Corner radii (v1's `Radius`).
+/// Corner radii, as round as the skin in use wants them.
+@MainActor
 public enum Radius {
-    public static let extraSmall: CGFloat = 6
-    public static let small: CGFloat = 10
-    public static let medium: CGFloat = 14
-    public static let large: CGFloat = 20
+    static func scaled(_ radius: CGFloat) -> CGFloat {
+        let roundness = ThemeState.shared.skin.roundness
+        return roundness == 1 ? radius : (radius * roundness * 2).rounded() / 2
+    }
+
+    public static var extraSmall: CGFloat { scaled(6) }
+    public static var small: CGFloat { scaled(10) }
+    public static var medium: CGFloat { scaled(14) }
+    public static var large: CGFloat { scaled(20) }
 
     // By purpose. Rows and most fields use `Theme.cornerRadius`.
     /// Placeholders for a line of text.
-    public static let line: CGFloat = 3
+    public static var line: CGFloat { scaled(3) }
     /// Small labels.
-    public static let tag: CGFloat = 4
+    public static var tag: CGFloat { scaled(4) }
     /// Small buttons and counts.
-    public static let key: CGFloat = 5
+    public static var key: CGFloat { scaled(5) }
     /// The marked choice inside a `track`.
-    public static let choice: CGFloat = 6.5
+    public static var choice: CGFloat { scaled(6.5) }
     /// Buttons and fields.
-    public static let button: CGFloat = 7
+    public static var button: CGFloat { scaled(7) }
     /// A row of choices.
-    public static let track: CGFloat = 8.5
+    public static var track: CGFloat { scaled(8.5) }
     /// Icons of modules, blocks inside a panel.
-    public static let tile: CGFloat = 9
+    public static var tile: CGFloat { scaled(9) }
     /// Cards.
-    public static let card: CGFloat = 12
+    public static var card: CGFloat { scaled(12) }
     /// A chat message.
-    public static let bubble: CGFloat = 15
+    public static var bubble: CGFloat { scaled(15) }
     /// Panels over the player, large sheets.
-    public static let panel: CGFloat = 16
+    public static var panel: CGFloat { scaled(16) }
     /// The field for a chat message.
-    public static let entry: CGFloat = 17
+    public static var entry: CGFloat { scaled(17) }
     /// The bar of a room.
-    public static let bar: CGFloat = 25
+    public static var bar: CGFloat { scaled(25) }
     /// Round ends at any height.
-    public static let pill: CGFloat = 999
+    public nonisolated static let pill: CGFloat = 999
 }
 
 /// Font sizes by purpose. Weight and design stay with the view.
@@ -218,47 +224,6 @@ public enum ArtworkQuality: String, CaseIterable, Identifiable, Sendable {
 
     public static var current: ArtworkQuality {
         ArtworkQuality(rawValue: Settings.string(.artworkQuality, default: "high")) ?? .high
-    }
-}
-
-/// Selectable app accent theme; defaults to timeless Monochrome (`极简黑白`).
-public enum ThemeAccent: String, CaseIterable, Identifiable, Sendable {
-    case monochrome, azure, amber
-
-    public var id: String { rawValue }
-
-    public var label: String {
-        switch self {
-        case .monochrome: "极简黑白"
-        case .azure: "晴空蔚蓝"
-        case .amber: "午夜暖金"
-        }
-    }
-
-    public var swatchColor: Color {
-        switch self {
-        case .monochrome: Color(light: Color(rgb: 0x18181B), dark: Color(rgb: 0xF5F5F7))
-        case .azure: Color(light: Color(rgb: 0x1D6FEB), dark: Color(rgb: 0x4B9BFF))
-        case .amber: Color(light: Color(rgb: 0xB86B11), dark: Color(rgb: 0xF5B942))
-        }
-    }
-}
-
-/// Live observable theme accent state (locked to crisp Monochrome by default).
-@MainActor @Observable
-public final class ThemeState {
-    public static let shared = ThemeState()
-
-    public var accent: ThemeAccent {
-        didSet {
-            guard accent != oldValue else { return }
-            Settings.set(.themeAccent, accent.rawValue)
-        }
-    }
-
-    public init() {
-        self.accent = .monochrome
-        Settings.set(.themeAccent, ThemeAccent.monochrome.rawValue)
     }
 }
 

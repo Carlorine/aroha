@@ -9,7 +9,8 @@ public enum SettingKey: String, CaseIterable, Sendable {
     case skipSignIn = "general.skipSignIn"             // Bool: 「先不登录，直接进入」 was chosen
     // Appearance
     case appearanceMode = "appearance.mode"            // "system" | "light" | "dark"
-    case themeAccent = "appearance.accent"             // "monochrome" | "azure" | "amber"
+    case skin = "appearance.skin"                       // id of a skin, see `ThemeState`
+    case themeAccent = "appearance.accent"             // Written by versions before 2.4 at every launch, see `ModuleDefaults`
     case posterDensity = "appearance.posterDensity"     // "compact" | "regular" | "large"
     case artworkQuality = "artwork.quality"             // "standard" | "high" | "original"
     case artworkCacheMB = "artwork.cacheMB"             // Int MB, default 1024

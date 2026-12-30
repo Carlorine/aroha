@@ -245,10 +245,10 @@ struct ScriptPanelView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let error = page.error {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(error).font(.system(size: 11.5)).foregroundStyle(Theme.secondaryText).lineLimit(4)
+                    Text(error).font(.system(size: FontSize.footnote)).foregroundStyle(Theme.secondaryText).lineLimit(4)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Button("重试") { page.reload() }
-                        .buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)).foregroundStyle(Theme.accent)
+                        .buttonStyle(.plain).font(.system(size: FontSize.footnote, weight: .medium)).foregroundStyle(Theme.accent)
                 }
             }
             if let shown = page.content {

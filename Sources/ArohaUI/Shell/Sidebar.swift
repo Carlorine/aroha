@@ -43,7 +43,6 @@ struct SidebarView: View {
     }
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         let store = LibraryStore.shared
         let accounts = ServerManager.shared.accounts
 
@@ -666,17 +665,10 @@ private struct SidebarSearchTextField: NSViewRepresentable {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: FontSize.text)
-        field.textColor = NSColor(Theme.onBackground)
         field.usesSingleLineMode = true
         field.cell?.wraps = false
         field.cell?.isScrollable = true
-        field.placeholderAttributedString = NSAttributedString(
-            string: placeholder,
-            attributes: [
-                .foregroundColor: NSColor(Theme.tertiaryText),
-                .font: NSFont.systemFont(ofSize: FontSize.text),
-            ]
-        )
+        applyColors(field)
         field.delegate = context.coordinator
         context.coordinator.lastFocusTick = focusTick
         return field
@@ -684,6 +676,7 @@ private struct SidebarSearchTextField: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSTextField, context: Context) {
         context.coordinator.parent = self
+        applyColors(nsView)
         if nsView.stringValue != text {
             nsView.stringValue = text
         }
@@ -695,6 +688,17 @@ private struct SidebarSearchTextField: NSViewRepresentable {
                 nsView.currentEditor()?.selectAll(nil)
             }
         }
+    }
+
+    private func applyColors(_ field: NSTextField) {
+        field.textColor = NSColor(Theme.onBackground)
+        field.placeholderAttributedString = NSAttributedString(
+            string: placeholder,
+            attributes: [
+                .foregroundColor: NSColor(Theme.tertiaryText),
+                .font: NSFont.systemFont(ofSize: FontSize.text),
+            ]
+        )
     }
 
     @MainActor

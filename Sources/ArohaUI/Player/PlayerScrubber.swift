@@ -12,7 +12,6 @@ struct PlayerScrubber: View {
     @State private var dragFraction: Double?
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         GeometryReader { proxy in
             let width = max(proxy.size.width, 1)
             let duration = max(model.duration, 0)

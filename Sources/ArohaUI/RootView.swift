@@ -21,7 +21,6 @@ public struct RootView: View {
     @State private var reviews = YearReviewPresenter()
 
     public var body: some View {
-        let _ = ThemeState.shared.accent
         let app = AppState.shared
         let playingFullScreen = PlayerScreen.shouldPresentFullScreen
         let hasServer = !ServerManager.shared.accounts.isEmpty

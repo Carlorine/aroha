@@ -26,7 +26,6 @@ struct DetailView: View {
     }
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         let _ = PluginHost.shared.settingsVersion
         let item = model.item.current
         let pad = dimens.screenPadding

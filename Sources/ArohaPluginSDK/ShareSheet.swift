@@ -94,10 +94,10 @@ struct ShareSheet: View {
                 }
             }
             .frame(width: 360, height: 540)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
             .accessibilityLabel("分享图")
-            if let error { Text(error).font(.system(size: 12)).foregroundStyle(Theme.error) }
+            if let error { Text(error).font(.system(size: FontSize.body)).foregroundStyle(Theme.error) }
             HStack(spacing: 8) {
                 ArohaPill("关闭", action: close).keyboardShortcut(.cancelAction)
                 Spacer()
@@ -133,7 +133,7 @@ struct ShareSheet: View {
             Image(systemName: symbol)
             Text(title)
         }
-        .font(.system(size: 12, weight: .semibold))
+        .font(.system(size: FontSize.body, weight: .semibold))
         .foregroundStyle(Theme.onBackground)
         .padding(.horizontal, 12).frame(height: 26)
         .background(Theme.surface, in: Capsule())

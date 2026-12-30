@@ -151,7 +151,6 @@ struct PlayerControlBar: View {
     let chrome: PlayerChrome
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         let launcher = PlaybackLauncher.shared
         VStack(spacing: 10) {
             // Row 1 (TOP): Full-width scrubber
@@ -301,7 +300,6 @@ struct PlayerIconButton: View {
     @State private var hovering = false
 
     var body: some View {
-        let _ = ThemeState.shared.accent
         Button(action: action) {
             Group {
                 if let text {

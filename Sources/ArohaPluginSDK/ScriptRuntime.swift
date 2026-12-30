@@ -68,13 +68,13 @@ struct ScriptOverlayView: View {
                 if !model.lines.isEmpty {
                     VStack(alignment: .leading, spacing: 3) {
                         ForEach(model.lines, id: \.id) { line in
-                            Text(line.text).font(.system(size: 12.5, weight: .medium)).lineLimit(2)
+                            Text(line.text).font(.system(size: FontSize.control, weight: .medium)).lineLimit(2)
                         }
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.Panel.ink)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .background(Theme.Panel.shade.opacity(0.55), in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous))
                 }
                 Spacer()
             }

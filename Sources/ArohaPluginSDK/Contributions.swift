@@ -1,5 +1,6 @@
 import SwiftUI
 import ArohaCore
+import ArohaDesign
 import ArohaPlayer
 
 // The extension points ("slots") the app opens to plugins. Each contribution carries the id of the plugin that made it
@@ -182,7 +183,7 @@ public struct PlayerControlLabel<Icon: View>: View {
         if style == .tile {
             VStack(spacing: 2) {
                 icon
-                Text(title).font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.9)).lineLimit(1)
+                Text(title).font(.system(size: FontSize.footnote)).foregroundStyle(Theme.Panel.ink.opacity(0.9)).lineLimit(1)
             }
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity)

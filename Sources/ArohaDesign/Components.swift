@@ -20,10 +20,10 @@ public struct ArohaSegments: View {
                         .frame(height: 26)
                         .background {
                             if selection == i {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                                     .fill(Theme.surface)
-                                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
-                                    .shadow(color: .black.opacity(0.08), radius: 2, y: 1)
+                                    .overlay(RoundedRectangle(cornerRadius: Radius.button, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+                                    .shadow(color: Theme.shadow.opacity(0.08), radius: 2, y: 1)
                                     .matchedGeometryEffect(id: "seg", in: ns)
                             }
                         }
@@ -33,8 +33,8 @@ public struct ArohaSegments: View {
             }
         }
         .padding(3)
-        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+        .background(Theme.surfaceLow, in: RoundedRectangle(cornerRadius: Radius.small, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radius.small, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
         .animation(.spring(response: 0.26, dampingFraction: 0.84), value: selection)
     }
 }
@@ -77,13 +77,13 @@ public struct ArohaSegmentedPicker<T: Hashable>: View {
                         .frame(height: 26)
                         .background {
                             if isSelected {
-                                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                                     .fill(frosted ? Theme.accentSoft : Theme.surface)
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        RoundedRectangle(cornerRadius: Radius.button, style: .continuous)
                                             .strokeBorder(frosted ? Theme.accentBorder : Theme.outline, lineWidth: 1)
                                     )
-                                    .shadow(color: .black.opacity(frosted ? 0.16 : 0.08), radius: 2, y: 1)
+                                    .shadow(color: Theme.shadow.opacity(frosted ? 0.16 : 0.08), radius: 2, y: 1)
                                     .matchedGeometryEffect(id: "arohaSegmentPill", in: ns)
                             }
                         }
@@ -94,19 +94,19 @@ public struct ArohaSegmentedPicker<T: Hashable>: View {
         }
         .padding(3)
         .background(
-            frosted ? Color.white.opacity(0.06) : Theme.surfaceLow,
-            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+            frosted ? Theme.Panel.ink.opacity(0.06) : Theme.surfaceLow,
+            in: RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .strokeBorder(frosted ? Color.white.opacity(0.10) : Theme.outline, lineWidth: 1)
+            RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                .strokeBorder(frosted ? Theme.Panel.ink.opacity(0.10) : Theme.outline, lineWidth: 1)
         )
         .animation(.spring(response: 0.26, dampingFraction: 0.84), value: selection)
     }
 
     private func foregroundColor(selected: Bool) -> Color {
         if frosted {
-            return selected ? Theme.accent : Color(rgb: 0xF5F5F7, opacity: 0.72)
+            return selected ? Theme.accent : Theme.Panel.text.opacity(0.72)
         }
         return selected ? Theme.onBackground : Theme.tertiaryText
     }
@@ -119,8 +119,8 @@ public struct ArohaListBox<Content: View>: View {
     public var body: some View {
         VStack(spacing: 0) { content }
             .background(Theme.surface)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Theme.outline, lineWidth: 1))
     }
 }
 
@@ -152,7 +152,7 @@ public struct ArohaPill: View {
     }
 }
 
-/// Filter chip (selected = subtle warm-gold Midnight Tube tint).
+/// Filter chip.
 public struct ArohaChip: View {
     let title: String
     let selected: Bool
