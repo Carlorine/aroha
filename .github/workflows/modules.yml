@@ -44,6 +44,7 @@ jobs:
         with:
           persist-credentials: false
       - run: node Tools/build-catalog.mjs --check
+      - run: jq -e 'length > 0' roadmap.json
       - run: git checkout-index --all --prefix=_site/
       - run: node Tools/collect-modules.mjs --out _site ${{ inputs.first-run && '--first-run' || '' }}
         env:

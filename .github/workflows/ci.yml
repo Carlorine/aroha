@@ -20,6 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: node Tools/build-catalog.mjs --check
+      - run: jq -e 'length > 0 and all(.[]; (.category | IN("弹幕", "字幕", "追番", "社区", "工具")) and (.name | length > 0) and (.description | length > 0))' roadmap.json
       - run: node Examples/check-anirss.mjs
       - run: node Examples/check-markers.mjs
       - run: node Examples/check-modules.mjs
