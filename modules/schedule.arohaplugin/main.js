@@ -1,12 +1,16 @@
 // 番剧时间表。播出时间由 aroha.win 每天汇总一次（Tools/build-schedule.mjs）。
 const SOURCE = "https://aroha.win/data/schedule.json";
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-const DATE = 116, POSTER = 138, GAP = 18, COLUMN = 300, GUTTER = 24;
+const COLUMN = 300, GUTTER = 24;
+/** 日期栏、海报和间隔有多宽。 */
+const DATES = 116, POSTER = 138, GAP = 18;
 
 let loaded = null;
 let mine = new Set();
 let onlyMine = aroha.settings.get("onlyMine") === true;
 let first = 0;
+/** 手机上看的是哪天，0 是今天。 */
+let picked = 0;
 let timer = 0;
 const expanded = new Set();
 
@@ -68,9 +72,9 @@ function soon(at) {
   return minutes < 60 ? `${minutes} 分钟后` : `${Math.round(minutes / 60)} 小时后`;
 }
 
-const card = (e, next) => ({
-  type: "column", gap: 9, width: POSTER, label: e.show.title, onTap: () => open(e), children: [
-    { type: "poster", image: e.show.image, width: POSTER, badge: e === next ? soon(e.at) : null },
+const card = (e, next, width) => ({
+  type: "column", gap: 9, width, label: e.show.title, onTap: () => open(e), children: [
+    { type: "poster", image: e.show.image, width, badge: e === next ? soon(e.at) : null },
     { type: "column", gap: 3, children: [
       { type: "row", gap: 6, align: "baseline", children: [
         text(e.at ? clock(e.at) : "时间未定", "label", "primary", { bold: true }), text(number(e), "small", "tertiary", { lines: 1 })] },
@@ -90,7 +94,7 @@ function chunks(list, size) {
 }
 
 function band(page, { date, offset, list }, following) {
-  const space = page.width - DATE;
+  const space = page.width - DATES;
   const perRow = Math.max(1, Math.floor((space + GAP) / (POSTER + GAP)));
   // 没有在追的动画时，热门的当大图：一行放得下就全放，否则留一栏小图。
   const fit = Math.max(1, Math.min(5, Math.floor((space - COLUMN - 36 + GAP) / (POSTER + GAP))));
@@ -122,11 +126,11 @@ function band(page, { date, offset, list }, following) {
       ({ type: "column", gap: 14, ...(beside || i > 0 ? { width: column } : { grow: true }), children: lists[i] ?? [] })),
   };
   const posters = big.length > 0 && {
-    type: "column", gap: 22, children: chunks(big, perRow).map((row) => ({ type: "row", gap: GAP, align: "top", children: row.map((e) => card(e, next)) })),
+    type: "column", gap: 22, children: chunks(big, perRow).map((row) => ({ type: "row", gap: GAP, align: "top", children: row.map((e) => card(e, next, POSTER)) })),
   };
   return {
     type: "row", id: `d${offset}`, gap: 0, align: list.length ? "top" : "center", children: [
-      { type: "column", gap: 3, width: DATE, children: [
+      { type: "column", gap: 3, width: DATES, children: [
         text(String(date.getDate()), "number", "primary"),
         text(offset === 0 ? "今天" : offset === 1 ? "明天" : offset === -1 ? "昨天" : WEEKDAYS[date.getDay()], "label", "tertiary")] },
       ...(beside || !posters || !rest ? [posters, posters && { type: "spacer" }, rest || (!posters && text("没有播出", "label", "tertiary"))]
@@ -134,8 +138,47 @@ function band(page, { date, offset, list }, following) {
   };
 }
 
+/** 手机上点一天看一天，一行一部，全部列出来。日期和切换留在上面，不跟着滚走。 */
+function phone(page, days, filter) {
+  const { offset, list } = days.find((d) => d.offset === picked);
+  const next = offset === 0 ? list.find((e) => e.at && e.at > Date.now()) : null;
+  const week = { type: "week", days: days.slice(0, 7).map((d) => ({
+    weekday: d.offset === 0 ? "今天" : WEEKDAYS[d.date.getDay()], day: d.date.getDate(), dots: d.list.filter((e) => e.followed).length,
+    past: d.offset < 0, selected: d.offset === picked, onTap: () => {
+      picked = d.offset;
+      page.redraw();
+      page.scrollTo("day");
+    } })) };
+  const row = (e) => ({
+    type: "row", gap: 12, label: e.show.title, dim: offset === 0 && e.at !== null && e.at < Date.now(), onTap: () => open(e), children: [
+      { ...text(e.at ? clock(e.at) : "未定", "body", "primary", { bold: true }), width: 44 },
+      { type: "poster", image: e.show.image, width: 42 },
+      { type: "column", gap: 4, grow: true, children: [
+        text(e.show.title, "body", "primary", { bold: true, lines: 1 }),
+        text([number(e), e === next && soon(e.at)].filter(Boolean).join(" · "), "small", "tertiary", { lines: 1 })] },
+      e.followed && !onlyMine && text("在追", "tag")],
+  });
+  return [
+    { type: "column", gap: 14, pinned: true, children: [week, filter] },
+    list.length
+      ? { type: "column", id: "day", gap: 14, children: list.map(row) }
+      : { type: "empty", id: "day", symbol: "calendar", title: onlyMine ? "这天没有在追的动画播出" : "这天没有动画播出" },
+    source,
+  ];
+}
+
+const source = text("电视台播出时间，字幕通常更晚 · 数据来自 Bangumi 和 bangumi-data", "small", "tertiary");
+
 function view(page) {
   const days = calendar();
+  const filter = mine.size > 0 && { type: "picker", selected: onlyMine ? "mine" : "all", options: [{ value: "all", label: "全部" }, { value: "mine", label: "在追" }],
+    onChange: (value) => {
+      onlyMine = value === "mine";
+      aroha.settings.set("onlyMine", onlyMine);
+      page.redraw();
+    } };
+  if (page.width < 480) return phone(page, days, filter);
+
   const following = days.some((d) => d.list.some((e) => e.followed));
   const strip = page.width >= 700 ? days : days.slice(2);
   // 没有节目的日子不占地方，今天除外。
@@ -145,22 +188,15 @@ function view(page) {
     page.redraw();
     page.scrollTo(`d${offset}`);
   };
+  const week = { type: "week", days: strip.map(({ date, offset, list }) => ({
+    weekday: WEEKDAYS[date.getDay()], day: date.getDate(), dots: list.filter((e) => e.followed).length,
+    today: offset === 0, past: offset < 0, onTap: list.length ? pick(offset) : null })) };
   return [
-    { type: "row", children: [
-      { type: "week", days: strip.map(({ date, offset, list }) => ({
-        weekday: WEEKDAYS[date.getDay()], day: date.getDate(), dots: list.filter((e) => e.followed).length,
-        today: offset === 0, past: offset < 0, onTap: list.length ? pick(offset) : null })) },
-      { type: "spacer" },
-      mine.size > 0 && { type: "picker", selected: onlyMine ? "mine" : "all", options: [{ value: "all", label: "全部" }, { value: "mine", label: "在追" }],
-        onChange: (value) => {
-          onlyMine = value === "mine";
-          aroha.settings.set("onlyMine", onlyMine);
-          page.redraw();
-        } }] },
+    { type: "row", children: [week, { type: "spacer" }, filter] },
     onlyMine && !following
       ? { type: "empty", symbol: "calendar", title: "这几天没有在追的动画播出" }
       : shown.map((day, i) => [i > 0 && { type: "divider" }, band(page, day, following)]),
-    text("电视台播出时间，字幕通常更晚 · 数据来自 Bangumi 和 bangumi-data", "small", "tertiary"),
+    source,
   ];
 }
 
