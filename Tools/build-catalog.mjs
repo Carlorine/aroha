@@ -16,7 +16,7 @@ import assert from "node:assert/strict";
 const root = new URL("../modules/", import.meta.url);
 const platforms = ["macos", "ios", "android", "windows", "linux"];
 const capabilities = ["settings", "fetch", "playback", "menu", "overlay.text", "tracks", "markers", "mpv", "video.filters", "pages", "service",
-  "ai", "subtitles", "danmaku", "cache"];
+  "ai", "subtitles", "danmaku", "cache", "actions", "skins", "player.buttons", "home", "detail"];
 // What a module may read, as the person installing it is told.
 const accessLabels = { library: "能看到你在追的作品", history: "能看到你的观看记录" };
 // Programs the app installs and runs, each for one official module.
@@ -29,6 +29,8 @@ const domainPattern = /^(?=.{1,253}(:|$))([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+
 const homepagePattern = /^https:\/\/[A-Za-z0-9.-]+(:\d{1,5})?(\/([\w\-.~:/?@!$&'()*+,;=]|%[0-9A-Fa-f]{2})*)?(#([\w\-.~:/?@!$&'()*+,;=]|%[0-9A-Fa-f]{2})*)?$/;
 // Control characters and invisible direction marks can make a name read as something else.
 const hidden = /[\p{Cc}\u061c\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff]/u;
+// How the apps list the official modules: the most useful first. One that is missing here comes last.
+const order = ["aroha.translate", "aroha.anirss", "aroha.schedule", "aroha.speech", "aroha.ratings", "aroha.aniskip", "aroha.filters", "aroha.stats"];
 
 export const maxScript = 1048576;
 export const maxManifest = 16384;
@@ -281,7 +283,9 @@ function publish(name, entries, check) {
 
 function build(check) {
   const takedowns = readTakedowns();
-  const plugins = readOfficial().filter(({ manifest }) => !takedown(takedowns, manifest.id, manifest.version));
+  const official = readOfficial(), place = ({ manifest }) => order.indexOf(manifest.id) + 1 || order.length + 1;
+  for (const id of order) assert(official.some(({ manifest }) => manifest.id === id), "No such module: " + id);
+  const plugins = official.filter(({ manifest }) => !takedown(takedowns, manifest.id, manifest.version)).sort((a, b) => place(a) - place(b));
   publish("catalog-v2.json", plugins, check);
   // 2.0.4–2.0.5 already register AniSkip in the app and cannot install filter packs. A module with pages is listed for
   // them all the same: no release up to 2.0.8 knows "pages", so it is shown as incompatible and cannot be installed.
